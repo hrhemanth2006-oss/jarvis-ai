@@ -849,13 +849,6 @@ document.getElementById("clear").onclick = () => {
 
 updateButtons();
 
-if ("serviceWorker" in navigator &&
-    location.protocol === "https:") {
-  navigator.serviceWorker
-    .register("./sw.js")
-    .catch(console.error);
-}
 </script>
-
 </body>
 </html>
