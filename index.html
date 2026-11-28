@@ -1,75 +1,756 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#06152b"><link rel="manifest" href="manifest.json">
-<title>JARVIS AI</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 25%,#123d69,#06152b 58%,#020812);color:#d9f5ff;font-family:Arial,sans-serif;min-height:100vh}
-main{max-width:620px;margin:auto;padding:22px 16px 40px;text-align:center}.tag{letter-spacing:5px;color:#65dfff;font-size:12px;margin-top:10px}
-h1{font-size:36px;letter-spacing:8px;margin:8px 0;color:#e9fbff;text-shadow:0 0 18px #21baff}
-.sub{color:#8dbbd2;font-size:13px}.orb{width:220px;height:220px;margin:26px auto 20px;border-radius:50%;display:grid;place-items:center;position:relative;border:2px solid #43d7ff;box-shadow:0 0 22px #149edc, inset 0 0 30px #146caa}
-.orb:before,.orb:after{content:"";position:absolute;border-radius:50%;border:1px dashed #5bdcff;inset:13px;animation:spin 18s linear infinite}.orb:after{inset:29px;border-style:solid;opacity:.5;animation-direction:reverse}
-.core{width:100px;height:100px;border-radius:50%;background:radial-gradient(circle,#c5faff 0,#3db9ed 25%,#07538c 65%,#031a35);box-shadow:0 0 35px #38cfff}
-@keyframes spin{to{transform:rotate(360deg)}}.listening .orb{box-shadow:0 0 45px #42eaff,inset 0 0 40px #168cc8}
-.status{color:#73dfff;min-height:22px;font-size:14px}.controls{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:18px 0}
-button{border:1px solid #4acfff;background:#092c4b;color:#e6faff;border-radius:24px;padding:13px 19px;font-size:14px;font-weight:bold;box-shadow:0 0 12px #0879b8;cursor:pointer}button.primary{background:#087eb4}
-.panel{background:#061c32cc;border:1px solid #1d6d96;border-radius:14px;padding:15px;margin-top:16px;text-align:left}
-#answer{white-space:pre-wrap;line-height:1.5;color:#d5f5ff;min-height:42px}
-input{width:100%;background:#031426;border:1px solid #286b91;border-radius:10px;padding:14px;color:white;font-size:16px;margin-top:8px}
-.small{font-size:11px;color:#79a9c0;line-height:1.5;margin-top:18px}
-</style></head>
-<body><main id="app">
-<div class="tag">STARK-INSPIRED PERSONAL ASSISTANT</div><h1>J.A.R.V.I.S.</h1><div class="sub">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
-<div class="orb"><div class="core"></div></div>
-<div class="status" id="status">SYSTEM ONLINE · READY</div>
-<div class="controls"><button class="primary" id="listen">🎙 TALK TO JARVIS</button><button id="speak">🔊 TEST VOICE</button></div>
-<div class="panel"><b>JARVIS RESPONSE</b><p id="answer">Good evening. JARVIS interface is ready. Tap “Talk to JARVIS” and try: “What time is it?”</p></div>
-<div class="panel"><b>TYPE A COMMAND</b><input id="command" placeholder="Type a message or command…"><div class="controls"><button id="send">SEND</button><button id="clear">CLEAR</button></div></div>
-<div class="small">Starter version: voice recognition depends on browser/device support and may require internet. This prototype handles basic commands locally; connect a secure AI service for open-ended AI conversations. It is an unofficial fan-inspired project, not an official Marvel product.</div>
-</main>
-<script>
-const API_URL = "https://jarvis-ai-brain.hrhemanth2507.workers.dev/";
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#030b19">
+<title>J.A.R.V.I.S. 3.0</title>
+<link rel="manifest" href="manifest.json">
 
+<style>
+:root {
+  --blue:#38d9ff;
+  --cyan:#9af4ff;
+  --bg:#030b19;
+  --panel:#071b30;
+  --line:#15577c;
+  --muted:#82a9bd;
+}
+* {box-sizing:border-box}
+body {
+  margin:0;
+  min-height:100vh;
+  color:#e6faff;
+  font-family:Arial,sans-serif;
+  background:
+    radial-gradient(ellipse at 50% 25%,#103c62 0%,#06162b 48%,#020711 100%);
+}
+main {
+  width:min(100%,620px);
+  margin:auto;
+  padding:22px 16px 35px;
+  text-align:center;
+}
+.brand {
+  color:var(--blue);
+  letter-spacing:5px;
+  font-size:11px;
+  margin-top:10px;
+}
+h1 {
+  font-size:36px;
+  letter-spacing:8px;
+  margin:10px 0;
+  text-shadow:0 0 20px var(--blue);
+}
+.subtitle {
+  color:var(--muted);
+  font-size:11px;
+  letter-spacing:2px;
+}
+.orb {
+  width:225px;
+  height:225px;
+  margin:28px auto 20px;
+  display:grid;
+  place-items:center;
+  position:relative;
+  border-radius:50%;
+  border:2px solid var(--blue);
+  box-shadow:0 0 25px #16a8e8,inset 0 0 35px #1476b4;
+}
+.orb:before,.orb:after {
+  content:"";
+  position:absolute;
+  border-radius:50%;
+  inset:12px;
+  border:1px dashed var(--cyan);
+  animation:spin 18s linear infinite;
+}
+.orb:after {
+  inset:30px;
+  border-style:solid;
+  opacity:.5;
+  animation-direction:reverse;
+}
+.core {
+  width:100px;
+  height:100px;
+  border-radius:50%;
+  background:radial-gradient(circle,#fff,#65eaff 22%,#087cb5 65%,#03162e);
+  box-shadow:0 0 38px var(--blue);
+  animation:pulse 3s infinite;
+}
+@keyframes spin {to{transform:rotate(360deg)}}
+@keyframes pulse {
+  50% {transform:scale(1.12);box-shadow:0 0 55px var(--blue)}
+}
+.listening .orb {
+  box-shadow:0 0 60px #00eaff,inset 0 0 45px #00a9ff;
+}
+.listening .core {animation:pulse .8s infinite}
+.talking .core {animation:pulse .45s infinite}
+.status {
+  color:var(--blue);
+  font-size:13px;
+  min-height:22px;
+  letter-spacing:1px;
+}
+.wave {
+  display:flex;
+  height:32px;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  margin:10px auto;
+}
+.wave i {
+  width:3px;
+  height:5px;
+  border-radius:5px;
+  background:var(--blue);
+}
+.listening .wave i,.talking .wave i {
+  animation:wave .65s ease-in-out infinite alternate;
+}
+.wave i:nth-child(2n) {animation-delay:.15s}
+.wave i:nth-child(3n) {animation-delay:.3s}
+@keyframes wave {to{height:27px}}
+.controls {
+  display:flex;
+  justify-content:center;
+  gap:9px;
+  flex-wrap:wrap;
+  margin:15px 0;
+}
+button {
+  background:#092b48;
+  color:#e8fbff;
+  border:1px solid #269bcb;
+  border-radius:24px;
+  padding:13px 17px;
+  font-size:13px;
+  font-weight:bold;
+  box-shadow:0 0 12px #07547c;
+  cursor:pointer;
+}
+button:active {transform:scale(.96)}
+button.primary {
+  background:linear-gradient(120deg,#087bb5,#075078);
+  border-color:#6ceaff;
+}
+button.stop {border-color:#e75d78;color:#ffb7c3}
+button:disabled {opacity:.4}
+.panel {
+  background:linear-gradient(145deg,#071d32ee,#041326ee);
+  border:1px solid var(--line);
+  border-radius:15px;
+  padding:16px;
+  margin-top:15px;
+  text-align:left;
+  box-shadow:0 5px 22px #0005;
+}
+.panel h3 {
+  margin:0 0 12px;
+  font-size:12px;
+  color:var(--blue);
+  letter-spacing:2px;
+}
+#answer {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  line-height:1.55;
+  font-size:14px;
+  min-height:45px;
+}
+input {
+  width:100%;
+  padding:14px;
+  border:1px solid #276e94;
+  border-radius:10px;
+  background:#031426;
+  color:white;
+  font-size:16px;
+  outline:none;
+}
+input:focus {border-color:var(--blue)}
+.small {
+  color:#779eb3;
+  font-size:11px;
+  line-height:1.6;
+  margin-top:20px;
+  text-align:center;
+}
+#transcript {
+  color:#9bc8dd;
+  font-size:12px;
+  min-height:18px;
+  line-height:1.5;
+}
+.indicator {
+  color:#68cbea;
+  font-size:10px;
+  letter-spacing:2px;
+}
+</style>
+</head>
+
+<body>
+<main id="app">
+
+<div class="brand">STARK INSPIRED AI TECHNOLOGY</div>
+<h1>J.A.R.V.I.S.</h1>
+<div class="subtitle">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
+
+<div class="orb">
+  <div class="core"></div>
+</div>
+
+<div class="indicator">ARTIFICIAL INTELLIGENCE SYSTEM</div>
+<div class="status" id="status">SYSTEM ONLINE · READY</div>
+
+<div class="wave">
+  <i></i><i></i><i></i><i></i><i></i>
+  <i></i><i></i><i></i><i></i><i></i>
+  <i></i><i></i><i></i>
+</div>
+
+<div class="controls">
+  <button class="primary" id="start">🎙 START LIVE VOICE</button>
+  <button class="stop" id="stop" disabled>■ STOP</button>
+</div>
+
+<div class="controls">
+  <button id="mute" disabled>🎤 MUTE MIC</button>
+  <button id="test">🔊 TEST VOICE</button>
+</div>
+
+<div class="panel">
+  <h3>LIVE CONVERSATION</h3>
+  <div id="transcript">Your conversation will appear here.</div>
+</div>
+
+<div class="panel">
+  <h3>JARVIS RESPONSE</h3>
+  <div id="answer">
+    Good evening. JARVIS systems are ready. Start Live Voice to begin a conversation.
+  </div>
+</div>
+
+<div class="panel">
+  <h3>TEXT COMMAND CENTER</h3>
+  <input id="command" placeholder="Ask JARVIS anything...">
+  <div class="controls">
+    <button class="primary" id="send">SEND MESSAGE</button>
+    <button id="clear">CLEAR</button>
+  </div>
+</div>
+
+<div class="small">
+  JARVIS 3.0 · GEMINI LIVE AI<br>
+  Live microphone requires your permission.
+  Phone controls are limited by Android security and app permissions.
+</div>
+
+</main>
+
+<script>
+"use strict";
+
+const API_URL =
+"https://jarvis-ai-brain.hrhemanth2507.workers.dev/";
+
+const app = document.getElementById("app");
 const statusEl = document.getElementById("status");
 const answer = document.getElementById("answer");
-const app = document.getElementById("app");
+const transcript = document.getElementById("transcript");
 const command = document.getElementById("command");
+
+const startBtn = document.getElementById("start");
+const stopBtn = document.getElementById("stop");
+const muteBtn = document.getElementById("mute");
+
+let socket = null;
+let audioContext = null;
+let micStream = null;
+let micSource = null;
+let processor = null;
+
+let liveActive = false;
+let micMuted = false;
+let setupReady = false;
+let nextPlayTime = 0;
+let playbackSources = [];
+
+function setStatus(text) {
+  statusEl.textContent = text;
+}
 
 function say(text) {
   answer.textContent = text;
 
   if ("speechSynthesis" in window) {
     speechSynthesis.cancel();
-    const voice = new SpeechSynthesisUtterance(text);
-    voice.lang = "en-IN";
-    voice.rate = 0.95;
-    speechSynthesis.speak(voice);
+
+    const utterance =
+      new SpeechSynthesisUtterance(text);
+
+    utterance.lang = "en-IN";
+    utterance.rate = 0.95;
+
+    speechSynthesis.speak(utterance);
   }
 }
 
-async function handle(raw) {
+function updateButtons() {
+  startBtn.disabled = liveActive;
+  stopBtn.disabled = !liveActive;
+  muteBtn.disabled = !liveActive;
+}
+
+function base64FromBytes(bytes) {
+  let binary = "";
+  const chunkSize = 8192;
+
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(i, i + chunkSize)
+    );
+  }
+
+  return btoa(binary);
+}
+
+// Resample phone microphone audio to 16000 Hz.
+function resample(input, inputRate, outputRate) {
+  if (inputRate === outputRate) return input;
+
+  const ratio = inputRate / outputRate;
+  const outputLength = Math.floor(input.length / ratio);
+  const output = new Float32Array(outputLength);
+
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+
+    output[i] =
+      input[left] * (1 - fraction) +
+      input[right] * fraction;
+  }
+
+  return output;
+}
+
+// Convert Float32 audio into signed 16-bit PCM.
+function toPCM(floatData) {
+  const buffer = new ArrayBuffer(floatData.length * 2);
+  const view = new DataView(buffer);
+
+  for (let i = 0; i < floatData.length; i++) {
+    const sample = Math.max(-1, Math.min(1, floatData[i]));
+    view.setInt16(
+      i * 2,
+      sample < 0 ? sample * 32768 : sample * 32767,
+      true
+    );
+  }
+
+  return new Uint8Array(buffer);
+}
+
+function stopPlayback() {
+  playbackSources.forEach(source => {
+    try { source.stop(); } catch (_) {}
+  });
+
+  playbackSources = [];
+
+  if (audioContext) {
+    nextPlayTime = audioContext.currentTime;
+  }
+}
+
+// Play Gemini's 24 kHz PCM response.
+function playAudio(base64) {
+  if (!audioContext) return;
+
+  try {
+    const binary = atob(base64);
+    const samples = new Int16Array(binary.length / 2);
+
+    for (let i = 0; i < samples.length; i++) {
+      const low = binary.charCodeAt(i * 2);
+      const high = binary.charCodeAt(i * 2 + 1);
+      let value = low | (high << 8);
+
+      if (value >= 32768) value -= 65536;
+
+      samples[i] = value;
+    }
+
+    const audioBuffer =
+      audioContext.createBuffer(1, samples.length, 24000);
+
+    const channel = audioBuffer.getChannelData(0);
+
+    for (let i = 0; i < samples.length; i++) {
+      channel[i] = samples[i] / 32768;
+    }
+
+    const source = audioContext.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(audioContext.destination);
+
+    const startAt = Math.max(
+      audioContext.currentTime,
+      nextPlayTime
+    );
+
+    source.start(startAt);
+    nextPlayTime = startAt + audioBuffer.duration;
+
+    playbackSources.push(source);
+
+    source.onended = () => {
+      playbackSources =
+        playbackSources.filter(item => item !== source);
+    };
+
+  } catch (error) {
+    console.error("Audio playback error:", error);
+  }
+}
+
+async function startMicrophone() {
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true
+    }
+  });
+
+  micSource = audioContext.createMediaStreamSource(micStream);
+
+  processor = audioContext.createScriptProcessor(
+    4096, 1, 1
+  );
+
+  processor.onaudioprocess = event => {
+    if (
+      !liveActive ||
+      micMuted ||
+      !setupReady ||
+      !socket ||
+      socket.readyState !== WebSocket.OPEN
+    ) return;
+
+    const input =
+      event.inputBuffer.getChannelData(0);
+
+    const converted = resample(
+      input,
+      audioContext.sampleRate,
+      16000
+    );
+
+    const pcm = toPCM(converted);
+
+    socket.send(JSON.stringify({
+      realtimeInput: {
+        audio: {
+          data: base64FromBytes(pcm),
+          mimeType: "audio/pcm;rate=16000"
+        }
+      }
+    }));
+  };
+
+  micSource.connect(processor);
+
+  // Keep the processor running on mobile browsers.
+  processor.connect(audioContext.destination);
+}
+
+async function startLive() {
+  if (liveActive) return;
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
+    return;
+  }
+
+  liveActive = true;
+  micMuted = false;
+  setupReady = false;
+  nextPlayTime = 0;
+
+  updateButtons();
+  app.classList.add("listening");
+  setStatus("CONNECTING TO GEMINI LIVE...");
+
+  try {
+    audioContext = new (
+      window.AudioContext || window.webkitAudioContext
+    )();
+
+    await audioContext.resume();
+
+    // Request a secure, short-lived token from Cloudflare.
+    const response = await fetch(API_URL + "token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: "{}"
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.token) {
+      throw new Error(
+        data.error || "Could not obtain Live Voice token"
+      );
+    }
+
+    const wsURL =
+      "wss://generativelanguage.googleapis.com/ws/" +
+      "google.ai.generativelanguage.v1alpha.GenerativeService." +
+      "BidiGenerateContentConstrained?access_token=" +
+      encodeURIComponent(data.token);
+
+    socket = new WebSocket(wsURL);
+
+    socket.onopen = () => {
+      if (!liveActive) return;
+
+      setStatus("CONFIGURING JARVIS...");
+
+      socket.send(JSON.stringify({
+        setup: {
+          model: "models/gemini-3.8-live",
+
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: "Aoede"
+                }
+              }
+            }
+          },
+
+          systemInstruction: {
+            parts: [{
+              text:
+                "You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions."
+            }]
+          },
+
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          sessionResumption: {}
+        }
+      }));
+    };
+
+    socket.onmessage = async event => {
+      try {
+        const msg = JSON.parse(event.data);
+
+        if (msg.error) {
+          throw new Error(
+            msg.error.message || "Gemini Live error"
+          );
+        }
+
+        if (msg.setupComplete) {
+          setupReady = true;
+
+          await startMicrophone();
+
+          setStatus("JARVIS LIVE · LISTENING");
+          transcript.textContent =
+            "Live conversation connected. Speak now.";
+
+          app.classList.add("listening");
+          return;
+        }
+
+        if (msg.inputTranscription?.text) {
+          transcript.textContent =
+            "YOU: " + msg.inputTranscription.text;
+        }
+
+        if (msg.outputTranscription?.text) {
+          answer.textContent +=
+            (answer.textContent ? "\n" : "") +
+            "JARVIS: " + msg.outputTranscription.text;
+        }
+
+        const content = msg.serverContent;
+
+        if (content) {
+          if (content.interrupted) {
+            stopPlayback();
+            app.classList.remove("talking");
+          }
+
+          if (content.inputTranscription?.text) {
+            transcript.textContent =
+              "YOU: " + content.inputTranscription.text;
+          }
+
+          if (content.outputTranscription?.text) {
+            answer.textContent =
+              content.outputTranscription.text;
+          }
+
+          const parts =
+            content.modelTurn?.parts || [];
+
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              app.classList.add("talking");
+              playAudio(part.inlineData.data);
+            }
+
+            if (part.text) {
+              answer.textContent += part.text;
+            }
+          }
+
+          if (content.turnComplete) {
+            setStatus("JARVIS LIVE · LISTENING");
+            app.classList.remove("talking");
+          }
+        }
+
+      } catch (error) {
+        console.error("Live message error:", error);
+        setStatus("LIVE MESSAGE ERROR");
+      }
+    };
+
+    socket.onerror = () => {
+      if (liveActive) {
+        setStatus("LIVE CONNECTION ERROR");
+      }
+    };
+
+    socket.onclose = event => {
+      if (liveActive) {
+        stopLive();
+        setStatus(
+          "CONNECTION CLOSED · " + event.code
+        );
+      }
+    };
+
+  } catch (error) {
+    console.error(error);
+
+    stopLive();
+
+    setStatus("JARVIS CONNECTION ERROR");
+    say(error.message || "Could not start live voice.");
+  }
+}
+
+function stopLive() {
+  liveActive = false;
+  setupReady = false;
+  micMuted = false;
+
+  if (processor) {
+    processor.disconnect();
+    processor.onaudioprocess = null;
+    processor = null;
+  }
+
+  if (micSource) {
+    micSource.disconnect();
+    micSource = null;
+  }
+
+  if (micStream) {
+    micStream.getTracks().forEach(track => track.stop());
+    micStream = null;
+  }
+
+  if (socket) {
+    const oldSocket = socket;
+    socket = null;
+
+    if (
+      oldSocket.readyState === WebSocket.OPEN ||
+      oldSocket.readyState === WebSocket.CONNECTING
+    ) {
+      oldSocket.close();
+    }
+  }
+
+  stopPlayback();
+
+  if (audioContext) {
+    const oldContext = audioContext;
+    audioContext = null;
+    oldContext.close().catch(console.error);
+  }
+
+  app.classList.remove("listening", "talking");
+  muteBtn.textContent = "🎤 MUTE MIC";
+  updateButtons();
+}
+
+function toggleMute() {
+  if (!liveActive) return;
+
+  micMuted = !micMuted;
+
+  muteBtn.textContent =
+    micMuted ? "🎤 UNMUTE MIC" : "🎤 MUTE MIC";
+
+  setStatus(
+    micMuted ? "MICROPHONE MUTED" : "JARVIS LIVE · LISTENING"
+  );
+
+  if (micMuted && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({
+      realtimeInput: {
+        audioStreamEnd: true
+      }
+    }));
+  }
+}
+
+// Typed messages can also be sent into the Live session.
+async function handleMessage(raw) {
   const message = raw.trim();
   if (!message) return;
 
   command.value = message;
   const q = message.toLowerCase();
 
-  // Local commands
   if (q.includes("what time") || q === "time") {
-    say("The current time is " + new Date().toLocaleTimeString());
-    statusEl.textContent = "SYSTEM ONLINE · READY";
+    say("The current time is " +
+      new Date().toLocaleTimeString());
     return;
   }
 
   if (q.includes("today") || q.includes("date")) {
-    say("Today is " + new Date().toLocaleDateString("en-IN", {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric"
-    }));
-    statusEl.textContent = "SYSTEM ONLINE · READY";
+    say("Today is " +
+      new Date().toLocaleDateString("en-IN", {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      }));
     return;
   }
 
@@ -81,13 +762,32 @@ async function handle(raw) {
 
   if (q.includes("open google")) {
     say("Opening Google.");
-    window.open("https://google.com", "_blank");
+    window.open("https://www.google.com", "_blank");
     return;
   }
 
-  // Gemini AI commands
-  statusEl.textContent = "JARVIS AI · THINKING...";
-  answer.textContent = "Connecting to JARVIS AI...";
+  // Use the existing Live conversation if connected.
+  if (
+    liveActive &&
+    setupReady &&
+    socket?.readyState === WebSocket.OPEN
+  ) {
+    socket.send(JSON.stringify({
+      clientContent: {
+        turns: [{
+          role: "user",
+          parts: [{ text: message }]
+        }],
+        turnComplete: true
+      }
+    }));
+
+    setStatus("JARVIS · THINKING");
+    return;
+  }
+
+  // Otherwise use the existing Cloudflare text-chat endpoint.
+  setStatus("JARVIS AI · THINKING...");
 
   try {
     const response = await fetch(API_URL, {
@@ -103,94 +803,59 @@ async function handle(raw) {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "AI connection failed");
+      throw new Error(data.error || "AI request failed");
     }
 
     if (!data.reply) {
-      throw new Error("No AI response received");
+      throw new Error("No AI response");
     }
 
-    statusEl.textContent = "JARVIS AI · ONLINE";
+    setStatus("JARVIS AI · ONLINE");
     say(data.reply);
 
   } catch (error) {
-    statusEl.textContent = "CONNECTION ERROR";
-    say("Sorry. I cannot connect to my AI brain right now. Please check your internet connection or Cloudflare Worker.");
     console.error(error);
+    setStatus("AI CONNECTION ERROR");
+    say("I cannot connect to my AI brain right now.");
   }
 }
 
-// Send typed message
+startBtn.addEventListener("click", startLive);
+stopBtn.addEventListener("click", stopLive);
+muteBtn.addEventListener("click", toggleMute);
+
 document.getElementById("send").onclick = () => {
-  handle(command.value);
+  handleMessage(command.value);
 };
 
 command.addEventListener("keydown", event => {
   if (event.key === "Enter") {
-    handle(command.value);
+    handleMessage(command.value);
   }
 });
 
-// Clear button
-document.getElementById("clear").onclick = () => {
-  command.value = "";
-  answer.textContent = "Ready.";
-  statusEl.textContent = "SYSTEM ONLINE · READY";
-};
-
-// Test voice
-document.getElementById("speak").onclick = () => {
+document.getElementById("test").onclick = () => {
   say("JARVIS voice system online. How may I assist you?");
 };
 
-// Microphone voice commands
-document.getElementById("listen").onclick = () => {
-  const SR = window.SpeechRecognition ||
-             window.webkitSpeechRecognition;
-
-  if (!SR) {
-    statusEl.textContent = "VOICE NOT SUPPORTED";
-    say("Voice recognition is not supported. Please use typing.");
-    return;
-  }
-
-  const recognition = new SR();
-  recognition.lang = "en-IN";
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-
-  app.classList.add("listening");
-  statusEl.textContent = "LISTENING...";
-
-  recognition.onresult = event => {
-    const spokenText = event.results[0][0].transcript;
-    handle(spokenText);
-  };
-
-  recognition.onerror = event => {
-    statusEl.textContent = "MICROPHONE ERROR";
-    console.error(event.error);
-  };
-
-  recognition.onend = () => {
-    app.classList.remove("listening");
-
-    if (statusEl.textContent === "LISTENING...") {
-      statusEl.textContent = "SYSTEM ONLINE · READY";
-    }
-  };
-
-  try {
-    recognition.start();
-  } catch (error) {
-    statusEl.textContent = "PLEASE TRY AGAIN";
-  }
+document.getElementById("clear").onclick = () => {
+  command.value = "";
+  answer.textContent = "Ready.";
+  transcript.textContent = "Conversation cleared.";
+  setStatus(liveActive
+    ? "JARVIS LIVE · LISTENING"
+    : "SYSTEM ONLINE · READY");
 };
 
-// Register service worker
+updateButtons();
+
 if ("serviceWorker" in navigator &&
-    location.protocol.startsWith("http")) {
-  navigator.serviceWorker.register("./sw.js").catch(console.error);
+    location.protocol === "https:") {
+  navigator.serviceWorker
+    .register("./sw.js")
+    .catch(console.error);
 }
 </script>
-</script></body></html>
+
+</body>
+</html>
