@@ -4,194 +4,353 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#030b19">
-<title>J.A.R.V.I.S. 3.0</title>
-<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#020914">
+<title>J.A.R.V.I.S. | Stark HUD</title>
 
 <style>
-:root {
-  --blue:#38d9ff;
-  --cyan:#9af4ff;
-  --bg:#030b19;
-  --panel:#071b30;
-  --line:#15577c;
-  --muted:#82a9bd;
+:root{
+ --cyan:#42eaff;
+ --blue:#128bff;
+ --dark:#020914;
+ --panel:#061a2b;
+ --line:#12618a;
+ --muted:#7ca9c4;
 }
-* {box-sizing:border-box}
-body {
-  margin:0;
-  min-height:100vh;
-  color:#e6faff;
-  font-family:Arial,sans-serif;
-  background:
-    radial-gradient(ellipse at 50% 25%,#103c62 0%,#06162b 48%,#020711 100%);
+*{box-sizing:border-box}
+body{
+ margin:0;
+ min-height:100vh;
+ color:#e4faff;
+ font-family:Arial,sans-serif;
+ background:
+ radial-gradient(ellipse at 50% 25%,#103e61 0%,transparent 50%),
+ radial-gradient(ellipse at 50% 100%,#062c48,transparent 60%),
+ #020914;
+ overflow-x:hidden;
 }
-main {
-  width:min(100%,620px);
-  margin:auto;
-  padding:22px 16px 35px;
-  text-align:center;
+body:before{
+ content:"";
+ position:fixed;
+ inset:0;
+ pointer-events:none;
+ opacity:.18;
+ background-image:
+ linear-gradient(#1c8eb522 1px,transparent 1px),
+ linear-gradient(90deg,#1c8eb522 1px,transparent 1px);
+ background-size:28px 28px;
+ mask-image:linear-gradient(to bottom,black,transparent);
 }
-.brand {
-  color:var(--blue);
-  letter-spacing:5px;
-  font-size:11px;
-  margin-top:10px;
+main{
+ width:min(100%,650px);
+ margin:auto;
+ padding:18px 14px 35px;
+ position:relative;
 }
-h1 {
-  font-size:36px;
-  letter-spacing:8px;
-  margin:10px 0;
-  text-shadow:0 0 20px var(--blue);
+.topbar{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ border-bottom:1px solid #167ca355;
+ padding:9px 3px 15px;
 }
-.subtitle {
-  color:var(--muted);
-  font-size:11px;
-  letter-spacing:2px;
+.logo{
+ color:var(--cyan);
+ font-size:12px;
+ letter-spacing:3px;
+ font-weight:bold;
 }
-.orb {
-  width:225px;
-  height:225px;
-  margin:28px auto 20px;
-  display:grid;
-  place-items:center;
-  position:relative;
-  border-radius:50%;
-  border:2px solid var(--blue);
-  box-shadow:0 0 25px #16a8e8,inset 0 0 35px #1476b4;
+.online{
+ font-size:10px;
+ color:#7dffbd;
+ letter-spacing:1px;
 }
-.orb:before,.orb:after {
-  content:"";
-  position:absolute;
-  border-radius:50%;
-  inset:12px;
-  border:1px dashed var(--cyan);
-  animation:spin 18s linear infinite;
+.online:before{
+ content:"";
+ display:inline-block;
+ width:7px;height:7px;
+ background:#53ffb0;
+ border-radius:50%;
+ margin-right:7px;
+ box-shadow:0 0 10px #53ffb0;
 }
-.orb:after {
-  inset:30px;
-  border-style:solid;
-  opacity:.5;
-  animation-direction:reverse;
+header{text-align:center;padding:24px 0 10px}
+.eyebrow{
+ color:var(--cyan);
+ font-size:9px;
+ letter-spacing:5px;
 }
-.core {
-  width:100px;
-  height:100px;
-  border-radius:50%;
-  background:radial-gradient(circle,#fff,#65eaff 22%,#087cb5 65%,#03162e);
-  box-shadow:0 0 38px var(--blue);
-  animation:pulse 3s infinite;
+h1{
+ margin:9px 0 4px;
+ font-size:39px;
+ letter-spacing:8px;
+ color:white;
+ text-shadow:0 0 10px var(--cyan),0 0 30px #008dff;
 }
-@keyframes spin {to{transform:rotate(360deg)}}
-@keyframes pulse {
-  50% {transform:scale(1.12);box-shadow:0 0 55px var(--blue)}
+.subtitle{
+ color:var(--muted);
+ font-size:9px;
+ letter-spacing:2px;
 }
-.listening .orb {
-  box-shadow:0 0 60px #00eaff,inset 0 0 45px #00a9ff;
+.dashboard{
+ display:grid;
+ grid-template-columns:1fr 1fr;
+ gap:9px;
+ margin:18px 0;
 }
-.listening .core {animation:pulse .8s infinite}
-.talking .core {animation:pulse .45s infinite}
-.status {
-  color:var(--blue);
-  font-size:13px;
-  min-height:22px;
-  letter-spacing:1px;
+.metric{
+ border:1px solid #12618a88;
+ background:linear-gradient(130deg,#092b43cc,#041322dd);
+ border-radius:8px;
+ padding:12px;
+ text-align:left;
+ box-shadow:inset 0 0 15px #0879a51a;
 }
-.wave {
-  display:flex;
-  height:32px;
-  align-items:center;
-  justify-content:center;
-  gap:4px;
-  margin:10px auto;
+.metric span{
+ display:block;
+ color:var(--muted);
+ font-size:9px;
+ letter-spacing:1.5px;
 }
-.wave i {
-  width:3px;
-  height:5px;
-  border-radius:5px;
-  background:var(--blue);
+.metric strong{
+ display:block;
+ color:var(--cyan);
+ font-size:13px;
+ margin-top:6px;
+ letter-spacing:1px;
 }
-.listening .wave i,.talking .wave i {
-  animation:wave .65s ease-in-out infinite alternate;
+.reactor-area{
+ text-align:center;
+ position:relative;
+ padding:5px 0 12px;
 }
-.wave i:nth-child(2n) {animation-delay:.15s}
-.wave i:nth-child(3n) {animation-delay:.3s}
-@keyframes wave {to{height:27px}}
-.controls {
-  display:flex;
-  justify-content:center;
-  gap:9px;
-  flex-wrap:wrap;
-  margin:15px 0;
+.reactor{
+ width:250px;
+ height:250px;
+ max-width:75vw;
+ max-height:75vw;
+ margin:10px auto 16px;
+ border-radius:50%;
+ position:relative;
+ display:grid;
+ place-items:center;
 }
-button {
-  background:#092b48;
-  color:#e8fbff;
-  border:1px solid #269bcb;
-  border-radius:24px;
-  padding:13px 17px;
-  font-size:13px;
-  font-weight:bold;
-  box-shadow:0 0 12px #07547c;
-  cursor:pointer;
+.ring{
+ position:absolute;
+ border-radius:50%;
+ border:1px solid var(--cyan);
+ box-shadow:0 0 12px #00bfff55;
 }
-button:active {transform:scale(.96)}
-button.primary {
-  background:linear-gradient(120deg,#087bb5,#075078);
-  border-color:#6ceaff;
+.ring.one{
+ inset:0;
+ border-style:dashed;
+ animation:rotate 22s linear infinite;
 }
-button.stop {border-color:#e75d78;color:#ffb7c3}
-button:disabled {opacity:.4}
-.panel {
-  background:linear-gradient(145deg,#071d32ee,#041326ee);
-  border:1px solid var(--line);
-  border-radius:15px;
-  padding:16px;
-  margin-top:15px;
-  text-align:left;
-  box-shadow:0 5px 22px #0005;
+.ring.two{
+ inset:13px;
+ border-width:2px;
+ border-color:#148dff;
+ border-left-color:transparent;
+ border-right-color:transparent;
+ animation:rotateBack 9s linear infinite;
 }
-.panel h3 {
-  margin:0 0 12px;
-  font-size:12px;
-  color:var(--blue);
-  letter-spacing:2px;
+.ring.three{
+ inset:29px;
+ border-style:dotted;
+ animation:rotate 15s linear infinite;
 }
-#answer {
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  line-height:1.55;
-  font-size:14px;
-  min-height:45px;
+.ring.four{
+ inset:46px;
+ border-color:#43dfff88;
 }
-input {
-  width:100%;
-  padding:14px;
-  border:1px solid #276e94;
-  border-radius:10px;
-  background:#031426;
-  color:white;
-  font-size:16px;
-  outline:none;
+.ring:before,.ring:after{
+ content:"";
+ position:absolute;
+ width:9px;height:9px;
+ background:var(--cyan);
+ border-radius:50%;
+ box-shadow:0 0 15px var(--cyan);
 }
-input:focus {border-color:var(--blue)}
-.small {
-  color:#779eb3;
-  font-size:11px;
-  line-height:1.6;
-  margin-top:20px;
-  text-align:center;
+.ring.one:before{top:18%;left:9%}
+.ring.two:after{bottom:15%;right:8%}
+.core{
+ width:94px;height:94px;
+ border-radius:50%;
+ background:
+ radial-gradient(circle,#fff 0%,#a9f8ff 12%,#20baff 35%,#07508d 65%,#03172d 100%);
+ box-shadow:
+ 0 0 18px #31dfff,
+ 0 0 45px #008cff,
+ inset 0 0 20px white;
+ animation:corePulse 3s ease-in-out infinite;
+ z-index:2;
 }
-#transcript {
-  color:#9bc8dd;
-  font-size:12px;
-  min-height:18px;
-  line-height:1.5;
+.core:after{
+ content:"";
+ display:block;
+ width:36px;height:36px;
+ border:2px solid white;
+ border-radius:50%;
+ margin:29px;
+ box-shadow:0 0 15px white;
 }
-.indicator {
-  color:#68cbea;
-  font-size:10px;
-  letter-spacing:2px;
+@keyframes rotate{to{transform:rotate(360deg)}}
+@keyframes rotateBack{to{transform:rotate(-360deg)}}
+@keyframes corePulse{
+ 50%{transform:scale(1.12);filter:brightness(1.3)}
+}
+.scanline{
+ position:absolute;
+ width:100%;
+ height:2px;
+ top:50%;
+ background:linear-gradient(90deg,transparent,var(--cyan),transparent);
+ opacity:.55;
+ animation:scan 4s linear infinite;
+}
+@keyframes scan{
+ 0%{transform:translateY(-105px);opacity:0}
+ 20%{opacity:.8}
+ 80%{opacity:.8}
+ 100%{transform:translateY(105px);opacity:0}
+}
+.listening .core{
+ animation:corePulse .8s infinite;
+ box-shadow:0 0 35px #00ffff,0 0 75px #008cff;
+}
+.talking .core{
+ animation:corePulse .4s infinite;
+}
+.reactor-label{
+ color:var(--cyan);
+ font-size:10px;
+ letter-spacing:3px;
+}
+.status{
+ color:#8deeff;
+ font-size:12px;
+ letter-spacing:2px;
+ margin:12px 0 5px;
+ min-height:20px;
+}
+.wave{
+ height:36px;
+ display:flex;
+ justify-content:center;
+ align-items:center;
+ gap:4px;
+}
+.wave i{
+ width:3px;height:5px;
+ background:var(--cyan);
+ border-radius:5px;
+}
+.listening .wave i,.talking .wave i{
+ animation:wave .6s ease-in-out infinite alternate;
+}
+.wave i:nth-child(2n){animation-delay:.15s}
+.wave i:nth-child(3n){animation-delay:.3s}
+@keyframes wave{to{height:28px}}
+.controls{
+ display:flex;
+ flex-wrap:wrap;
+ justify-content:center;
+ gap:9px;
+ margin:15px 0;
+}
+button{
+ border:1px solid #168fc4;
+ color:#e9fbff;
+ background:linear-gradient(145deg,#0b3553,#06182b);
+ border-radius:7px;
+ padding:13px 15px;
+ font-weight:bold;
+ font-size:11px;
+ letter-spacing:.7px;
+ box-shadow:0 0 13px #0076a533;
+ cursor:pointer;
+}
+button:active{transform:scale(.96)}
+button.primary{
+ background:linear-gradient(120deg,#087cb8,#06466f);
+ border-color:var(--cyan);
+ box-shadow:0 0 18px #008dff66;
+}
+button.stop{border-color:#ed5275;color:#ffb4c5}
+button:disabled{opacity:.35}
+.panel{
+ background:linear-gradient(145deg,#08243add,#031322ed);
+ border:1px solid #12618a99;
+ border-radius:10px;
+ padding:15px;
+ margin-top:12px;
+ box-shadow:0 5px 20px #0005,inset 0 0 15px #0879a51a;
+}
+.panel-title{
+ color:var(--cyan);
+ font-size:10px;
+ letter-spacing:2px;
+ margin-bottom:12px;
+}
+.panel-title:before{
+ content:"◆ ";
+ font-size:8px;
+}
+#answer{
+ white-space:pre-wrap;
+ overflow-wrap:anywhere;
+ line-height:1.6;
+ font-size:13px;
+ min-height:45px;
+}
+#transcript{
+ color:#9bc8dd;
+ font-size:12px;
+ min-height:20px;
+ line-height:1.6;
+}
+input{
+ width:100%;
+ padding:14px;
+ border:1px solid #1677a1;
+ border-radius:7px;
+ background:#020e1d;
+ color:white;
+ font-size:15px;
+ outline:none;
+}
+input:focus{border-color:var(--cyan)}
+input::placeholder{color:#6389a2}
+.footer{
+ text-align:center;
+ color:#648ba5;
+ font-size:9px;
+ line-height:1.8;
+ letter-spacing:1px;
+ margin-top:22px;
+}
+.corner{
+ position:relative;
+}
+.corner:before,.corner:after{
+ content:"";
+ position:absolute;
+ width:12px;height:12px;
+ border-color:var(--cyan);
+ border-style:solid;
+ pointer-events:none;
+}
+.corner:before{
+ top:0;left:0;
+ border-width:1px 0 0 1px;
+}
+.corner:after{
+ bottom:0;right:0;
+ border-width:0 1px 1px 0;
+}
+@media(max-width:380px){
+ h1{font-size:32px;letter-spacing:6px}
+ .reactor{width:220px;height:220px}
+ button{padding:12px 11px;font-size:10px}
 }
 </style>
 </head>
@@ -199,58 +358,90 @@ input:focus {border-color:var(--blue)}
 <body>
 <main id="app">
 
-<div class="brand">STARK INSPIRED AI TECHNOLOGY</div>
-<h1>J.A.R.V.I.S.</h1>
-<div class="subtitle">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
-
-<div class="orb">
-  <div class="core"></div>
+<div class="topbar">
+ <div class="logo">STARK INDUSTRIES</div>
+ <div class="online">SYSTEM ONLINE</div>
 </div>
 
-<div class="indicator">ARTIFICIAL INTELLIGENCE SYSTEM</div>
-<div class="status" id="status">SYSTEM ONLINE · READY</div>
+<header>
+ <div class="eyebrow">ADVANCED AI INTERFACE</div>
+ <h1>J.A.R.V.I.S.</h1>
+ <div class="subtitle">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
+</header>
 
-<div class="wave">
+<div class="dashboard">
+ <div class="metric">
+  <span>AI CORE</span>
+  <strong>GEMINI LIVE</strong>
+ </div>
+ <div class="metric">
+  <span>NETWORK</span>
+  <strong>READY</strong>
+ </div>
+ <div class="metric">
+  <span>VOICE ENGINE</span>
+  <strong>STANDBY</strong>
+ </div>
+ <div class="metric">
+  <span>INTERFACE</span>
+  <strong>HUD 4.0</strong>
+ </div>
+</div>
+
+<section class="reactor-area">
+ <div class="reactor">
+  <div class="ring one"></div>
+  <div class="ring two"></div>
+  <div class="ring three"></div>
+  <div class="ring four"></div>
+  <div class="core"></div>
+  <div class="scanline"></div>
+ </div>
+ <div class="reactor-label">ARC REACTOR · POWER CORE</div>
+ <div class="status" id="status">SYSTEM ONLINE · READY</div>
+ <div class="wave">
   <i></i><i></i><i></i><i></i><i></i>
   <i></i><i></i><i></i><i></i><i></i>
   <i></i><i></i><i></i>
+ </div>
+</section>
+
+<div class="controls">
+ <button class="primary" id="start">🎙 START LIVE VOICE</button>
+ <button class="stop" id="stop" disabled>■ STOP</button>
 </div>
 
 <div class="controls">
-  <button class="primary" id="start">🎙 START LIVE VOICE</button>
-  <button class="stop" id="stop" disabled>■ STOP</button>
+ <button id="mute" disabled>🎤 MUTE MIC</button>
+ <button id="test">🔊 TEST VOICE</button>
 </div>
 
-<div class="controls">
-  <button id="mute" disabled>🎤 MUTE MIC</button>
-  <button id="test">🔊 TEST VOICE</button>
+<div class="panel corner">
+ <div class="panel-title">LIVE CONVERSATION</div>
+ <div id="transcript">Waiting for voice input...</div>
 </div>
 
-<div class="panel">
-  <h3>LIVE CONVERSATION</h3>
-  <div id="transcript">Your conversation will appear here.</div>
+<div class="panel corner">
+ <div class="panel-title">JARVIS INTELLIGENCE RESPONSE</div>
+ <div id="answer">
+Good evening. JARVIS systems are ready. How may I assist you?
+ </div>
 </div>
 
-<div class="panel">
-  <h3>JARVIS RESPONSE</h3>
-  <div id="answer">
-    Good evening. JARVIS systems are ready. Start Live Voice to begin a conversation.
-  </div>
+<div class="panel corner">
+ <div class="panel-title">COMMAND CENTER</div>
+ <input id="command" placeholder="Enter a command for JARVIS...">
+ <div class="controls">
+  <button class="primary" id="send">SEND MESSAGE ➤</button>
+  <button id="clear">CLEAR</button>
+ </div>
 </div>
 
-<div class="panel">
-  <h3>TEXT COMMAND CENTER</h3>
-  <input id="command" placeholder="Ask JARVIS anything...">
-  <div class="controls">
-    <button class="primary" id="send">SEND MESSAGE</button>
-    <button id="clear">CLEAR</button>
-  </div>
-</div>
-
-<div class="small">
-  JARVIS 3.0 · GEMINI LIVE AI<br>
-  Live microphone requires your permission.
-  Phone controls are limited by Android security and app permissions.
+<div class="footer">
+ STARK TECHNOLOGY · JARVIS HUD 4.0<br>
+ GEMINI LIVE AI SYSTEM<br>
+ MICROPHONE ACCESS REQUIRES YOUR PERMISSION<br>
+ ANDROID PHONE CONTROLS ARE SUBJECT TO PERMISSIONS
 </div>
 
 </main>
@@ -276,579 +467,399 @@ let audioContext = null;
 let micStream = null;
 let micSource = null;
 let processor = null;
-
 let liveActive = false;
 let micMuted = false;
 let setupReady = false;
 let nextPlayTime = 0;
 let playbackSources = [];
 
-function setStatus(text) {
-  statusEl.textContent = text;
+function setStatus(text){
+ statusEl.textContent=text;
 }
 
-function say(text) {
-  answer.textContent = text;
-
-  if ("speechSynthesis" in window) {
-    speechSynthesis.cancel();
-
-    const utterance =
-      new SpeechSynthesisUtterance(text);
-
-    utterance.lang = "en-IN";
-    utterance.rate = 0.95;
-
-    speechSynthesis.speak(utterance);
-  }
+function say(text){
+ answer.textContent=text;
+ if("speechSynthesis" in window){
+  speechSynthesis.cancel();
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang="en-IN";
+  utterance.rate=.95;
+  speechSynthesis.speak(utterance);
+ }
 }
 
-function updateButtons() {
-  startBtn.disabled = liveActive;
-  stopBtn.disabled = !liveActive;
-  muteBtn.disabled = !liveActive;
+function updateButtons(){
+ startBtn.disabled=liveActive;
+ stopBtn.disabled=!liveActive;
+ muteBtn.disabled=!liveActive;
 }
 
-function base64FromBytes(bytes) {
-  let binary = "";
-  const chunkSize = 8192;
-
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(
-      ...bytes.subarray(i, i + chunkSize)
-    );
-  }
-
-  return btoa(binary);
-}
-
-// Resample phone microphone audio to 16000 Hz.
-function resample(input, inputRate, outputRate) {
-  if (inputRate === outputRate) return input;
-
-  const ratio = inputRate / outputRate;
-  const outputLength = Math.floor(input.length / ratio);
-  const output = new Float32Array(outputLength);
-
-  for (let i = 0; i < outputLength; i++) {
-    const position = i * ratio;
-    const left = Math.floor(position);
-    const right = Math.min(left + 1, input.length - 1);
-    const fraction = position - left;
-
-    output[i] =
-      input[left] * (1 - fraction) +
-      input[right] * fraction;
-  }
-
-  return output;
-}
-
-// Convert Float32 audio into signed 16-bit PCM.
-function toPCM(floatData) {
-  const buffer = new ArrayBuffer(floatData.length * 2);
-  const view = new DataView(buffer);
-
-  for (let i = 0; i < floatData.length; i++) {
-    const sample = Math.max(-1, Math.min(1, floatData[i]));
-    view.setInt16(
-      i * 2,
-      sample < 0 ? sample * 32768 : sample * 32767,
-      true
-    );
-  }
-
-  return new Uint8Array(buffer);
-}
-
-function stopPlayback() {
-  playbackSources.forEach(source => {
-    try { source.stop(); } catch (_) {}
-  });
-
-  playbackSources = [];
-
-  if (audioContext) {
-    nextPlayTime = audioContext.currentTime;
-  }
-}
-
-// Play Gemini's 24 kHz PCM response.
-function playAudio(base64) {
-  if (!audioContext) return;
-
-  try {
-    const binary = atob(base64);
-    const samples = new Int16Array(binary.length / 2);
-
-    for (let i = 0; i < samples.length; i++) {
-      const low = binary.charCodeAt(i * 2);
-      const high = binary.charCodeAt(i * 2 + 1);
-      let value = low | (high << 8);
-
-      if (value >= 32768) value -= 65536;
-
-      samples[i] = value;
-    }
-
-    const audioBuffer =
-      audioContext.createBuffer(1, samples.length, 24000);
-
-    const channel = audioBuffer.getChannelData(0);
-
-    for (let i = 0; i < samples.length; i++) {
-      channel[i] = samples[i] / 32768;
-    }
-
-    const source = audioContext.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(audioContext.destination);
-
-    const startAt = Math.max(
-      audioContext.currentTime,
-      nextPlayTime
-    );
-
-    source.start(startAt);
-    nextPlayTime = startAt + audioBuffer.duration;
-
-    playbackSources.push(source);
-
-    source.onended = () => {
-      playbackSources =
-        playbackSources.filter(item => item !== source);
-    };
-
-  } catch (error) {
-    console.error("Audio playback error:", error);
-  }
-}
-
-async function startMicrophone() {
-  micStream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      channelCount: 1,
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true
-    }
-  });
-
-  micSource = audioContext.createMediaStreamSource(micStream);
-
-  processor = audioContext.createScriptProcessor(
-    4096, 1, 1
+function base64FromBytes(bytes){
+ let binary="";
+ const chunkSize=8192;
+ for(let i=0;i<bytes.length;i+=chunkSize){
+  binary+=String.fromCharCode(
+   ...bytes.subarray(i,i+chunkSize)
   );
+ }
+ return btoa(binary);
+}
 
-  processor.onaudioprocess = event => {
-    if (
-      !liveActive ||
-      micMuted ||
-      !setupReady ||
-      !socket ||
-      socket.readyState !== WebSocket.OPEN
-    ) return;
+function resample(input,inputRate,outputRate){
+ if(inputRate===outputRate)return input;
+ const ratio=inputRate/outputRate;
+ const outputLength=Math.floor(input.length/ratio);
+ const output=new Float32Array(outputLength);
+ for(let i=0;i<outputLength;i++){
+  const position=i*ratio;
+  const left=Math.floor(position);
+  const right=Math.min(left+1,input.length-1);
+  const fraction=position-left;
+  output[i]=input[left]*(1-fraction)+input[right]*fraction;
+ }
+ return output;
+}
 
-    const input =
-      event.inputBuffer.getChannelData(0);
+function toPCM(floatData){
+ const buffer=new ArrayBuffer(floatData.length*2);
+ const view=new DataView(buffer);
+ for(let i=0;i<floatData.length;i++){
+  const sample=Math.max(-1,Math.min(1,floatData[i]));
+  view.setInt16(i*2,sample<0?sample*32768:sample*32767,true);
+ }
+ return new Uint8Array(buffer);
+}
 
-    const converted = resample(
-      input,
-      audioContext.sampleRate,
-      16000
-    );
+function stopPlayback(){
+ playbackSources.forEach(source=>{
+  try{source.stop()}catch(_){}
+ });
+ playbackSources=[];
+ if(audioContext)nextPlayTime=audioContext.currentTime;
+}
 
-    const pcm = toPCM(converted);
+function playAudio(base64){
+ if(!audioContext)return;
+ try{
+  const binary=atob(base64);
+  const samples=new Int16Array(binary.length/2);
+  for(let i=0;i<samples.length;i++){
+   const low=binary.charCodeAt(i*2);
+   const high=binary.charCodeAt(i*2+1);
+   let value=low|(high<<8);
+   if(value>=32768)value-=65536;
+   samples[i]=value;
+  }
+  const audioBuffer=audioContext.createBuffer(1,samples.length,24000);
+  const channel=audioBuffer.getChannelData(0);
+  for(let i=0;i<samples.length;i++)channel[i]=samples[i]/32768;
+  const source=audioContext.createBufferSource();
+  source.buffer=audioBuffer;
+  source.connect(audioContext.destination);
+  const startAt=Math.max(audioContext.currentTime,nextPlayTime);
+  source.start(startAt);
+  nextPlayTime=startAt+audioBuffer.duration;
+  playbackSources.push(source);
+  source.onended=()=>{
+   playbackSources=playbackSources.filter(item=>item!==source);
+  };
+ }catch(error){
+  console.error("Audio playback error:",error);
+ }
+}
 
-    socket.send(JSON.stringify({
-      realtimeInput: {
-        audio: {
-          data: base64FromBytes(pcm),
-          mimeType: "audio/pcm;rate=16000"
-        }
+async function startMicrophone(){
+ micStream=await navigator.mediaDevices.getUserMedia({
+  audio:{
+   channelCount:1,
+   echoCancellation:true,
+   noiseSuppression:true,
+   autoGainControl:true
+  }
+ });
+ micSource=audioContext.createMediaStreamSource(micStream);
+ processor=audioContext.createScriptProcessor(4096,1,1);
+ processor.onaudioprocess=event=>{
+  if(!liveActive||micMuted||!setupReady||!socket||
+     socket.readyState!==WebSocket.OPEN)return;
+  const input=event.inputBuffer.getChannelData(0);
+  const converted=resample(input,audioContext.sampleRate,16000);
+  const pcm=toPCM(converted);
+  socket.send(JSON.stringify({
+   realtimeInput:{
+    audio:{
+     data:base64FromBytes(pcm),
+     mimeType:"audio/pcm;rate=16000"
+    }
+   }
+  }));
+ };
+ micSource.connect(processor);
+ processor.connect(audioContext.destination);
+}
+
+async function startLive(){
+ if(liveActive)return;
+ if(!navigator.mediaDevices?.getUserMedia){
+  say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
+  return;
+ }
+ liveActive=true;
+ micMuted=false;
+ setupReady=false;
+ nextPlayTime=0;
+ updateButtons();
+ app.classList.add("listening");
+ setStatus("CONNECTING TO GEMINI LIVE...");
+
+ try{
+  audioContext=new(window.AudioContext||window.webkitAudioContext)();
+  await audioContext.resume();
+
+  const response=await fetch(API_URL+"token",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:"{}"
+  });
+  const data=await response.json();
+  if(!response.ok||!data.token){
+   throw new Error(data.error||"Could not obtain Live Voice token");
+  }
+
+  const wsURL=
+   "wss://generativelanguage.googleapis.com/ws/"+
+   "google.ai.generativelanguage.v1alpha.GenerativeService."+
+   "BidiGenerateContentConstrained?access_token="+
+   encodeURIComponent(data.token);
+
+  socket=new WebSocket(wsURL);
+
+  socket.onopen=()=>{
+   if(!liveActive)return;
+   setStatus("CONFIGURING JARVIS...");
+   socket.send(JSON.stringify({
+    setup:{
+     model:"models/gemini-3.8-live",
+     generationConfig:{
+      responseModalities:["AUDIO"],
+      speechConfig:{
+       voiceConfig:{
+        prebuiltVoiceConfig:{voiceName:"Aoede"}
+       }
       }
-    }));
+     },
+     systemInstruction:{
+      parts:[{
+       text:"You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions."
+      }]
+     },
+     inputAudioTranscription:{},
+     outputAudioTranscription:{},
+     sessionResumption:{}
+    }
+   }));
   };
 
-  micSource.connect(processor);
-
-  // Keep the processor running on mobile browsers.
-  processor.connect(audioContext.destination);
-}
-
-async function startLive() {
-  if (liveActive) return;
-
-  if (!navigator.mediaDevices?.getUserMedia) {
-    say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
-    return;
-  }
-
-  liveActive = true;
-  micMuted = false;
-  setupReady = false;
-  nextPlayTime = 0;
-
-  updateButtons();
-  app.classList.add("listening");
-  setStatus("CONNECTING TO GEMINI LIVE...");
-
-  try {
-    audioContext = new (
-      window.AudioContext || window.webkitAudioContext
-    )();
-
-    await audioContext.resume();
-
-    // Request a secure, short-lived token from Cloudflare.
-    const response = await fetch(API_URL + "token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: "{}"
-    });
-
-    const data = await response.json();
-
-    if (!response.ok || !data.token) {
-      throw new Error(
-        data.error || "Could not obtain Live Voice token"
-      );
+  socket.onmessage=async event=>{
+   try{
+    const msg=JSON.parse(event.data);
+    if(msg.error){
+     throw new Error(msg.error.message||"Gemini Live error");
     }
 
-    const wsURL =
-      "wss://generativelanguage.googleapis.com/ws/" +
-      "google.ai.generativelanguage.v1alpha.GenerativeService." +
-      "BidiGenerateContentConstrained?access_token=" +
-      encodeURIComponent(data.token);
+    if(msg.setupComplete){
+     setupReady=true;
+     await startMicrophone();
+     setStatus("JARVIS LIVE · LISTENING");
+     transcript.textContent="Live conversation connected. Speak now.";
+     app.classList.add("listening");
+     return;
+    }
 
-    socket = new WebSocket(wsURL);
+    if(msg.inputTranscription?.text){
+     transcript.textContent="YOU: "+msg.inputTranscription.text;
+    }
+    if(msg.outputTranscription?.text){
+     answer.textContent+="\nJARVIS: "+msg.outputTranscription.text;
+    }
 
-    socket.onopen = () => {
-      if (!liveActive) return;
-
-      setStatus("CONFIGURING JARVIS...");
-
-      socket.send(JSON.stringify({
-        setup: {
-          model: "models/gemini-3.8-live",
-
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: "Aoede"
-                }
-              }
-            }
-          },
-
-          systemInstruction: {
-            parts: [{
-              text:
-                "You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions."
-            }]
-          },
-
-          inputAudioTranscription: {},
-          outputAudioTranscription: {},
-          sessionResumption: {}
-        }
-      }));
-    };
-
-    socket.onmessage = async event => {
-      try {
-        const msg = JSON.parse(event.data);
-
-        if (msg.error) {
-          throw new Error(
-            msg.error.message || "Gemini Live error"
-          );
-        }
-
-        if (msg.setupComplete) {
-          setupReady = true;
-
-          await startMicrophone();
-
-          setStatus("JARVIS LIVE · LISTENING");
-          transcript.textContent =
-            "Live conversation connected. Speak now.";
-
-          app.classList.add("listening");
-          return;
-        }
-
-        if (msg.inputTranscription?.text) {
-          transcript.textContent =
-            "YOU: " + msg.inputTranscription.text;
-        }
-
-        if (msg.outputTranscription?.text) {
-          answer.textContent +=
-            (answer.textContent ? "\n" : "") +
-            "JARVIS: " + msg.outputTranscription.text;
-        }
-
-        const content = msg.serverContent;
-
-        if (content) {
-          if (content.interrupted) {
-            stopPlayback();
-            app.classList.remove("talking");
-          }
-
-          if (content.inputTranscription?.text) {
-            transcript.textContent =
-              "YOU: " + content.inputTranscription.text;
-          }
-
-          if (content.outputTranscription?.text) {
-            answer.textContent =
-              content.outputTranscription.text;
-          }
-
-          const parts =
-            content.modelTurn?.parts || [];
-
-          for (const part of parts) {
-            if (part.inlineData?.data) {
-              app.classList.add("talking");
-              playAudio(part.inlineData.data);
-            }
-
-            if (part.text) {
-              answer.textContent += part.text;
-            }
-          }
-
-          if (content.turnComplete) {
-            setStatus("JARVIS LIVE · LISTENING");
-            app.classList.remove("talking");
-          }
-        }
-
-      } catch (error) {
-        console.error("Live message error:", error);
-        setStatus("LIVE MESSAGE ERROR");
+    const content=msg.serverContent;
+    if(content){
+     if(content.interrupted){
+      stopPlayback();
+      app.classList.remove("talking");
+     }
+     if(content.inputTranscription?.text){
+      transcript.textContent="YOU: "+content.inputTranscription.text;
+     }
+     if(content.outputTranscription?.text){
+      answer.textContent=content.outputTranscription.text;
+     }
+     const parts=content.modelTurn?.parts||[];
+     for(const part of parts){
+      if(part.inlineData?.data){
+       app.classList.add("talking");
+       playAudio(part.inlineData.data);
       }
-    };
+      if(part.text)answer.textContent+=part.text;
+     }
+     if(content.turnComplete){
+      setStatus("JARVIS LIVE · LISTENING");
+      app.classList.remove("talking");
+     }
+    }
+   }catch(error){
+    console.error("Live message error:",error);
+    setStatus("LIVE MESSAGE ERROR");
+   }
+  };
 
-    socket.onerror = () => {
-      if (liveActive) {
-        setStatus("LIVE CONNECTION ERROR");
-      }
-    };
+  socket.onerror=()=>{
+   if(liveActive)setStatus("LIVE CONNECTION ERROR");
+  };
 
-    socket.onclose = event => {
-      if (liveActive) {
-        stopLive();
-        setStatus(
-          "CONNECTION CLOSED · " + event.code
-        );
-      }
-    };
-
-  } catch (error) {
-    console.error(error);
-
+  socket.onclose=event=>{
+   if(liveActive){
     stopLive();
+    setStatus("CONNECTION CLOSED · "+event.code);
+   }
+  };
 
-    setStatus("JARVIS CONNECTION ERROR");
-    say(error.message || "Could not start live voice.");
-  }
+ }catch(error){
+  console.error(error);
+  stopLive();
+  setStatus("JARVIS CONNECTION ERROR");
+  say(error.message||"Could not start live voice.");
+ }
 }
 
-function stopLive() {
-  liveActive = false;
-  setupReady = false;
-  micMuted = false;
+function stopLive(){
+ liveActive=false;
+ setupReady=false;
+ micMuted=false;
 
-  if (processor) {
-    processor.disconnect();
-    processor.onaudioprocess = null;
-    processor = null;
+ if(processor){
+  processor.disconnect();
+  processor.onaudioprocess=null;
+  processor=null;
+ }
+ if(micSource){
+  micSource.disconnect();
+  micSource=null;
+ }
+ if(micStream){
+  micStream.getTracks().forEach(track=>track.stop());
+  micStream=null;
+ }
+ if(socket){
+  const oldSocket=socket;
+  socket=null;
+  if(oldSocket.readyState===WebSocket.OPEN||
+     oldSocket.readyState===WebSocket.CONNECTING){
+   oldSocket.close();
   }
-
-  if (micSource) {
-    micSource.disconnect();
-    micSource = null;
-  }
-
-  if (micStream) {
-    micStream.getTracks().forEach(track => track.stop());
-    micStream = null;
-  }
-
-  if (socket) {
-    const oldSocket = socket;
-    socket = null;
-
-    if (
-      oldSocket.readyState === WebSocket.OPEN ||
-      oldSocket.readyState === WebSocket.CONNECTING
-    ) {
-      oldSocket.close();
-    }
-  }
-
-  stopPlayback();
-
-  if (audioContext) {
-    const oldContext = audioContext;
-    audioContext = null;
-    oldContext.close().catch(console.error);
-  }
-
-  app.classList.remove("listening", "talking");
-  muteBtn.textContent = "🎤 MUTE MIC";
-  updateButtons();
+ }
+ stopPlayback();
+ if(audioContext){
+  const oldContext=audioContext;
+  audioContext=null;
+  oldContext.close().catch(console.error);
+ }
+ app.classList.remove("listening","talking");
+ muteBtn.textContent="🎤 MUTE MIC";
+ updateButtons();
 }
 
-function toggleMute() {
-  if (!liveActive) return;
-
-  micMuted = !micMuted;
-
-  muteBtn.textContent =
-    micMuted ? "🎤 UNMUTE MIC" : "🎤 MUTE MIC";
-
-  setStatus(
-    micMuted ? "MICROPHONE MUTED" : "JARVIS LIVE · LISTENING"
-  );
-
-  if (micMuted && socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({
-      realtimeInput: {
-        audioStreamEnd: true
-      }
-    }));
-  }
+function toggleMute(){
+ if(!liveActive)return;
+ micMuted=!micMuted;
+ muteBtn.textContent=micMuted?"🎤 UNMUTE MIC":"🎤 MUTE MIC";
+ setStatus(micMuted?"MICROPHONE MUTED":"JARVIS LIVE · LISTENING");
+ if(micMuted&&socket?.readyState===WebSocket.OPEN){
+  socket.send(JSON.stringify({
+   realtimeInput:{audioStreamEnd:true}
+  }));
+ }
 }
 
-// Typed messages can also be sent into the Live session.
-async function handleMessage(raw) {
-  const message = raw.trim();
-  if (!message) return;
+async function handleMessage(raw){
+ const message=raw.trim();
+ if(!message)return;
+ command.value=message;
+ const q=message.toLowerCase();
 
-  command.value = message;
-  const q = message.toLowerCase();
+ if(q.includes("what time")||q==="time"){
+  say("The current time is "+new Date().toLocaleTimeString());
+  return;
+ }
+ if(q.includes("today")||q.includes("date")){
+  say("Today is "+new Date().toLocaleDateString("en-IN",{
+   weekday:"long",year:"numeric",month:"long",day:"numeric"
+  }));
+  return;
+ }
+ if(q.includes("open youtube")){
+  say("Opening YouTube.");
+  window.open("https://m.youtube.com","_blank");
+  return;
+ }
+ if(q.includes("open google")){
+  say("Opening Google.");
+  window.open("https://www.google.com","_blank");
+  return;
+ }
 
-  if (q.includes("what time") || q === "time") {
-    say("The current time is " +
-      new Date().toLocaleTimeString());
-    return;
-  }
+ if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
+  socket.send(JSON.stringify({
+   clientContent:{
+    turns:[{role:"user",parts:[{text:message}]}],
+    turnComplete:true
+   }
+  }));
+  setStatus("JARVIS · THINKING");
+  return;
+ }
 
-  if (q.includes("today") || q.includes("date")) {
-    say("Today is " +
-      new Date().toLocaleDateString("en-IN", {
-        weekday: "long",
-        year: "numeric",
-        month: "long",
-        day: "numeric"
-      }));
-    return;
-  }
-
-  if (q.includes("open youtube")) {
-    say("Opening YouTube.");
-    window.open("https://m.youtube.com", "_blank");
-    return;
-  }
-
-  if (q.includes("open google")) {
-    say("Opening Google.");
-    window.open("https://www.google.com", "_blank");
-    return;
-  }
-
-  // Use the existing Live conversation if connected.
-  if (
-    liveActive &&
-    setupReady &&
-    socket?.readyState === WebSocket.OPEN
-  ) {
-    socket.send(JSON.stringify({
-      clientContent: {
-        turns: [{
-          role: "user",
-          parts: [{ text: message }]
-        }],
-        turnComplete: true
-      }
-    }));
-
-    setStatus("JARVIS · THINKING");
-    return;
-  }
-
-  // Otherwise use the existing Cloudflare text-chat endpoint.
-  setStatus("JARVIS AI · THINKING...");
-
-  try {
-    const response = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        message: message
-      })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "AI request failed");
-    }
-
-    if (!data.reply) {
-      throw new Error("No AI response");
-    }
-
-    setStatus("JARVIS AI · ONLINE");
-    say(data.reply);
-
-  } catch (error) {
-    console.error(error);
-    setStatus("AI CONNECTION ERROR");
-    say("I cannot connect to my AI brain right now.");
-  }
+ setStatus("JARVIS AI · THINKING...");
+ try{
+  const response=await fetch(API_URL,{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({message:message})
+  });
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"AI request failed");
+  if(!data.reply)throw new Error("No AI response");
+  setStatus("JARVIS AI · ONLINE");
+  say(data.reply);
+ }catch(error){
+  console.error(error);
+  setStatus("AI CONNECTION ERROR");
+  say("I cannot connect to my AI brain right now.");
+ }
 }
 
-startBtn.addEventListener("click", startLive);
-stopBtn.addEventListener("click", stopLive);
-muteBtn.addEventListener("click", toggleMute);
+startBtn.addEventListener("click",startLive);
+stopBtn.addEventListener("click",stopLive);
+muteBtn.addEventListener("click",toggleMute);
 
-document.getElementById("send").onclick = () => {
-  handleMessage(command.value);
+document.getElementById("send").onclick=()=>{
+ handleMessage(command.value);
 };
-
-command.addEventListener("keydown", event => {
-  if (event.key === "Enter") {
-    handleMessage(command.value);
-  }
+command.addEventListener("keydown",event=>{
+ if(event.key==="Enter")handleMessage(command.value);
 });
-
-document.getElementById("test").onclick = () => {
-  say("JARVIS voice system online. How may I assist you?");
+document.getElementById("test").onclick=()=>{
+ say("JARVIS voice system online. How may I assist you?");
 };
-
-document.getElementById("clear").onclick = () => {
-  command.value = "";
-  answer.textContent = "Ready.";
-  transcript.textContent = "Conversation cleared.";
-  setStatus(liveActive
-    ? "JARVIS LIVE · LISTENING"
-    : "SYSTEM ONLINE · READY");
+document.getElementById("clear").onclick=()=>{
+ command.value="";
+ answer.textContent="Ready.";
+ transcript.textContent="Conversation cleared.";
+ setStatus(liveActive?"JARVIS LIVE · LISTENING":"SYSTEM ONLINE · READY");
 };
 
 updateButtons();
-
 </script>
 </body>
 </html>
