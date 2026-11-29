@@ -1,33 +1,59 @@
 
 <!doctype html>
-<html>
-<head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>JARVIS Token Test</title></head>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JARVIS Live Voice Test</title>
+</head>
 <body style="background:#06152b;color:#fff;font:18px Arial;padding:25px">
-<h2>JARVIS Live Voice Test</h2>
-<button id="test" style="padding:15px">TEST GEMINI LIVE</button>
-<p id="result">Waiting...</p>
-<script>
-document.getElementById("test").onclick = async () => {
-  const result = document.getElementById("result");
-  result.textContent = "Connecting...";
-  try {
-    const r = await fetch(
-      "https://jarvis-ai-brain.hrhemanth2507.workers.dev/token",
-      {
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({})
+  <h2>JARVIS Live Voice Test</h2>
+
+  <button id="test" style="padding:15px;font-size:17px">
+    TEST GEMINI LIVE
+  </button>
+
+  <p id="result">Waiting...</p>
+  <pre id="details" style="white-space:pre-wrap"></pre>
+
+  <script>
+    const WORKER =
+      "https://jarvis-ai-brain.hrhemanth2507.workers.dev";
+
+    document.getElementById("test").onclick = async () => {
+      const result = document.getElementById("result");
+      const details = document.getElementById("details");
+
+      result.textContent = "Connecting to JARVIS...";
+      details.textContent = "";
+
+      try {
+        const response = await fetch(WORKER + "/token", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({})
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.token) {
+          throw new Error(
+            data.error || "Token creation failed"
+          );
+        }
+
+        result.textContent = "SUCCESS! Gemini Live token created.";
+        details.textContent =
+          "HTTP Status: " + response.status +
+          "\nExpiry: " + (data.expiresAt || "Not provided");
+
+      } catch (error) {
+        result.textContent = "CONNECTION FAILED";
+        details.textContent = error.message;
       }
-    );
-    const d = await r.json();
-    if (!r.ok || !d.token) throw new Error(d.error || "Token failed");
-    result.textContent = "SUCCESS! Gemini Live token created. Expiry: " + d.expiresAt;
-  } catch(e) {
-    result.textContent = "ERROR: " + e.message;
-  }
-};
-</script>
+    };
+  </script>
 </body>
 </html>
-<!-- JARVIS Live Voice deployment -->
