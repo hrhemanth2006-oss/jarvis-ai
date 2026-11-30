@@ -662,7 +662,7 @@ async function startLive(){
 
   socket.onmessage=async event=>{
    try{
-    const rawMessage = event.data instanceof Blob? await event.data.text() : event.data;const msg = JSON.parse(rawMassage);
+    const rawMessage = event.data instanceof Blob? await event.data.text() : event.data;const msg = JSON.parse(rawMessage);
     if(msg.error){
      throw new Error(msg.error.message||"Gemini Live error");
     }
