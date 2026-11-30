@@ -710,7 +710,8 @@ async function startLive(){
     }
    }catch(error){
     console.error("Live message error:",error);
-    setStatus("LIVE MESSAGE ERROR");
+    setStatus("LIVE ERROR: "+ (error?.message ||
+    string(error)). slice(0,140));                        
    }
   };
 
