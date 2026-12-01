@@ -727,6 +727,8 @@ async function startLive(){
      }
      if(content.inputTranscription?.text){
       transcript.textContent="YOU: "+content.inputTranscription.text;
+      
+      runVoiceCommand(content.inputTranscription.text);
      }
      if(content.outputTranscription?.text){
       answer.textContent=content.outputTranscription.text;
