@@ -509,6 +509,11 @@ function runVoiceCommand(raw){
   setStatus("OPENING YOUTUBE");
   return true;
  }
+ if(text.includes("open google")){
+  window.open("https://www.google.com", "_blank");
+  setStatus("OPENING GOOGLE");
+  return true;
+ }
  return false;
 }
 
