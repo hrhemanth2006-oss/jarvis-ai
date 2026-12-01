@@ -472,6 +472,9 @@ let micMuted = false;
 let setupReady = false;
 let nextPlayTime = 0;
 let playbackSources = [];
+let wakeRecognition = null;
+let wakeEnabled = false;
+let wakePending = false;
 
 function setStatus(text){
  statusEl.textContent=text;
