@@ -603,6 +603,7 @@ async function startMicrophone(){
 
 async function startLive(){
  if(liveActive)return;
+ stopWakeRecognition();
  if(!navigator.mediaDevices?.getUserMedia){
   say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
   return;
