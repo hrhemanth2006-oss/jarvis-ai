@@ -770,7 +770,89 @@ function stopLive(){
  muteBtn.textContent="🎤 MUTE MIC";
  updateButtons();
 }
+function stopWakeRecognition(){
+ if(wakeRecognition){
+  const old=wakeRecognition;
+  wakeRecognition=null;
+  old.onend=null;
+  try{old.stop();}catch(e){}
+ }
+}
 
+function startWakeWord(){
+ if(!wakeEnabled||liveActive||wakeRecognition)return;
+
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ const btn=document.getElementById("wake");
+
+ if(!SR){
+  wakeEnabled=false;
+  btn.textContent="👂 ENABLE HEY JARVIS";
+  setStatus("WAKE WORD NOT SUPPORTED · TRY CHROME");
+  return;
+ }
+
+ const recognition=new SR();
+ wakeRecognition=recognition;
+ recognition.lang="en-IN";
+ recognition.continuous=true;
+ recognition.interimResults=true;
+
+ recognition.onresult=event=>{
+  let heard="";
+  for(let i=event.resultIndex;i<event.results.length;i++){
+   heard+=event.results[i][0].transcript+" ";
+  }
+  if(/hey\s+jarvis|a\s+jarvis|hey\s+travis/i.test(heard)){
+   wakePending=true;
+   setStatus("HEY JARVIS DETECTED");
+   recognition.stop();
+  }
+ };
+
+ recognition.onerror=event=>{
+  console.log("Wake error:",event.error);
+  if(event.error==="not-allowed"){
+   wakeEnabled=false;
+   btn.textContent="👂 ENABLE HEY JARVIS";
+   setStatus("MICROPHONE PERMISSION DENIED");
+  }
+ };
+
+ recognition.onend=()=>{
+  if(wakeRecognition===recognition)wakeRecognition=null;
+  if(wakePending){
+   wakePending=false;
+   startLive();
+  }else if(wakeEnabled&&!liveActive){
+   window.setTimeout(startWakeWord,1000);
+  }
+ };
+
+ try{
+  recognition.start();
+  setStatus("LISTENING FOR HEY JARVIS");
+ }catch(e){
+  wakeRecognition=null;
+  setStatus("WAKE WORD START FAILED");
+ }
+}
+
+function toggleWakeWord(){
+ const btn=document.getElementById("wake");
+
+ if(wakeEnabled){
+  wakeEnabled=false;
+  wakePending=false;
+  stopWakeRecognition();
+  btn.textContent="👂 ENABLE HEY JARVIS";
+  setStatus("WAKE WORD OFF");
+ }else{
+  wakeEnabled=true;
+  btn.textContent="🔕 DISABLE WAKE WORD";
+  startWakeWord();
+ }
+}
 function toggleMute(){
  if(!liveActive)return;
  micMuted=!micMuted;
