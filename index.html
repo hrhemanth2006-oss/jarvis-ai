@@ -476,6 +476,38 @@ let wakeRecognition = null;
 let wakeEnabled = false;
 let wakePending = false;
 
+let lastVoiceCommand = "";
+
+function runVoiceCommand(raw){
+ const text = raw.toLowerCase().trim();
+
+ if(text.includes("what time") || text === "time"){
+  say("The current time is " + new Date().toLocaleTimeString("en-IN"));
+  setStatus("VOICE COMMAND · TIME");
+  return true;
+ }
+
+ if(text.includes("what is the date") || text === "date"){
+  say("Today is " + new Date().toLocaleDateString("en-IN", {
+   weekday:"long",
+   year:"numeric",
+   month:"long",
+   day:"numeric"
+  }));
+  setStatus("VOICE COMMAND · DATE");
+  return true;
+ }
+
+ if(text.includes("stop listening") ||
+    text.includes("stop live voice")){
+  say("Stopping Live Voice.");
+  stopLive();
+  return true;
+ }
+
+ return false;
+}
+
 function setStatus(text){
  statusEl.textContent=text;
 }
