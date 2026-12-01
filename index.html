@@ -769,6 +769,7 @@ function stopLive(){
  app.classList.remove("listening","talking");
  muteBtn.textContent="🎤 MUTE MIC";
  updateButtons();
+ if(wakeEnabled)window.setTimeout(startWakeWord,1000);
 }
 function stopWakeRecognition(){
  if(wakeRecognition){
