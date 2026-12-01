@@ -929,6 +929,7 @@ async function handleMessage(raw){
 startBtn.addEventListener("click",startLive);
 stopBtn.addEventListener("click",stopLive);
 muteBtn.addEventListener("click",toggleMute);
+document.getElementById("wake").addEventListener("click",toggleWakeWord);
 
 document.getElementById("send").onclick=()=>{
  handleMessage(command.value);
