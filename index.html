@@ -510,7 +510,7 @@ function runVoiceCommand(raw){
   return true;
  }
  if(text.includes("open google")){
-  window.open("https://www.google.com", "_blank");
+  window.location.href = "https://www.google.com";
   setStatus("OPENING GOOGLE");
   return true;
  }
