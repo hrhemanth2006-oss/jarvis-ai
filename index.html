@@ -808,6 +808,7 @@ function startWakeWord(){
   for(let i=event.resultIndex;i<event.results.length;i++){
    heard+=event.results[i][0].transcript+" ";
   }
+  setStatus("HEARD: "+heard);
   if(/hey\s+jarvis|a\s+jarvis|hey\s+travis/i.test(heard)){
    wakePending=true;
    setStatus("HEY JARVIS DETECTED");
