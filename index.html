@@ -514,9 +514,10 @@ function runVoiceCommand(raw){
   setStatus("OPENING GOOGLE");
   return true;
  }
- if(text.includes("open chatgpt")){
- window.location.href = "https://chatgpt.com";
- return true;
+ if(text.includes("open chatgpt") || text.includes("open chat gpt")){
+  setStatus("OPENING CHATGPT");
+  window.location.href = "https://chatgpt.com";
+  return true;
  }
  return false;
 }
