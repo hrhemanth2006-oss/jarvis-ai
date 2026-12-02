@@ -811,15 +811,16 @@ async function startLive(){
      }
      const parts=content.modelTurn?.parts||[];
      for(const part of parts){
-      if(part.inlineData?.data){
+      if(part.inlineData?.data && !waLocalTurn){
        app.classList.add("talking");
        playAudio(part.inlineData.data);
       }
       if(part.text && !waLocalTurn) answer.textContent+=part.text;
      }
      if(content.turnComplete){
-      setStatus("JARVIS LIVE · LISTENING");
-      app.classList.remove("talking");
+     setStatus("JARVIS LIVE · LISTENING");
+     app.classList.remove("talking");
+     waLocalTurn = false;
      }
     }
    }catch(error){
