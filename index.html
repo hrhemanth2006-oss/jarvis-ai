@@ -630,9 +630,18 @@ function runVoiceCommand(raw){
  }
 if(text.includes("open whatsapp")){
  setStatus("OPENING WHATSAPP");
- window.location.href = "whatsapp://send";
- return true;
+
+ if (window.jarvisOpenWhatsApp) {
+  window.jarvisOpenWhatsApp("whatsapp://send").catch(error=>{
+   console.error(error);
+   say("I could not open WhatsApp. Please check that it is installed.");
+  });
+ } else {
+  say("Android app launcher is not ready. Please restart JARVIS.");
  }
+
+ return true;
+}
  return false;
 }
 
