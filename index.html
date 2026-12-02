@@ -522,10 +522,13 @@ async function startWhatsAppContactSearch(name) {
   }
 }
 
-function whatsappVoiceCommand(raw) {
-  const spoken = raw.trim()
-    .replace(/^hey\s+jarvis[\s,.:!-]*/i, "")
-    .replace(/^jarvis[\s,.:!-]*/i, "");
+  function
+    whatsappVoiceCommand(raw) {
+      if (waStage !== "idle") waLocalTurn = true;
+ 
+     const spoken = raw.trim()
+      .replace(/^hey\s+jarvis[\s,.:!-]*/i, "")
+      .replace(/^jarvis[\s,.:!-]*/i, "");
 
   if (waStage === "contact-search") return true;
 
