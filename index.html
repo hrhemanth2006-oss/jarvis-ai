@@ -499,7 +499,8 @@ function whatsappVoiceCommand(raw) {
  }
 
  if (waStage === "confirm") {
-  if (/^(yes|yes send it|confirm|send it)$/i.test(spoken)) {
+  const confirmation = spoken.toLowerCase().replace(/[.,!?]/g, "").trim();
+if (/^(yes|yeah|yep|yes send it|confirm|send it|yes please)$/i.test(confirmation)) {
    const url = "https://wa.me/?text=" +
                encodeURIComponent(waMessage);
    waStage = "idle";
