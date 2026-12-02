@@ -531,7 +531,9 @@ function whatsappVoiceCommand(raw) {
  
 function runVoiceCommand(raw){
  const text = raw.toLowerCase().trim();
-
+ 
+ if (whatsappVoiceCommand(raw)) return true;
+ 
  if(text.includes("what time") || text === "time"){
   say("The current time is " + new Date().toLocaleTimeString("en-IN"));
   setStatus("VOICE COMMAND · TIME");
