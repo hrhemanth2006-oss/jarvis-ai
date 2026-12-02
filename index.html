@@ -478,6 +478,57 @@ let wakePending = false;
 
 let lastVoiceCommand = "";
 
+let waStage = "idle";
+let waContact = "";
+let waMessage = "";
+
+function whatsappVoiceCommand(raw) {
+ const spoken = raw.trim();
+
+ if (waStage === "message") {
+  waMessage = spoken;
+  waStage = "confirm";
+  say("Message for " + waContact + ": " + waMessage +
+      ". Say yes, send it, or no, cancel.");
+  return true;
+ }
+
+ if (waStage === "confirm") {
+  if (/^(yes|yes send it|confirm|send it)$/i.test(spoken)) {
+   const url = "https://wa.me/?text=" +
+               encodeURIComponent(waMessage);
+   waStage = "idle";
+   say("Opening WhatsApp. Select " + waContact +
+       " and tap Send to deliver your message.");
+   window.location.href = url;
+   return true;
+  }
+
+  if (/^(no|cancel|stop)$/i.test(spoken)) {
+   waStage = "idle";
+   waMessage = "";
+   say("Message cancelled. I have not sent anything.");
+   return true;
+  }
+
+  say("Please say yes, send it, or no, cancel.");
+  return true;
+ }
+
+ const match = spoken.match(
+  /send whatsapp message to (.+)|send a whatsapp message to (.+)/i
+ );
+
+ if (match) {
+  waContact = (match[1] || match[2]).trim();
+  waStage = "message";
+  say("What message should I prepare for " + waContact + "?");
+  return true;
+ }
+
+ return false;
+}
+ 
 function runVoiceCommand(raw){
  const text = raw.toLowerCase().trim();
 
