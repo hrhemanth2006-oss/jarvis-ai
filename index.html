@@ -792,6 +792,7 @@ async function startLive(){
 
     if(msg.inputTranscription?.text){
      transcript.textContent="YOU: "+msg.inputTranscription.text;
+     runVoiceCommand(msg.inputTranscription.text);
     }
     if(msg.outputTranscription?.text){
      answer.textContent+="\nJARVIS: "+msg.outputTranscription.text;
