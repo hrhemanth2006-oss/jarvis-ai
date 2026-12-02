@@ -44,7 +44,7 @@ jobs:
           cp jarvis-512.png www/ || true
           npm init -y
           npm install @capacitor/core @capacitor/android
-          npm install @capacitor-community/contacts@capacitor/app-launcher 
+          npm install @capacitor-community/contacts @capacitor/app-launcher
           npm install -D @capacitor/cli esbuild
           npm install -D @capacitor/cli
           cp contacts.js www/
