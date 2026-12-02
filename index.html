@@ -872,8 +872,14 @@ async function startLive(){
       app.classList.remove("talking");
      }
      if(content.inputTranscription?.text){
-      transcript.textContent="YOU: "+content.inputTranscription.text;
-      
+ const spokenText = content.inputTranscription.text;
+ transcript.textContent = "YOU: " + spokenText;
+
+ if (waStage === "idle") {
+  waLocalTurn = false;
+ }
+
+ runVoiceCommand(spokenText);
      }
      if(content.outputTranscription?.text && !waLocalTurn){
      answer.textContent=content.outputTranscription.text;
