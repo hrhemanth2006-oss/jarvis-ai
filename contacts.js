@@ -1,15 +1,33 @@
-
-import { Contacts } from "@capacitor/contacts";
+import { Contacts } from "@capacitor-community/contacts";
 
 window.jarvisFindContacts = async function(name) {
-  const result = await Contacts.find({
-    fields: ["displayName", "givenName", "familyName"],
-    filter: name.trim(),
-    multiple: true,
-    desiredFields: ["displayName", "phoneNumbers"]
+  let permission = await Contacts.checkPermissions();
+
+  if (permission.contacts !== "granted") {
+    permission = await Contacts.requestPermissions();
+  }
+
+  if (permission.contacts !== "granted") {
+    throw new Error("Contacts permission denied");
+  }
+
+  const result = await Contacts.getContacts({
+    projection: {
+      name: true,
+      phones: true
+    }
   });
 
-  return result.contacts.filter(
-    contact => contact.phoneNumbers?.length > 0
-  );
+  return result.contacts
+    .filter(contact =>
+      (contact.name?.display || "").toLowerCase()
+        .includes(name.trim().toLowerCase())
+    )
+    .filter(contact => contact.phones?.length)
+    .map(contact => ({
+      displayName: contact.name.display,
+      phoneNumbers: contact.phones.map(phone => ({
+        value: phone.number
+      }))
+    }));
 };
