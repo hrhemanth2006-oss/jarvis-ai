@@ -1,4 +1,3 @@
-
 import { Contacts } from "@capacitor-community/contacts";
 import { AppLauncher } from "@capacitor/app-launcher";
 
@@ -14,26 +13,35 @@ window.jarvisFindContacts = async function(name) {
   }
 
   const result = await Contacts.getContacts({
-    projection: {
-      name: true,
-      phones: true
-    }
+    projection: { name: true, phones: true }
   });
 
   return result.contacts
-    .filter(contact =>
-      (contact.name?.display || "").toLowerCase()
+    .filter(c =>
+      (c.name?.display || "").toLowerCase()
         .includes(name.trim().toLowerCase())
     )
-    .filter(contact => contact.phones?.length)
-    .map(contact => ({
-      displayName: contact.name.display,
-      phoneNumbers: contact.phones.map(phone => ({
-        value: phone.number
+    .filter(c => c.phones?.length)
+    .map(c => ({
+      displayName: c.name.display,
+      phoneNumbers: c.phones.map(p => ({
+        value: p.number
       }))
     }));
 };
 
 window.jarvisOpenWhatsApp = async function(url) {
-  return await AppLauncher.openUrl({ url });
+  const launchUrl = url === "whatsapp://send"
+    ? "com.whatsapp"
+    : url;
+
+  const result = await AppLauncher.openUrl({
+    url: launchUrl
+  });
+
+  if (!result.completed) {
+    throw new Error("Android could not launch: " + launchUrl);
+  }
+
+  return result;
 };
