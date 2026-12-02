@@ -592,7 +592,7 @@ function setStatus(text){
 
 function say(text){
  answer.textContent=text;
- if(!liveActive && "speechSynthesis" in window){
+ if((!liveActive || waLocalTurn) && "speechSynthesis" in window){
   speechSynthesis.cancel();
   const utterance=new SpeechSynthesisUtterance(text);
   utterance.lang="en-IN";
