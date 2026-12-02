@@ -854,6 +854,11 @@ async function startLive(){
 
     if(msg.inputTranscription?.text){
      transcript.textContent="YOU: "+msg.inputTranscription.text;
+
+     if (waStage === "idle") {
+         waLocalTurn = false;
+    }
+
      runVoiceCommand(msg.inputTranscription.text);
     }
     if(msg.outputTranscription?.text && !waLocalTurn){
