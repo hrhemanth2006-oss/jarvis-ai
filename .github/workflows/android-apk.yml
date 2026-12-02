@@ -36,6 +36,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html www/
+          sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
           cp manifest.json www/ || true
           cp sw.js www/ || true
           cp jarvis-192.png www/ || true
@@ -43,7 +44,10 @@ jobs:
           npm init -y
           npm install @capacitor/core @capacitor/android
           npm install @capacitor/contacts
+          npm install -D @capacitor/cli esbuild
           npm install -D @capacitor/cli
+          cp contacts.js www/
+          npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
           npx cap sync android
