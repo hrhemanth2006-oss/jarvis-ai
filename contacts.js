@@ -1,4 +1,6 @@
+
 import { Contacts } from "@capacitor-community/contacts";
+import { AppLauncher } from "@capacitor/app-launcher";
 
 window.jarvisFindContacts = async function(name) {
   let permission = await Contacts.checkPermissions();
@@ -30,4 +32,8 @@ window.jarvisFindContacts = async function(name) {
         value: phone.number
       }))
     }));
+};
+
+window.jarvisOpenWhatsApp = async function(url) {
+  return await AppLauncher.openUrl({ url });
 };
