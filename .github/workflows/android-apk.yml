@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - "contacts.js"
       - "index.html"
       - ".github/workflows/android-apk.yml"
 
