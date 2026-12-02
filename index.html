@@ -486,6 +486,8 @@ let waMessage = "";
 function whatsappVoiceCommand(raw) {
  const spoken = raw.trim();
 
+ if (waStage !== "idle") waLocalTurn = true;
+ 
  if (waStage === "message") {
   waMessage = spoken;
   waStage = "confirm";
@@ -521,6 +523,7 @@ function whatsappVoiceCommand(raw) {
  );
 
  if (match) {
+  waLocalTurn = true;
   waContact = (match[1] || match[2]).trim();
   waStage = "message";
   say("What message should I prepare for " + waContact + "?");
