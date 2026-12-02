@@ -42,6 +42,7 @@ jobs:
           cp jarvis-512.png www/ || true
           npm init -y
           npm install @capacitor/core @capacitor/android
+          npm install @capacitor/contacts
           npm install -D @capacitor/cli
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
