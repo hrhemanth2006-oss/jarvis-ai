@@ -806,7 +806,7 @@ async function startLive(){
 
   const wsURL=
    "wss://generativelanguage.googleapis.com/ws/"+
-   "google.ai.generativelanguage.v1alpha.GenerativeService."+
+   "google.ai.generativelanguage.v1beta.GenerativeService."+
    "BidiGenerateContentConstrained?access_token="+
    encodeURIComponent(data.token);
 
@@ -822,7 +822,7 @@ async function startLive(){
       responseModalities:["AUDIO"],
       speechConfig:{
        voiceConfig:{
-        prebuiltVoiceConfig:{voiceName:"Aoede"}
+        prebuiltVoiceConfig:{voiceName:"Orus"}
        }
       }
      },
