@@ -501,7 +501,7 @@ function whatsappVoiceCommand(raw) {
  if (waStage === "confirm") {
   const confirmation = spoken.toLowerCase().replace(/[.,!?]/g, "").trim();
 if (/^(yes|yeah|yep|yes send it|confirm|send it|yes please)$/i.test(confirmation)) {
-   const url = "https://wa.me/?text=" +
+   const url = "whatsapp://send?text=" +
                encodeURIComponent(waMessage);
    waStage = "idle";
    say("Opening WhatsApp. Select " + waContact +
