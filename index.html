@@ -554,7 +554,10 @@ function whatsappVoiceCommand(raw) {
       waStage = "idle";
       say("Opening WhatsApp for " + waContact +
           ". Review the message and tap Send.");
-      window.location.href = url;
+      window.jarvisOpenWhatsApp(url).catch(error => {
+  console.error(error);
+  say("I could not open WhatsApp. Please check that WhatsApp is installed.");
+});
       return true;
     }
 
