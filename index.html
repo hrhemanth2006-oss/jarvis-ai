@@ -632,6 +632,8 @@ function runVoiceCommand(raw){
   return true;
  }
 if(text.includes("open whatsapp")){
+ waLocalTurn = true;
+ stopPlayback();
  setStatus("OPENING WHATSAPP");
 
  if (window.jarvisOpenWhatsApp) {
