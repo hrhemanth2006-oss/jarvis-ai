@@ -806,8 +806,8 @@ async function startLive(){
       
       runVoiceCommand(content.inputTranscription.text);
      }
-     if(content.outputTranscription?.text){
-      answer.textContent=content.outputTranscription.text;
+     if(content.outputTranscription?.text && !waLocalTurn){
+     answer.textContent=content.outputTranscription.text;
      }
      const parts=content.modelTurn?.parts||[];
      for(const part of parts){
@@ -815,7 +815,7 @@ async function startLive(){
        app.classList.add("talking");
        playAudio(part.inlineData.data);
       }
-      if(part.text)answer.textContent+=part.text;
+      if(part.text && !waLocalTurn) answer.textContent+=part.text;
      }
      if(content.turnComplete){
       setStatus("JARVIS LIVE · LISTENING");
