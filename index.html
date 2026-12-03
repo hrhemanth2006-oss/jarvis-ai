@@ -655,23 +655,24 @@ function setStatus(text){
  statusEl.textContent=text;
 }
 
-function say(text) {
+function say(text){
   answer.textContent = text;
 
-  if (!liveActive || waLocalTurn) {
+  if ((!liveActive || waLocalTurn) && "speechSynthesis" in window) {
     if (window.jarvisSpeak) {
-      window.jarvisSpeak(text).catch(error => {
-        console.error("Native speech error:", error);
-
-        if ("speechSynthesis" in window) {
-          speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = /[\u0C80-\u0CFF]/.test(text)
-            ? "kn-IN" : "en-IN";
-          utterance.rate = 0.95;
-          speechSynthesis.speak(utterance);
-        }
+      window.jarvisSpeak(text).catch(() => {
+        speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = /[\u0C80-\u0CFF]/.test(text) ? "kn-IN" : "en-IN";
+        utterance.rate = 0.95;
+        speechSynthesis.speak(utterance);
       });
+    } else {
+      speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "en-IN";
+      utterance.rate = 0.95;
+      speechSynthesis.speak(utterance);
     }
   }
 }
