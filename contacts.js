@@ -1,4 +1,5 @@
 
+import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import { Contacts } from "@capacitor-community/contacts";
 import { AppLauncher } from "@capacitor/app-launcher";
 
@@ -73,4 +74,22 @@ window.jarvisOpenWhatsApp = async function(url) {
     console.error("WhatsApp launch error:", error);
     throw error;
   }
+};
+window.jarvisSpeak = async function(text) {
+  const value = String(text || "").trim();
+  if (!value) return;
+
+  const lang = /[\u0C80-\u0CFF]/.test(value) ? "kn-IN" : "en-IN";
+
+  await TextToSpeech.stop();
+  await TextToSpeech.speak({
+    text: value,
+    lang,
+    rate: 0.95,
+    pitch: 1.0,
+    volume: 1.0,
+    queueStrategy: 0
+  });
+
+  return { success: true, language: lang };
 };
