@@ -515,10 +515,11 @@ async function startWhatsAppContactSearch(name) {
     waPhone = contact.phoneNumbers[0].value;
     waStage = "message";
     say("I found " + waContact + ". What message should I prepare?");
-  } catch (error) {
-    console.error(error);
+    } catch (error) {
+    console.error("JARVIS contact lookup failed:", error);
     waStage = "idle";
-    say("I could not access your contacts. Please allow JARVIS contacts permission.");
+    const detail = error?.message || String(error);
+    say("Contact lookup error: " + detail);
   }
 }
 
