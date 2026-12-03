@@ -486,7 +486,7 @@ let waMessage = "";
 
 async function startWhatsAppContactSearch(name) {
   waLocalTurn = true;
-  waContact = name.trim();
+  waContact = name.trim().replace(/[.,!?;:]+$/g, "");
   waStage = "contact-search";
   say("Checking your contacts for " + waContact + ".");
 
