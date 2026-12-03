@@ -1,59 +1,94 @@
 
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JARVIS Live Voice Test</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS Connection Diagnostic</title>
+<style>
+body {
+  background:#06152b;
+  color:white;
+  font-family:Arial,sans-serif;
+  padding:22px;
+}
+button {
+  padding:15px;
+  background:#087cb8;
+  color:white;
+  border:1px solid #42eaff;
+  border-radius:8px;
+  font-size:16px;
+}
+pre {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  background:#10263d;
+  padding:14px;
+  border-radius:8px;
+}
+</style>
 </head>
-<body style="background:#06152b;color:#fff;font:18px Arial;padding:25px">
-  <h2>JARVIS Live Voice Test</h2>
+<body>
+<h2>JARVIS Connection Diagnostic</h2>
+<p>Test Gemini Live token creation.</p>
+<button id="test">TEST GEMINI LIVE</button>
+<h3 id="status">Waiting...</h3>
+<pre id="details">No test performed.</pre>
 
-  <button id="test" style="padding:15px;font-size:17px">
-    TEST GEMINI LIVE
-  </button>
+<script>
+const WORKER =
+"https://jarvis-ai-brain.hrhemanth2507.workers.dev";
 
-  <p id="result">Waiting...</p>
-  <pre id="details" style="white-space:pre-wrap"></pre>
+document.getElementById("test").onclick = async () => {
+  const status = document.getElementById("status");
+  const details = document.getElementById("details");
 
-  <script>
-    const WORKER =
-      "https://jarvis-ai-brain.hrhemanth2507.workers.dev";
+  status.textContent = "Testing...";
+  details.textContent = "Contacting Cloudflare Worker...";
 
-    document.getElementById("test").onclick = async () => {
-      const result = document.getElementById("result");
-      const details = document.getElementById("details");
+  try {
+    const response = await fetch(WORKER + "/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: "{}"
+    });
 
-      result.textContent = "Connecting to JARVIS...";
-      details.textContent = "";
+    const raw = await response.text();
+    let data;
 
-      try {
-        const response = await fetch(WORKER + "/token", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({})
-        });
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new Error(
+        "Worker returned non-JSON response: " + raw
+      );
+    }
 
-        const data = await response.json();
+    details.textContent =
+      "HTTP STATUS: " + response.status +
+      "\n\nERROR: " + (data.error || "None") +
+      "\n\nDETAILS: " + (data.details || "None") +
+      "\n\nMODEL: " + (data.model || "Not returned") +
+      "\n\nTOKEN RECEIVED: " + Boolean(data.token);
 
-        if (!response.ok || !data.token) {
-          throw new Error(
-            data.error || "Token creation failed"
-          );
-        }
+    if (!response.ok || !data.token) {
+      status.textContent = "TOKEN CREATION FAILED";
+      return;
+    }
 
-        result.textContent = "SUCCESS! Gemini Live token created.";
-        details.textContent =
-          "HTTP Status: " + response.status +
-          "\nExpiry: " + (data.expiresAt || "Not provided");
+    status.textContent = "TOKEN CREATION SUCCESSFUL";
+    details.textContent +=
+      "\n\nGemini Live token was received.";
 
-      } catch (error) {
-        result.textContent = "CONNECTION FAILED";
-        details.textContent = error.message;
-      }
-    };
-  </script>
+  } catch (error) {
+    status.textContent = "CONNECTION FAILED";
+    details.textContent =
+      error.name + ": " + error.message;
+  }
+};
+</script>
 </body>
 </html>
