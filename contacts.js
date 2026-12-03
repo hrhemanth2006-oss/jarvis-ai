@@ -1,5 +1,8 @@
+
 import { Contacts } from "@capacitor-community/contacts";
 import { AppLauncher } from "@capacitor/app-launcher";
+
+const WHATSAPP_PACKAGE = "com.whatsapp";
 
 window.jarvisFindContacts = async function(name) {
   let permission = await Contacts.checkPermissions();
@@ -18,7 +21,8 @@ window.jarvisFindContacts = async function(name) {
 
   return result.contacts
     .filter(c =>
-      (c.name?.display || "").toLowerCase()
+      (c.name?.display || "")
+        .toLowerCase()
         .includes(name.trim().toLowerCase())
     )
     .filter(c => c.phones?.length)
@@ -31,17 +35,42 @@ window.jarvisFindContacts = async function(name) {
 };
 
 window.jarvisOpenWhatsApp = async function(url) {
-  const launchUrl = url === "whatsapp://send"
-    ? "com.whatsapp"
-    : url;
+  try {
+    const isMessageLink =
+      typeof url === "string" &&
+      url.startsWith("whatsapp://send?");
 
-  const result = await AppLauncher.openUrl({
-    url: launchUrl
-  });
+    // Opening WhatsApp itself uses its Android package name.
+    // Opening a prepared message uses the WhatsApp URL scheme.
+    const target = isMessageLink
+      ? url
+      : WHATSAPP_PACKAGE;
 
-  if (!result.completed) {
-    throw new Error("Android could not launch: " + launchUrl);
+    const check = await AppLauncher.canOpenUrl({
+      url: isMessageLink ? "whatsapp://send" : WHATSAPP_PACKAGE
+    });
+
+    if (!check.value) {
+      throw new Error(
+        "WhatsApp is not visible to JARVIS. Check installation and Android manifest queries."
+      );
+    }
+
+    const result = await AppLauncher.openUrl({
+      url: target
+    });
+
+    if (!result.completed) {
+      throw new Error("Android did not complete the WhatsApp launch.");
+    }
+
+    return {
+      success: true,
+      target: target
+    };
+
+  } catch (error) {
+    console.error("WhatsApp launch error:", error);
+    throw error;
   }
-
-  return result;
 };
