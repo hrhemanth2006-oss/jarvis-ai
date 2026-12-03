@@ -80,6 +80,9 @@ jobs:
           queries = """    <queries>
               <package android:name="com.whatsapp" />
               <intent>
+                <action android:name="android.intent.action.DIAL" />
+                <data android:scheme="tel" />
+              </intent>
                   <action android:name="android.intent.action.VIEW" />
                   <category android:name="android.intent.category.DEFAULT" />
                   <data android:scheme="whatsapp" />
