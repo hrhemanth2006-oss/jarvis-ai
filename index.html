@@ -593,6 +593,12 @@ function runVoiceCommand(raw){
  const text = raw.toLowerCase().trim();
  
  if (whatsappVoiceCommand(raw)) return true;
+
+ if (/^(call|phone)\s+(.+)$/i.test(raw.trim())) {
+  const match = raw.trim().match(/^(?:call|phone)\s+(.+)$/i);
+  startCallContactSearch(match[1]);
+  return true;
+ }
  
  if(text.includes("what time") || text === "time"){
   say("The current time is " + new Date().toLocaleTimeString("en-IN"));
