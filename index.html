@@ -720,7 +720,7 @@ function runVoiceCommand(raw){
 
  if (/^(call|phone)\s+(.+)$/i.test(raw.trim())) {
   const match = raw.trim().match(/^(?:call|phone)\s+(.+)$/i);
-  startCallContactSearch(match[1]);
+  startCallContactSearch(match[1].replace(/[.,!?]+$/g, "").trim());
   return true;
  }
  
