@@ -94,3 +94,21 @@ window.jarvisSpeak = async function(text) {
 
   return { success: true, language: lang };
 };
+
+window.jarvisDialContact = async function(phoneNumber) {
+  const number = String(phoneNumber || "").replace(/[^\d+]/g, "");
+
+  if (!number || number.replace(/\D/g, "").length < 10) {
+    throw new Error("Invalid phone number");
+  }
+
+  const result = await AppLauncher.openUrl({
+    url: "tel:" + number
+  });
+
+  if (!result.completed) {
+    throw new Error("Phone dialler did not open");
+  }
+
+  return { success: true };
+};
