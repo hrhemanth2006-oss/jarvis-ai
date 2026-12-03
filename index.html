@@ -483,6 +483,9 @@ let waLocalTurn = false;
 let waContact = "";
 let waPhone = "";
 let waMessage = "";
+let callStage = "idle";
+let callContact = "";
+let callPhone = "";
 
 async function startWhatsAppContactSearch(name) {
   waLocalTurn = true;
@@ -526,6 +529,124 @@ async function startWhatsAppContactSearch(name) {
   function
     whatsappVoiceCommand(raw) {
       if (waStage !== "idle") waLocalTurn = true;
+
+     async function startCallContactSearch(name) {
+  callStage = "searching";
+  callContact = name.trim();
+  callPhone = "";
+  waLocalTurn = true;
+
+  say("Searching your contacts for " + callContact);
+
+  try {
+    if (!window.jarvisFindContacts) {
+      throw new Error("Contact access is unavailable.");
+    }
+
+    const contacts = await window.jarvisFindContacts(callContact);
+
+    const normalize = value =>
+      String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+    const exact = contacts.filter(c =>
+      normalize(c.displayName) === normalize(callContact)
+    );
+
+    let matches = exact.length ? exact : contacts;
+
+    if (matches.length === 0) {
+      callStage = "idle";
+      say("I could not find that contact.");
+      waLocalTurn = false;
+      return;
+    }
+
+    if (matches.length > 1) {
+      callStage = "idle";
+      say("I found multiple matching contacts. Please say the full saved contact name.");
+      waLocalTurn = false;
+      return;
+    }
+
+    callContact = matches[0].displayName;
+    callPhone = matches[0].phoneNumbers?.[0]?.value || "";
+
+    if (!callPhone) {
+      throw new Error("This contact has no saved phone number.");
+    }
+
+    callStage = "confirm";
+
+    say(
+      "I found " + callContact +
+      ". Do you want me to open the phone dialler? Say yes or no."
+    );
+
+  } catch (error) {
+    console.error("Call contact search failed:", error);
+    callStage = "idle";
+    say(error.message || "I could not search your contacts.");
+    waLocalTurn = false;
+  }
+}
+
+function callVoiceCommand(raw) {
+  if (callStage === "idle") return false;
+
+  const answerText = raw.toLowerCase().trim();
+
+  if (callStage === "searching") return true;
+
+  if (callStage === "confirm") {
+    if (/^(yes|yeah|yep|ಹೌದು)$/i.test(answerText)) {
+      callStage = "opening";
+
+      const selectedName = callContact;
+      const selectedPhone = callPhone;
+
+      if (!window.jarvisDialContact) {
+        say("Phone dialler function is unavailable.");
+        callStage = "idle";
+        waLocalTurn = false;
+        return true;
+      }
+
+      window.jarvisDialContact(selectedPhone)
+        .then(() => {
+          say(
+            "Opening the dialler for " + selectedName +
+            ". Check the number and tap Call."
+          );
+        })
+        .catch(error => {
+          console.error("Dialler error:", error);
+          say(error.message || "I could not open the phone dialler.");
+        })
+        .finally(() => {
+          callStage = "idle";
+          callContact = "";
+          callPhone = "";
+          waLocalTurn = false;
+        });
+
+      return true;
+    }
+
+    if (/^(no|nope|cancel|stop|ಬೇಡ)$/i.test(answerText)) {
+      callStage = "idle";
+      callContact = "";
+      callPhone = "";
+      say("Call cancelled.");
+      waLocalTurn = false;
+      return true;
+    }
+
+    say("Please say yes to open the dialler, or no to cancel.");
+    return true;
+  }
+
+  return true;
+}
  
      const spoken = raw.trim()
       .replace(/^hey\s+jarvis[\s,.:!-]*/i, "")
@@ -593,6 +714,7 @@ function runVoiceCommand(raw){
  const text = raw.toLowerCase().trim();
  
  if (whatsappVoiceCommand(raw)) return true;
+ if (callVoiceCommand(raw)) return true;
 
  if (/^(call|phone)\s+(.+)$/i.test(raw.trim())) {
   const match = raw.trim().match(/^(?:call|phone)\s+(.+)$/i);
