@@ -1,7 +1,7 @@
 
-import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import { Contacts } from "@capacitor-community/contacts";
 import { AppLauncher } from "@capacitor/app-launcher";
+import { TextToSpeech } from "@capacitor-community/text-to-speech";
 
 const WHATSAPP_PACKAGE = "com.whatsapp";
 
