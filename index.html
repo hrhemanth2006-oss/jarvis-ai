@@ -654,16 +654,25 @@ async function startWhatsAppContactSearch(name) {
   }
 }
 
-function callVoiceCommand(raw) {
+ function callVoiceCommand(raw) {
   if (callStage === "idle") return false;
 
-  const answerText = raw.toLowerCase().trim();
+  const answerText = String(raw || "")
+    .toLowerCase()
+    .replace(/^hey\s+jarvis[\s,.:!-]*/i, "")
+    .replace(/[.,!?;:]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
-  if (callStage === "searching") return true;
+  if (callStage === "searching" || callStage === "opening") {
+    return true;
+  }
 
   if (callStage === "confirm") {
-    if (/^(yes|yeah|yep|ಹೌದು)$/i.test(answerText)) {
+    if (/^(yes|yeah|yep|sure|confirm|okay|ok|yes please|ಹೌದು)$/i.test(answerText)) {
       callStage = "opening";
+      waLocalTurn = true;
+      stopPlayback();
 
       const selectedName = callContact;
       const selectedPhone = callPhone;
@@ -671,16 +680,13 @@ function callVoiceCommand(raw) {
       if (!window.jarvisDialContact) {
         say("Phone dialler function is unavailable.");
         callStage = "idle";
-        waLocalTurn = false;
         return true;
       }
 
       window.jarvisDialContact(selectedPhone)
         .then(() => {
-          say(
-            "Opening the dialler for " + selectedName +
-            ". Check the number and tap Call."
-          );
+          say("Dialler opened for " + selectedName +
+              ". Check the number and tap the Call button.");
         })
         .catch(error => {
           console.error("Dialler error:", error);
@@ -695,6 +701,22 @@ function callVoiceCommand(raw) {
 
       return true;
     }
+
+    if (/^(no|nope|cancel|stop|ಬೇಡ)$/i.test(answerText)) {
+      callStage = "idle";
+      callContact = "";
+      callPhone = "";
+      waLocalTurn = false;
+      say("Call cancelled.");
+      return true;
+    }
+
+    say("Please say yes to open the dialler, or no to cancel.");
+    return true;
+  }
+
+  return true;
+ }
 
     if (/^(no|nope|cancel|stop|ಬೇಡ)$/i.test(answerText)) {
       callStage = "idle";
