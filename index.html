@@ -1027,7 +1027,7 @@ async function startLive(){
     if(msg.inputTranscription?.text){
      transcript.textContent="YOU: "+msg.inputTranscription.text;
 
-     if (waStage === "idle") {
+     if (waStage === "idle" && callStage === "idle") {
          waLocalTurn = false;
     }
 
@@ -1047,7 +1047,7 @@ async function startLive(){
  const spokenText = content.inputTranscription.text;
  transcript.textContent = "YOU: " + spokenText;
 
- if (waStage === "idle") {
+ if (waStage === "idle" && callStage === "idle") {
   waLocalTurn = false;
  }
 
