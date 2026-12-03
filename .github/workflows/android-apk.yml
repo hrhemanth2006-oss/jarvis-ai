@@ -63,9 +63,10 @@ jobs:
           content = path.read_text()
 
           permissions = [
-               '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
-               '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
-               '    <uses-permission android:name="android.permission.READ_CONTACTS" />'
+            '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+            '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+            '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
+            '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />'
           ]
 
           for permission in permissions:
