@@ -46,7 +46,7 @@ jobs:
 
           npm init -y
           npm install @capacitor/core @capacitor/android
-          npm install @capacitor-community/contacts @capacitor/app-launcher
+          npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech
           npm install -D @capacitor/cli esbuild
 
           cp contacts.js www/
@@ -84,6 +84,10 @@ jobs:
                   <category android:name="android.intent.category.DEFAULT" />
                   <data android:scheme="whatsapp" />
               </intent>
+
+              <intent>
+                  <action android:name="android.intent.action.TTS_SERVICE" />
+                  </intent>
           </queries>
           """
 
