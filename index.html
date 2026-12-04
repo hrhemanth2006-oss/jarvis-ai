@@ -483,6 +483,7 @@ let waLocalTurn = false;
 let waContact = "";
 let waPhone = "";
 let waMessage = "";
+let waUserApproved = false;
 let callStage = "idle";
 let callContact = "";
 let callPhone = "";
@@ -720,8 +721,26 @@ async function startWhatsAppContactSearch(name) {
 
 function runVoiceCommand(raw){
  const text = raw.toLowerCase().trim();
+
+  if (waStage === "confirm") {
+  const confirmation = raw.toLowerCase()
+   .replace(/[.,!?]/g, "").trim();
+
+  if (/^(yes|yeah|yep|yes send it|confirm|yes please)$/i.test(confirmation)) {
+   waUserApproved = true;
+   return false;
+  }
+
+  if (/^(no|cancel|stop)$/i.test(confirmation)) {
+   waUserApproved = false;
+   waStage = "idle";
+   waMessage = "";
+   waPhone = "";
+   say("Message cancelled. I have not sent anything.");
+   return true;
+  }
+  }
  
- if (whatsappVoiceCommand(raw)) return true;
  if (callVoiceCommand(raw)) return true;
 
  if (/^(call|phone)\s+(.+)$/i.test(raw.trim())) {
@@ -1109,6 +1128,7 @@ if(msg.toolCall?.functionCalls){
  }
 
  waMessage = requestedMessage;
+ waUserApproved = false;
  waStage = "confirm";
 
  say("Message for " + waContact + ": " + waMessage +
@@ -1128,9 +1148,10 @@ if(msg.toolCall?.functionCalls){
     const requestedMessage = String(args.message || "").trim();
 
     if(
-     waStage !== "confirm" ||
-     requestedName.toLowerCase() !== waContact.toLowerCase() ||
-     requestedMessage !== waMessage
+       waStage !== "confirm" ||
+       waUserApproved !== true ||
+       requestedName.toLowerCase() !== waContact.toLowerCase() ||
+       requestedMessage !== waMessage
     ){
      throw new Error("The exact message has not been confirmed by the user.");
     }
