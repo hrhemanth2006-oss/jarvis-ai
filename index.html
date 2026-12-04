@@ -718,22 +718,6 @@ async function startWhatsAppContactSearch(name) {
   return true;
  }
 
-    if (/^(no|nope|cancel|stop|ಬೇಡ)$/i.test(answerText)) {
-      callStage = "idle";
-      callContact = "";
-      callPhone = "";
-      say("Call cancelled.");
-      waLocalTurn = false;
-      return true;
-    }
-
-    say("Please say yes to open the dialler, or no to cancel.");
-    return true;
-  }
-
-  return true;
- }
-
 function runVoiceCommand(raw){
  const text = raw.toLowerCase().trim();
  
