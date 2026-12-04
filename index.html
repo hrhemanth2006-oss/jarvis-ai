@@ -1001,7 +1001,20 @@ async function startLive(){
         required:["contact_name"]
       }
     },
-    {
+     {
+  name:"prepare_whatsapp_message",
+  description:"Prepare the exact WhatsApp message for the contact already found. Save the message and ask the user to confirm it verbally before opening WhatsApp.",
+  parameters:{
+    type:"OBJECT",
+    properties:{
+      message:{
+        type:"STRING",
+        description:"The exact WhatsApp message to prepare."
+      }
+    },
+    required:["message"]
+  }
+},
       name:"open_whatsapp",
       description:"Open WhatsApp with a prepared message only after the user explicitly confirms. Never claim the message was sent.",
       parameters:{
