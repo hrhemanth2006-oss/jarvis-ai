@@ -1032,8 +1032,116 @@ sessionResumption:{}
    try{
     const rawMessage = event.data instanceof Blob? await event.data.text() : event.data;const msg = JSON.parse(rawMessage);
     if(msg.error){
-     throw new Error(msg.error.message||"Gemini Live error");
+    throw new Error(msg.error.message||"Gemini Live error");
+  }
+
+if(msg.toolCall?.functionCalls){
+ const responses = [];
+
+ for(const fc of msg.toolCall.functionCalls){
+  const args = fc.args || {};
+
+  try{
+   if(fc.name === "find_contact"){
+    const requestedName = String(args.contact_name || "").trim();
+
+    if(!requestedName) throw new Error("Contact name is missing.");
+
+    const matches = await window.jarvisFindContacts(requestedName);
+
+    const exact = matches.filter(c =>
+     (c.displayName || "").toLowerCase() === requestedName.toLowerCase()
+    );
+
+    const contact = exact.length === 1 ? exact[0] :
+                    matches.length === 1 ? matches[0] : null;
+
+    if(!contact){
+     responses.push({
+      id:fc.id,
+      name:fc.name,
+      response:{
+       success:false,
+       message:matches.length
+        ? "Multiple contacts found. Ask the user for the full saved name."
+        : "Contact not found."
+      }
+     });
+    }else{
+     waContact = contact.displayName;
+     waPhone = contact.phoneNumbers?.[0]?.value || "";
+     waMessage = "";
+     waStage = "message";
+
+     responses.push({
+      id:fc.id,
+      name:fc.name,
+      response:{
+       success:true,
+       contact_name:waContact,
+       message:"Contact found. Ask the user what message to prepare."
+      }
+     });
     }
+   }
+
+   else if(fc.name === "open_whatsapp"){
+    const requestedName = String(args.contact_name || "").trim();
+    const requestedMessage = String(args.message || "").trim();
+
+    if(
+     waStage !== "confirm" ||
+     requestedName.toLowerCase() !== waContact.toLowerCase() ||
+     requestedMessage !== waMessage
+    ){
+     throw new Error("The exact message has not been confirmed by the user.");
+    }
+
+    const digits = String(waPhone || "").replace(/\D/g,"");
+
+    if(digits.length < 10) throw new Error("Invalid contact number.");
+
+    const url = "whatsapp://send?phone=" + digits +
+                "&text=" + encodeURIComponent(waMessage);
+
+    waStage = "idle";
+
+    await window.jarvisOpenWhatsApp(url);
+
+    responses.push({
+     id:fc.id,
+     name:fc.name,
+     response:{
+      success:true,
+      message:"WhatsApp opened with the prepared message. The user must tap Send."
+     }
+    });
+   }
+
+   else{
+    throw new Error("Unknown JARVIS function.");
+   }
+
+  }catch(error){
+   responses.push({
+    id:fc.id,
+    name:fc.name,
+    response:{
+     success:false,
+     message:error.message || "The action failed."
+    }
+   });
+  }
+ }
+
+ socket.send(JSON.stringify({
+  toolResponse:{
+   functionResponses:responses
+  }
+ }));
+
+ return;
+}
 
     if(msg.setupComplete){
      setupReady=true;
