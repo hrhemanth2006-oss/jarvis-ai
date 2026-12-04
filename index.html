@@ -1097,7 +1097,32 @@ if(msg.toolCall?.functionCalls){
      });
     }
    }
+   else if(fc.name === "prepare_whatsapp_message"){
+ const requestedMessage = String(args.message || "").trim();
 
+ if(waStage !== "message" || !waPhone){
+  throw new Error("Find a valid contact before preparing a message.");
+ }
+
+ if(!requestedMessage){
+  throw new Error("Message cannot be empty.");
+ }
+
+ waMessage = requestedMessage;
+ waStage = "confirm";
+
+ say("Message for " + waContact + ": " + waMessage +
+     ". Do you approve? Say yes or no.");
+
+ responses.push({
+  id:fc.id,
+  name:fc.name,
+  response:{
+   success:true,
+   message:"Message prepared. Wait for the user's explicit yes before calling open_whatsapp."
+  }
+ });
+   }
    else if(fc.name === "open_whatsapp"){
     const requestedName = String(args.contact_name || "").trim();
     const requestedMessage = String(args.message || "").trim();
