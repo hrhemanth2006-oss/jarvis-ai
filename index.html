@@ -985,9 +985,45 @@ async function startLive(){
        text:"You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions."
       }]
      },
-     inputAudioTranscription:{},
-     outputAudioTranscription:{},
-     sessionResumption:{}
+     tools:[{
+  functionDeclarations:[
+    {
+      name:"find_contact",
+      description:"Search the user's Android contacts for a WhatsApp recipient.",
+      parameters:{
+        type:"OBJECT",
+        properties:{
+          contact_name:{
+            type:"STRING",
+            description:"The saved contact name to search for."
+          }
+        },
+        required:["contact_name"]
+      }
+    },
+    {
+      name:"open_whatsapp",
+      description:"Open WhatsApp with a prepared message only after the user explicitly confirms. Never claim the message was sent.",
+      parameters:{
+        type:"OBJECT",
+        properties:{
+          contact_name:{
+            type:"STRING",
+            description:"The recipient's saved contact name."
+          },
+          message:{
+            type:"STRING",
+            description:"The exact message the user approved."
+          }
+        },
+        required:["contact_name","message"]
+      }
+    }
+  ]
+}],
+inputAudioTranscription:{},
+outputAudioTranscription:{},
+sessionResumption:{}
     }
    }));
   };
