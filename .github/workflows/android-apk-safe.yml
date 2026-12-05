@@ -149,31 +149,6 @@ jobs:
 
           path.write_text(content)
           print("Screen capture permissions added.")
-          PY 
-      - name: Register screen capture service
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          path = Path("android/app/src/main/AndroidManifest.xml")
-          content = path.read_text()
-
-          service = '''
-              <service
-                  android:name=".ScreenCaptureService"
-                  android:exported="false"
-                  android:foregroundServiceType="mediaProjection" />
-          '''
-
-          if "ScreenCaptureService" not in content:
-              content = content.replace(
-                  "</application>",
-                  service + "\n    </application>",
-                  1
-              )
-
-          path.write_text(content)
-          print("Screen capture service registered.")
           PY
            package com.hemanth.jarvis;
 
