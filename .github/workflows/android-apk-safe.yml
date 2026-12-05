@@ -105,8 +105,7 @@ jobs:
 
           path.write_text(content)
           print("Android permissions configured.")
-          PY  
-          
+          PY 
       - name: Add local OCR dependency
         run: |
           python3 - <<'PY'
