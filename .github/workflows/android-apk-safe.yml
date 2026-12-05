@@ -150,7 +150,7 @@ jobs:
           path.write_text(content)
           print("Screen capture permissions added.")
           PY
-           package com.hemanth.jarvis;
+          package com.hemanth.jarvis;
 
           import android.app.*;
           import android.content.*;
