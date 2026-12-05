@@ -149,7 +149,7 @@ jobs:
 
           path.write_text(content)
           print("Screen capture permissions added.")
-          PY
+          PY 
       - name: Register screen capture service
         run: |
           python3 - <<'PY'
@@ -175,7 +175,255 @@ jobs:
           path.write_text(content)
           print("Screen capture service registered.")
           PY
+           package com.hemanth.jarvis;
 
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.Bitmap;
+          import android.hardware.display.DisplayManager;
+          import android.hardware.display.VirtualDisplay;
+          import android.media.Image;
+          import android.media.ImageReader;
+          import android.media.projection.MediaProjection;
+          import android.media.projection.MediaProjectionManager;
+          import android.os.*;
+          import com.google.mlkit.vision.common.InputImage;
+          import com.google.mlkit.vision.text.Text;
+          import com.google.mlkit.vision.text.TextRecognition;
+          import com.google.mlkit.vision.text.TextRecognizer;
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+          import java.nio.ByteBuffer;
+          import java.util.concurrent.atomic.AtomicBoolean;
+
+          public class ScreenCaptureService extends Service {
+              public static final String ACTION_TEXT =
+                  "com.hemanth.jarvis.SCREEN_TEXT";
+
+              private MediaProjection projection;
+              private MediaProjection.Callback projectionCallback;
+              private VirtualDisplay display;
+              private ImageReader reader;
+              private TextRecognizer recognizer;
+              private final AtomicBoolean processing = new AtomicBoolean(false);
+              private boolean stopping = false;
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  recognizer = TextRecognition.getClient(
+                      TextRecognizerOptions.DEFAULT_OPTIONS);
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  if (intent == null) {
+                      stopSafely();
+                      return START_NOT_STICKY;
+                  }
+
+                  if ("STOP".equals(intent.getAction())) {
+                      stopSafely();
+                      return START_NOT_STICKY;
+                  }
+
+                  createNotification();
+
+                  int resultCode = intent.getIntExtra("resultCode", 0);
+                  Intent data = intent.getParcelableExtra("data");
+
+                  if (data == null) {
+                      stopSafely();
+                      return START_NOT_STICKY;
+                  }
+
+                  startCapture(resultCode, data);
+                  return START_NOT_STICKY;
+              }
+
+              private void createNotification() {
+                  String channel = "jarvis_screen_capture";
+
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      NotificationChannel c = new NotificationChannel(
+                          channel, "JARVIS Screen Recognition",
+                          NotificationManager.IMPORTANCE_LOW);
+                      getSystemService(NotificationManager.class)
+                          .createNotificationChannel(c);
+                  }
+
+                  Notification n = new Notification.Builder(this, channel)
+                      .setContentTitle("JARVIS Screen Recognition")
+                      .setContentText("Screen recognition is active")
+                      .setSmallIcon(android.R.drawable.ic_menu_view)
+                      .build();
+
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      startForeground(41, n,
+                          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                  } else {
+                      startForeground(41, n);
+                  }
+              }
+
+              private void startCapture(int code, Intent data) {
+                  if (projection != null) return;
+
+                  MediaProjectionManager manager =
+                      (MediaProjectionManager)getSystemService(
+                          MEDIA_PROJECTION_SERVICE);
+
+                  projection = manager.getMediaProjection(code, data);
+
+                  if (projection == null) {
+                      stopSafely();
+                      return;
+                  }
+
+                  projectionCallback = new MediaProjection.Callback() {
+                      @Override
+                      public void onStop() {
+                          stopSafely();
+                      }
+                  };
+
+                  projection.registerCallback(
+                      projectionCallback, new Handler(Looper.getMainLooper()));
+
+                  int width = getResources().getDisplayMetrics().widthPixels;
+                  int height = getResources().getDisplayMetrics().heightPixels;
+                  int density = getResources().getDisplayMetrics().densityDpi;
+
+                  reader = ImageReader.newInstance(
+                      width, height, android.graphics.PixelFormat.RGBA_8888, 2);
+
+                  reader.setOnImageAvailableListener(r -> readFrame(),
+                      new Handler(Looper.getMainLooper()));
+
+                  display = projection.createVirtualDisplay(
+                      "JARVIS Screen", width, height, density,
+                      DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                      reader.getSurface(), null, null);
+              }
+
+              private void readFrame() {
+                  if (stopping || !processing.compareAndSet(false, true)) return;
+
+                  Image image = null;
+
+                  try {
+                      image = reader.acquireLatestImage();
+                      if (image == null) {
+                          processing.set(false);
+                          return;
+                      }
+
+                      Image.Plane plane = image.getPlanes()[0];
+                      ByteBuffer buffer = plane.getBuffer();
+                      int pixelStride = plane.getPixelStride();
+                      int rowStride = plane.getRowStride();
+                      int width = image.getWidth();
+                      int height = image.getHeight();
+                      int rowPadding = rowStride - pixelStride * width;
+
+                      Bitmap padded = Bitmap.createBitmap(
+                          width + rowPadding / pixelStride,
+                          height, Bitmap.Config.ARGB_8888);
+
+                      padded.copyPixelsFromBuffer(buffer);
+
+                      Bitmap bitmap = Bitmap.createBitmap(
+                          padded, 0, 0, width, height);
+                      padded.recycle();
+
+                      image.close();
+                      image = null;
+
+                      InputImage input = InputImage.fromBitmap(bitmap, 0);
+
+                      recognizer.process(input)
+                          .addOnSuccessListener(result -> sendText(result))
+                          .addOnCompleteListener(task -> {
+                              bitmap.recycle();
+                              processing.set(false);
+                          });
+
+                  } catch (Exception e) {
+                      if (image != null) image.close();
+                      processing.set(false);
+                  }
+              }
+
+              private void sendText(Text result) {
+                  Intent intent = new Intent(ACTION_TEXT);
+                  intent.setPackage(getPackageName());
+                  intent.putExtra("text", result.getText());
+                  sendBroadcast(intent);
+              }
+
+              private void stopSafely() {
+                  if (stopping) return;
+                  stopping = true;
+
+                  if (display != null) {
+                      display.release();
+                      display = null;
+                  }
+
+                  if (reader != null) {
+                      reader.setOnImageAvailableListener(null, null);
+                      reader.close();
+                      reader = null;
+                  }
+
+                  if (projection != null) {
+                      MediaProjection p = projection;
+                      projection = null;
+                      if (projectionCallback != null) {
+                          p.unregisterCallback(projectionCallback);
+                      }
+                      p.stop();
+                  }
+
+                  stopForeground(STOP_FOREGROUND_REMOVE);
+                  stopSelf();
+              }
+
+              @Override
+              public void onDestroy() {
+                  stopSafely();
+                  if (recognizer != null) recognizer.close();
+                  super.onDestroy();
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+          }
+           JAVA
+      - name: Register Screen Capture Service
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          service = '''
+              <service
+                  android:name=".ScreenCaptureService"
+                  android:exported="false"
+                  android:foregroundServiceType="mediaProjection" />
+          '''
+
+          if "ScreenCaptureService" not in content:
+              content = content.replace("</application>", service + "\n    </application>", 1)
+
+          path.write_text(content)
+          print("Screen capture service registered.")
+          PY
+          
       - name: Build APK
         run: |
           cd android
