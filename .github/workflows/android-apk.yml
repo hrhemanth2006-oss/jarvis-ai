@@ -114,7 +114,7 @@ jobs:
           print("Android permissions and WhatsApp queries configured.")
           PY
 
-                - name: Add WhatsApp diagnostic service
+      - name: Add WhatsApp diagnostic service
         run: |
           mkdir -p android/app/src/main/java/com/hemanth/jarvis
           mkdir -p android/app/src/main/res/xml
