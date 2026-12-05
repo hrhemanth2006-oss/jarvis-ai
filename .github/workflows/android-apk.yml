@@ -114,6 +114,142 @@ jobs:
           print("Android permissions and WhatsApp queries configured.")
           PY
 
+                - name: Add WhatsApp diagnostic service
+        run: |
+          mkdir -p android/app/src/main/java/com/hemanth/jarvis
+          mkdir -p android/app/src/main/res/xml
+
+          cat > android/app/src/main/java/com/hemanth/jarvis/WhatsAppDiagnosticService.java <<'JAVA'
+          package com.hemanth.jarvis;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import android.graphics.Rect;
+          import android.widget.Toast;
+          import android.text.TextUtils;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class WhatsAppDiagnosticService extends AccessibilityService {
+              private long lastReport = 0;
+
+              @Override
+              public void onAccessibilityEvent(AccessibilityEvent event) {
+                  if (event == null || event.getPackageName() == null) return;
+                  if (!"com.whatsapp".contentEquals(event.getPackageName())) return;
+
+                  long now = System.currentTimeMillis();
+                  if (now - lastReport < 2500) return;
+                  lastReport = now;
+
+                  AccessibilityNodeInfo root = getRootInActiveWindow();
+                  if (root == null) return;
+
+                  int width = getResources().getDisplayMetrics().widthPixels;
+                  int height = getResources().getDisplayMetrics().heightPixels;
+
+                  List<String> results = new ArrayList<>();
+                  inspect(root, results, width, height);
+
+                  String report = results.isEmpty()
+                      ? "No matching clickable control found."
+                      : TextUtils.join("\n", results);
+
+                  Toast.makeText(
+                      this,
+                      "JARVIS WhatsApp diagnostic:\n" + report,
+                      Toast.LENGTH_LONG
+                  ).show();
+              }
+
+              private void inspect(
+                  AccessibilityNodeInfo node,
+                  List<String> results,
+                  int width,
+                  int height
+              ) {
+                  if (node == null || results.size() >= 8) return;
+
+                  Rect bounds = new Rect();
+                  node.getBoundsInScreen(bounds);
+
+                  if (node.isClickable()
+                      && bounds.centerX() > width * 0.70
+                      && bounds.centerY() > height * 0.25
+                      && bounds.centerY() < height * 0.78) {
+
+                      CharSequence text = node.getText();
+                      CharSequence desc = node.getContentDescription();
+                      String label = text == null ? "" : text.toString();
+                      String description = desc == null ? "" : desc.toString();
+
+                      if (label.length() > 24) label = label.substring(0, 24);
+                      if (description.length() > 24) description = description.substring(0, 24);
+
+                      String className = String.valueOf(node.getClassName());
+                      String viewId = node.getViewIdResourceName();
+                      if (viewId == null) viewId = "";
+
+                      results.add(
+                          "text=" + label +
+                          " desc=" + description +
+                          " class=" + className +
+                          " id=" + viewId +
+                          " bounds=" + bounds.flattenToString()
+                      );
+                  }
+
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      if (results.size() >= 8) break;
+                      inspect(node.getChild(i), results, width, height);
+                  }
+              }
+
+              @Override
+              public void onInterrupt() {}
+          }
+          JAVA
+
+          cat > android/app/src/main/res/xml/jarvis_accessibility_config.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowContentChanged|typeWindowStateChanged|typeViewFocused"
+              android:packageNames="com.whatsapp"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:notificationTimeout="500"
+              android:canRetrieveWindowContent="true"
+              android:canPerformGestures="false" />
+          XML
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          service = '''
+              <service
+                  android:name="com.hemanth.jarvis.WhatsAppDiagnosticService"
+                  android:label="JARVIS WhatsApp Diagnostic"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                  android:exported="true">
+                  <intent-filter>
+                      <action android:name="android.accessibilityservice.AccessibilityService" />
+                  </intent-filter>
+                  <meta-data
+                      android:name="android.accessibilityservice"
+                      android:resource="@xml/jarvis_accessibility_config" />
+              </service>
+          '''
+
+          if "WhatsAppDiagnosticService" not in content:
+              content = content.replace("</application>", service + "\n</application>", 1)
+
+          path.write_text(content)
+          print("WhatsApp diagnostic service added.")
+          PY
+
       - name: Build APK
         run: |
           cd android
