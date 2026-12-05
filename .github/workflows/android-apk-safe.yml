@@ -126,7 +126,31 @@ jobs:
           path.write_text(content)
           print("Local OCR dependency added.")
           PY
-          
+      - name: Add screen capture permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          permissions = [
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />'
+          ]
+
+          for permission in permissions:
+              if permission not in content:
+                  content = content.replace(
+                      "<application",
+                      permission + "\n    <application",
+                      1
+                  )
+
+          path.write_text(content)
+          print("Screen capture permissions added.")
+          PY
+ 
       - name: Build APK
         run: |
           cd android
