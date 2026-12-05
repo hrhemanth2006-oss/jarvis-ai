@@ -1,0 +1,120 @@
+
+name: Build JARVIS Safe Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/android-apk-safe.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Prepare Capacitor
+        run: |
+          mkdir -p www
+          cp index.html www/
+          sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
+
+          cp manifest.json www/ || true
+          cp sw.js www/ || true
+          cp jarvis-192.png www/ || true
+          cp jarvis-512.png www/ || true
+
+          npm init -y
+          npm install @capacitor/core @capacitor/android
+          npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech
+          npm install -D @capacitor/cli esbuild
+
+          cp contacts.js www/
+          npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
+
+          npx cap init JARVIS com.hemanth.jarvis --web-dir www
+          npx cap add android
+          npx cap sync android
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          permissions = [
+            '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+            '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+            '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
+            '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />'
+          ]
+
+          for permission in permissions:
+              if permission not in content:
+                  content = content.replace(
+                      "<application",
+                      permission + "\n    <application",
+                      1
+                  )
+
+          queries = """    <queries>
+              <package android:name="com.whatsapp" />
+              <intent>
+                  <action android:name="android.intent.action.DIAL" />
+                  <data android:scheme="tel" />
+              </intent>
+              <intent>
+                  <action android:name="android.intent.action.VIEW" />
+                  <data android:scheme="tel" />
+              </intent>
+              <intent>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <data android:scheme="whatsapp" />
+              </intent>
+              <intent>
+                  <action android:name="android.intent.action.TTS_SERVICE" />
+              </intent>
+          </queries>
+          """
+
+          if "<queries>" not in content:
+              content = content.replace(
+                  "<application",
+                  queries + "\n    <application",
+                  1
+              )
+
+          path.write_text(content)
+          print("Android permissions configured.")
+          PY
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload Safe APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Safe-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
