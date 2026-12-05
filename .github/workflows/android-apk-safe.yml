@@ -106,7 +106,27 @@ jobs:
           path.write_text(content)
           print("Android permissions configured.")
           PY
+            - name: Add local OCR dependency
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
 
+          path = Path("android/app/build.gradle")
+          content = path.read_text()
+
+          dependency = "implementation 'com.google.mlkit:text-recognition:16.0.1'"
+
+          if dependency not in content:
+              content = content.replace(
+                  "dependencies {",
+                  "dependencies {\n    " + dependency,
+                  1
+              )
+
+          path.write_text(content)
+          print("Local OCR dependency added.")
+          PY
+          
       - name: Build APK
         run: |
           cd android
