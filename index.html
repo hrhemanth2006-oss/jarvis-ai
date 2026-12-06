@@ -1409,6 +1409,40 @@ async function handleMessage(raw){
   say("I cannot connect to my AI brain right now.");
  }
 }
+async function readMyScreen() {
+  if (!window.jarvisReadScreen) {
+    say("Screen reader plugin is not connected.");
+    return;
+  }
+
+  try {
+    setStatus("REQUESTING SCREEN PERMISSION...");
+    say("Please allow screen capture.");
+
+    const result = await window.jarvisReadScreen();
+    const screenText = String(result?.text || "").trim();
+
+    if (!screenText || screenText.startsWith("No readable") ||
+        screenText.startsWith("OCR failed") ||
+        screenText.startsWith("Screen capture failed")) {
+      say(screenText || "No readable text found.");
+      return;
+    }
+
+    answer.textContent = screenText;
+    transcript.textContent = "SCREEN TEXT — REVIEW BEFORE SENDING";
+    command.value = "Analyze this screen and explain it: " + screenText;
+
+    setStatus("SCREEN SCANNED · REVIEW REQUIRED");
+    say("Screen scanned. Please review the text and tap Send to ask my AI brain.");
+  } catch (error) {
+    setStatus("SCREEN SCAN FAILED");
+    say(error.message || "Screen scan failed.");
+  }
+}
+
+document.getElementById("readScreen")
+  .addEventListener("click", readMyScreen);
 
 startBtn.addEventListener("click",startLive);
 stopBtn.addEventListener("click",stopLive);
