@@ -127,7 +127,40 @@ public class JarvisScreenCaptureService extends Service {
                 return;
             }
 
-            InputImage inputImage = InputImage.fromMediaImage(image, 0);
+            Image.Plane plane = image.getPlanes()[0];
+ByteBuffer buffer = plane.getBuffer();
+
+int width = image.getWidth();
+int height = image.getHeight();
+int pixelStride = plane.getPixelStride();
+int rowStride = plane.getRowStride();
+
+byte[] bytes = new byte[buffer.remaining()];
+buffer.get(bytes);
+
+int[] pixels = new int[width * height];
+
+for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+        int index = y * rowStride + x * pixelStride;
+
+        int r = bytes[index] & 0xff;
+        int g = bytes[index + 1] & 0xff;
+        int b = bytes[index + 2] & 0xff;
+        int a = bytes[index + 3] & 0xff;
+
+        pixels[y * width + x] = Color.argb(a, r, g, b);
+    }
+}
+
+Bitmap bitmap = Bitmap.createBitmap(
+    pixels, width, height, Bitmap.Config.ARGB_8888
+);
+
+image.close();
+image = null;
+
+InputImage inputImage = InputImage.fromBitmap(bitmap, 0);
 
             Image capturedImage = image;
 
