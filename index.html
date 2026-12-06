@@ -658,6 +658,15 @@ async function startWhatsAppContactSearch(name) {
 function runVoiceCommand(raw){
  const text = raw.toLowerCase().trim();
 
+ if (
+  text === "scan" ||
+  text.includes("scan my screen") ||
+  text.includes("read my screen")
+) {
+  readMyScreen();
+  return true;
+ }
+
   if (waStage === "confirm") {
   const confirmation = raw.toLowerCase()
    .replace(/[.,!?]/g, "").trim();
