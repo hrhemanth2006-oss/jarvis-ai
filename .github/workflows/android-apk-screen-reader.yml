@@ -53,6 +53,7 @@ jobs:
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
           npx cap sync android
+          sed -i "/dependencies {/a\\    implementation 'com.google.mlkit:text-recognition:16.0.1'" android/app/build.gradle
           sed -i '/<application/i\    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />' android/app/src/main/AndroidManifest.xml
 
           sed -i 's|</application>|<service android:name=".JarvisScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" /></application>|' android/app/src/main/AndroidManifest.xml
