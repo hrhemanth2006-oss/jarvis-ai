@@ -19,17 +19,22 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
 public class JarvisScreenCaptureService extends Service {
 
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
     private HandlerThread handlerThread;
+    private boolean finished = false;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
-            stopSelf();
+            finishWithResult("Unable to start screen capture");
             return START_NOT_STICKY;
         }
 
@@ -37,16 +42,13 @@ public class JarvisScreenCaptureService extends Service {
 
         Notification notification = new Notification.Builder(this, "jarvis_screen")
             .setContentTitle("JARVIS Screen Reader")
-            .setContentText("Capturing one screen frame")
+            .setContentText("Reading one screen capture")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build();
 
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(
-                1001,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            );
+            startForeground(1001, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {
             startForeground(1001, notification);
         }
@@ -55,66 +57,112 @@ public class JarvisScreenCaptureService extends Service {
         Intent resultData = intent.getParcelableExtra("resultData");
 
         if (resultData == null) {
-            stopSelf();
+            finishWithResult("Screen permission data missing");
             return START_NOT_STICKY;
         }
 
-        MediaProjectionManager manager =
-            (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        try {
+            MediaProjectionManager manager =
+                (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
 
-        projection = manager.getMediaProjection(resultCode, resultData);
+            projection = manager.getMediaProjection(resultCode, resultData);
 
-        handlerThread = new HandlerThread("JarvisScreenCapture");
-        handlerThread.start();
+            handlerThread = new HandlerThread("JarvisScreenOCR");
+            handlerThread.start();
+            Handler handler = new Handler(handlerThread.getLooper());
 
-        android.util.DisplayMetrics metrics =
-            getResources().getDisplayMetrics();
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            int width = metrics.widthPixels;
+            int height = metrics.heightPixels;
+            int density = metrics.densityDpi;
 
-        int width = metrics.widthPixels;
-        int height = metrics.heightPixels;
-        int density = metrics.densityDpi;
+            imageReader = ImageReader.newInstance(
+                width, height, PixelFormat.RGBA_8888, 2
+            );
 
-        imageReader = ImageReader.newInstance(
-            width, height, PixelFormat.RGBA_8888, 2
-        );
-
-        projection.registerCallback(new MediaProjection.Callback() {
-            @Override
-            public void onStop() {
-                cleanup();
-            }
-        }, new Handler(handlerThread.getLooper()));
-
-        virtualDisplay = projection.createVirtualDisplay(
-            "JARVIS-OneShot",
-            width,
-            height,
-            density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader.getSurface(),
-            null,
-            new Handler(handlerThread.getLooper())
-        );
-
-        new Handler(handlerThread.getLooper()).postDelayed(() -> {
-            Image image = null;
-            try {
-                image = imageReader.acquireLatestImage();
-                if (image != null) {
-                    android.util.Log.i(
-                        "JARVIS",
-                        "Screen frame captured. OCR integration is next."
-                    );
+            projection.registerCallback(new MediaProjection.Callback() {
+                @Override
+                public void onStop() {
+                    cleanup();
                 }
-            } catch (Exception error) {
-                android.util.Log.e("JARVIS", "Capture failed", error);
-            } finally {
-                if (image != null) image.close();
-                cleanup();
-            }
-        }, 700);
+            }, handler);
+
+            virtualDisplay = projection.createVirtualDisplay(
+                "JARVIS-OneShot",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader.getSurface(),
+                null,
+                handler
+            );
+
+            handler.postDelayed(this::runOCR, 800);
+
+        } catch (Exception error) {
+            finishWithResult("Screen capture failed: " + error.getMessage());
+        }
 
         return START_NOT_STICKY;
+    }
+
+    private void runOCR() {
+        Image image = null;
+
+        try {
+            if (imageReader == null || finished) {
+                finishWithResult("Screen image unavailable");
+                return;
+            }
+
+            image = imageReader.acquireLatestImage();
+
+            if (image == null) {
+                finishWithResult("Could not capture screen image");
+                return;
+            }
+
+            InputImage inputImage = InputImage.fromMediaImage(image, 0);
+
+            Image capturedImage = image;
+
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                .process(inputImage)
+                .addOnSuccessListener(result -> {
+                    String text = result.getText();
+                    capturedImage.close();
+
+                    if (text == null || text.trim().isEmpty()) {
+                        finishWithResult("No readable text found on screen");
+                    } else {
+                        finishWithResult(text);
+                    }
+                })
+                .addOnFailureListener(error -> {
+                    capturedImage.close();
+                    finishWithResult("OCR failed: " + error.getMessage());
+                });
+
+            image = null;
+
+        } catch (Exception error) {
+            finishWithResult("OCR error: " + error.getMessage());
+        } finally {
+            if (image != null) image.close();
+        }
+    }
+
+    private void finishWithResult(String text) {
+        if (finished) return;
+        finished = true;
+
+        Intent result = new Intent("com.hemanth.jarvis.SCREEN_OCR_RESULT");
+        result.setPackage(getPackageName());
+        result.putExtra("screenText", text);
+        sendBroadcast(result);
+
+        cleanup();
     }
 
     private void createNotificationChannel() {
@@ -134,16 +182,21 @@ public class JarvisScreenCaptureService extends Service {
             virtualDisplay.release();
             virtualDisplay = null;
         }
+
         if (imageReader != null) {
             imageReader.close();
             imageReader = null;
         }
+
         if (projection != null) {
-            projection.stop();
+            MediaProjection oldProjection = projection;
             projection = null;
+            oldProjection.stop();
         }
+
         stopForeground(true);
         stopSelf();
+
         if (handlerThread != null) {
             handlerThread.quitSafely();
             handlerThread = null;
