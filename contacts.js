@@ -2,6 +2,13 @@
 import { Contacts } from "@capacitor-community/contacts";
 import { AppLauncher } from "@capacitor/app-launcher";
 import { TextToSpeech } from "@capacitor-community/text-to-speech";
+import { registerPlugin } from "@capacitor/core";
+
+const JarvisScreenReader = registerPlugin("JarvisScreenReader");
+
+window.jarvisReadScreen = async function() {
+  return await JarvisScreenReader.readScreen();
+};
 
 const WHATSAPP_PACKAGE = "com.whatsapp";
 
