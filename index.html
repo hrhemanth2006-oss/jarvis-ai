@@ -1390,6 +1390,32 @@ async function handleMessage(raw){
  command.value=message;
  const q=message.toLowerCase();
 
+ const wantsNews =
+  /\b(news|headlines|latest updates|current affairs)\b/i.test(message) ||
+  /(ಸುದ್ದಿ|ವಾರ್ತೆ|ಸುದ್ದಿಗಳು|ಸುದ್ದಿಗಳನ್ನು)/.test(message);
+
+if(wantsNews){
+  setStatus("JARVIS NEWS · SEARCHING...");
+  try{
+    const data=await fetchNews(message);
+    const sourceText=(data.sources||[])
+      .map((s,i)=>(i+1)+". "+(s.title||s.url)+"\n"+s.url)
+      .join("\n");
+
+    answer.textContent=data.reply+
+      (sourceText?"\n\nSources:\n"+sourceText:"");
+
+    transcript.textContent="LIVE NEWS SEARCH";
+    setStatus("JARVIS NEWS · RESULTS READY");
+    say(data.reply);
+  }catch(error){
+    console.error("JARVIS News Error:",error);
+    setStatus("NEWS SEARCH ERROR");
+    say("News search error: "+(error.message||String(error)));
+  }
+  return;
+}
+
  if(q.includes("what time")||q==="time"){
   say("The current time is "+new Date().toLocaleTimeString());
   return;
@@ -1439,6 +1465,7 @@ async function handleMessage(raw){
   setStatus("AI CONNECTION ERROR");
   say("AI brain error: " + (error.message || String(error)));
  }
+}
 async function readMyScreen() {
   if (!window.jarvisReadScreen) {
     say("Screen reader plugin is not connected.");
