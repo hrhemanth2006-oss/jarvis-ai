@@ -53,10 +53,13 @@ jobs:
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
           npx cap sync android
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />' android/app/src/main/AndroidManifest.xml
+
+          sed -i 's|</application>|<service android:name=".JarvisScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" /></application>|' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/java/com/hemanth/jarvis
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
-
+          cp native/JarvisScreenCaptureService.java android/app/src/main/java/com/hemanth/jarvis/
       - name: Build APK
         run: |
           cd android
