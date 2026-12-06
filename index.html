@@ -1361,7 +1361,29 @@ function toggleMute(){
   }));
  }
 }
+async function fetchNews(query){
+  const response=await fetch(API_URL+"news",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      query:query||"latest news in India and the world"
+    })
+  });
 
+  const data=await response.json();
+
+  if(!response.ok){
+    throw new Error(
+      data.error||data.details||"News search failed"
+    );
+  }
+
+  if(!data.reply){
+    throw new Error("No news results were returned");
+  }
+
+  return data;
+}
 async function handleMessage(raw){
  const message=raw.trim();
  if(!message)return;
