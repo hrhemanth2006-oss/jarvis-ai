@@ -150,7 +150,7 @@ jobs:
           path.write_text(content)
           print("Screen capture permissions added.")
           PY
-          
+          cat > android/app/src/main/java/com/hemanth/jarvis/ScreenCaptureService.java <<'JAVA'
           package com.hemanth.jarvis;
 
           import android.app.*;
@@ -377,7 +377,7 @@ jobs:
                   return null;
               }
           }
-           JAVA
+          JAVA
       - name: Register Screen Capture Service
         run: |
           python3 - <<'PY'
