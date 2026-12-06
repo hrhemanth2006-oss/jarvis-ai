@@ -1412,12 +1412,11 @@ async function handleMessage(raw){
   if(!data.reply)throw new Error("No AI response");
   setStatus("JARVIS AI · ONLINE");
   say(data.reply);
- }catch(error){
-  console.error(error);
+  }catch(error){
+  console.error("JARVIS AI Brain Error:", error);
   setStatus("AI CONNECTION ERROR");
-  say("I cannot connect to my AI brain right now.");
+  say("AI brain error: " + (error.message || String(error)));
  }
-}
 async function readMyScreen() {
   if (!window.jarvisReadScreen) {
     say("Screen reader plugin is not connected.");
