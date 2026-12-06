@@ -53,6 +53,9 @@ jobs:
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
           npx cap sync android
+          mkdir -p android/app/src/main/java/com/hemanth/jarvis
+          cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
+          cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
 
       - name: Build APK
         run: |
