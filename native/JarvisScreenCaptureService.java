@@ -99,7 +99,7 @@ public class JarvisScreenCaptureService extends Service {
                 handler
             );
 
-            handler.postDelayed(this::runOCR, 800);
+            handler.postDelayed(this::runOCR, 5000);
 
         } catch (Exception error) {
             finishWithResult("Screen capture failed: " + error.getMessage());
