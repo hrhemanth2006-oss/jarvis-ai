@@ -1,4 +1,4 @@
-# JARVIS Screen Reader rebuild trigger
+# Rebuild JARVIS Screen Reader after OCR fix
 name: Build JARVIS Screen Reader APK
 
 on:
