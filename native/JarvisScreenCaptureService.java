@@ -33,6 +33,7 @@ public class JarvisScreenCaptureService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        finished = false;
         if (intent == null) {
             finishWithResult("Unable to start screen capture");
             return START_NOT_STICKY;
