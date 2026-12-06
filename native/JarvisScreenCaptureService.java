@@ -162,26 +162,22 @@ image = null;
 
 InputImage inputImage = InputImage.fromBitmap(bitmap, 0);
 
-            Image capturedImage = image;
-
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                .process(inputImage)
-                .addOnSuccessListener(result -> {
-                    String text = result.getText();
-                    capturedImage.close();
+    .process(inputImage)
+    .addOnSuccessListener(result -> {
+        String text = result.getText();
+        bitmap.recycle();
 
-                    if (text == null || text.trim().isEmpty()) {
-                        finishWithResult("No readable text found on screen");
-                    } else {
-                        finishWithResult(text);
-                    }
-                })
-                .addOnFailureListener(error -> {
-                    capturedImage.close();
-                    finishWithResult("OCR failed: " + error.getMessage());
-                });
-
-            image = null;
+        if (text == null || text.trim().isEmpty()) {
+            finishWithResult("No readable text found on screen");
+        } else {
+            finishWithResult(text);
+        }
+    })
+    .addOnFailureListener(error -> {
+        bitmap.recycle();
+        finishWithResult("OCR failed: " + error.getMessage());
+    });
 
         } catch (Exception error) {
             finishWithResult("OCR error: " + error.getMessage());
