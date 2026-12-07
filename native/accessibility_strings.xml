@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">
+        Allows JARVIS to read visible app text when you request a screen scan.
+    </string>
+</resources>
