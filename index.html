@@ -1467,19 +1467,25 @@ if(wantsNews){
  }
 }
 async function readMyScreen() {
-  if (!window.jarvisReadScreen) {
-    say("Screen reader plugin is not connected.");
-    return;
-  }
-
   try {
-    setStatus("REQUESTING SCREEN PERMISSION...");
-    say("Please allow screen capture.");
+    setStatus("SCANNING ACCESSIBLE SCREEN...");
+    say("Scanning the visible screen.");
 
-    const result = await window.jarvisReadScreen();
-    const screenText = String(result?.text || "").trim();
+    let screenText = "";
+
+    if (window.jarvisScanAccessibleScreen) {
+      screenText = await window.jarvisScanAccessibleScreen();
+    } else if (window.jarvisReadScreen) {
+      const result = await window.jarvisReadScreen();
+      screenText = String(result?.text || "").trim();
+    } else {
+      throw new Error("Screen reader plugin is not connected.");
+    }
+
+    screenText = String(screenText || "").trim();
 
     if (!screenText || screenText.startsWith("No readable") ||
+        screenText.startsWith("Screen scan timed out") ||
         screenText.startsWith("OCR failed") ||
         screenText.startsWith("Screen capture failed")) {
       say(screenText || "No readable text found.");
