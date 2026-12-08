@@ -76,6 +76,41 @@ jobs:
 
           sed -i 's|</application>|<service android:name=".JarvisScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" /></application>|' android/app/src/main/AndroidManifest.xml
 
+                    python3 - <<'PY'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+
+          queries = """    <queries>
+                  <package android:name="com.whatsapp" />
+                  <package android:name="com.whatsapp.w4b" />
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="whatsapp" />
+                  </intent>
+              </queries>
+          """
+
+          if "<queries>" not in source:
+              anchor = "    <application"
+              if anchor not in source:
+                  raise SystemExit("Could not find application tag")
+              source = source.replace(anchor, queries + "\n" + anchor, 1)
+          else:
+              raise SystemExit("Existing queries block found; stop and inspect")
+
+          manifest.write_text(source)
+
+          for item in [
+              'android:name="com.whatsapp"',
+              'android:name="com.whatsapp.w4b"',
+              'android:scheme="whatsapp"',
+          ]:
+              if item not in source:
+                  raise SystemExit("Missing: " + item)
+          PY
+
           mkdir -p android/app/src/main/java/com/hemanth/jarvis
 
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
@@ -88,6 +123,9 @@ jobs:
           fi
 
           if grep -q 'WRITE_CONTACTS' android/app/src/main/AndroidManifest.xml; then
+             grep -q 'android:name="com.whatsapp"' android/app/src/main/AndroidManifest.xml
+             grep -q 'android:name="com.whatsapp.w4b"' android/app/src/main/AndroidManifest.xml
+             grep -q 'android:scheme="whatsapp"' android/app/src/main/AndroidManifest.xml
             echo "ERROR: WRITE_CONTACTS permission must not be included."
             exit 1
           fi
