@@ -113,7 +113,7 @@ jobs:
           keytool -list \
             -keystore android/app/jarvis-release.jks \
             -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS" >/dev/null
+            -alias "$KEY_ALIAS"
 
           python3 - <<'PY'
           from pathlib import Path
