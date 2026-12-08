@@ -1,5 +1,5 @@
-# Rebuild JARVIS Screen Reader after Java syntax fix
-name: Build JARVIS Screen Reader APK
+
+name: Build JARVIS Signed Release APK
 
 on:
   workflow_dispatch:
@@ -51,14 +51,17 @@ jobs:
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
           npx esbuild native/jarvis-accessibility.js --bundle --format=iife --outfile=www/jarvis-accessibility.bundle.js
           sed -i 's|</body>|<script src="jarvis-accessibility.bundle.js"></script></body>|' www/index.html
-          
+
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
           npx cap sync android
+
           sed -i "/dependencies {/a\\    implementation 'com.google.mlkit:text-recognition:16.0.1'" android/app/build.gradle
-          sed -i '/<application/i\    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.READ_CONTACTS" />\n    <uses-permission android:name="android.permission.WRITE_CONTACTS" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />' android/app/src/main/AndroidManifest.xml
+
+          sed -i '/<application/i\\    <uses-permission android:name="android.permission.RECORD_AUDIO" />\\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\\n    <uses-permission android:name="android.permission.READ_CONTACTS" />\\n    <uses-permission android:name="android.permission.WRITE_CONTACTS" />\\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />' android/app/src/main/AndroidManifest.xml
 
           sed -i 's|</application>|<service android:name=".JarvisScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" /></application>|' android/app/src/main/AndroidManifest.xml
+
           mkdir -p android/app/src/main/java/com/hemanth/jarvis
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisAccessibilityPlugin.java android/app/src/main/java/com/hemanth/jarvis/
@@ -93,14 +96,76 @@ jobs:
           s = s.replace("</application>", service + "\n</application>")
           p.write_text(s)
           PY
-      - name: Build APK
+
+      - name: Configure Release Signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/jarvis-release.jks
+          test -s android/app/jarvis-release.jks
+
+          keytool -list \
+            -keystore android/app/jarvis-release.jks \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" >/dev/null
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+
+          if "signingConfigs {" in s:
+              raise SystemExit("Signing configuration already exists")
+
+          marker = "    buildTypes {"
+          if marker not in s:
+              raise SystemExit("Could not find Gradle buildTypes block")
+
+          signing = """    signingConfigs {
+              release {
+                  storeFile file("jarvis-release.jks")
+                  storePassword System.getenv("KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("KEY_ALIAS")
+                  keyPassword System.getenv("KEY_PASSWORD")
+              }
+          }
+
+          """
+
+          s = s.replace(marker, signing + marker, 1)
+
+          release_marker = "        release {"
+          if release_marker not in s:
+              raise SystemExit("Could not find release build type")
+
+          s = s.replace(
+              release_marker,
+              release_marker + "\n            signingConfig signingConfigs.release",
+              1
+          )
+
+          p.write_text(s)
+          PY
+
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
-      - name: Upload APK
+      - name: Upload Signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Screen-Reader-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: JARVIS-Signed-Release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
