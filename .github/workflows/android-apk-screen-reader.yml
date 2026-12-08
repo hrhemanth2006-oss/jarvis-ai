@@ -113,7 +113,7 @@ jobs:
           keytool -list \
             -keystore android/app/jarvis-release.jks \
             -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS"
+            -alias "$(printf '%s' "$KEY_ALIAS" | xargs)"
 
           python3 - <<'PY'
           from pathlib import Path
@@ -132,7 +132,7 @@ jobs:
               release {
                   storeFile file("jarvis-release.jks")
                   storePassword System.getenv("KEYSTORE_PASSWORD")
-                  keyAlias System.getenv("KEY_ALIAS")
+                  keyAlias System.getenv("KEY_ALIAS").strip()
                   keyPassword System.getenv("KEY_PASSWORD")
               }
           }
