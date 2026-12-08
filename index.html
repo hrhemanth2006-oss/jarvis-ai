@@ -1466,28 +1466,25 @@ if(wantsNews){
   say("AI brain error: " + (error.message || String(error)));
  }
 }
+
 async function readMyScreen() {
   try {
-    setStatus("SCANNING ACCESSIBLE SCREEN...");
-    say("Scanning the visible screen.");
+    setStatus("REQUESTING SCREEN CAPTURE...");
+    say("Please approve the Android screen capture request.");
 
-    let screenText = "";
-
-    if (window.jarvisScanAccessibleScreen) {
-      screenText = await window.jarvisScanAccessibleScreen();
-    } else if (window.jarvisReadScreen) {
-      const result = await window.jarvisReadScreen();
-      screenText = String(result?.text || "").trim();
-    } else {
-      throw new Error("Screen reader plugin is not connected.");
+    if (!window.jarvisReadScreen) {
+      throw new Error("One-time screen reader plugin is not connected.");
     }
 
-    screenText = String(screenText || "").trim();
+    const screenText = String(
+      await window.jarvisReadScreen() || ""
+    ).trim();
 
     if (!screenText || screenText.startsWith("No readable") ||
-        screenText.startsWith("Screen scan timed out") ||
+        screenText.startsWith("Screen capture failed") ||
         screenText.startsWith("OCR failed") ||
-        screenText.startsWith("Screen capture failed")) {
+        screenText.startsWith("Could not capture")) {
+      setStatus("SCREEN SCAN FINISHED");
       say(screenText || "No readable text found.");
       return;
     }
@@ -1497,12 +1494,14 @@ async function readMyScreen() {
     command.value = "Analyze this screen and explain it: " + screenText;
 
     setStatus("SCREEN SCANNED · REVIEW REQUIRED");
-    say("Screen scanned. Please review the text and tap Send to ask my AI brain.");
+    say("Screen scanned. Review the text, then tap Send to ask my AI brain.");
   } catch (error) {
+    console.error("JARVIS screen capture error:", error);
     setStatus("SCREEN SCAN FAILED");
     say(error.message || "Screen scan failed.");
   }
 }
+
 
 document.getElementById("readScreen")
   .addEventListener("click", readMyScreen);
