@@ -61,6 +61,35 @@ jobs:
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisScreenCaptureService.java android/app/src/main/java/com/hemanth/jarvis/
+                    cp native/JarvisAccessibilityService.java android/app/src/main/java/com/hemanth/jarvis/
+
+          mkdir -p android/app/src/main/res/xml android/app/src/main/res/values
+          cp native/jarvis_accessibility_config.xml android/app/src/main/res/xml/
+          cp native/accessibility_strings.xml android/app/src/main/res/values/jarvis_accessibility_strings.xml
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+
+          service = """
+              <service
+                  android:name=".JarvisAccessibilityService"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                  android:exported="true">
+                  <intent-filter>
+                      <action android:name="android.accessibilityservice.AccessibilityService" />
+                  </intent-filter>
+                  <meta-data
+                      android:name="android.accessibilityservice"
+                      android:resource="@xml/jarvis_accessibility_config" />
+              </service>
+          """
+
+          s = s.replace("</application>", service + "\n</application>")
+          p.write_text(s)
+          PY
       - name: Build APK
         run: |
           cd android
