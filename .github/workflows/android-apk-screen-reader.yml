@@ -33,9 +33,10 @@ jobs:
 
       - name: Prepare Capacitor
         run: |
+          set -euo pipefail
+
           mkdir -p www
           cp index.html www/
-          sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
 
           cp manifest.json www/ || true
           cp sw.js www/ || true
@@ -49,8 +50,21 @@ jobs:
 
           cp contacts.js www/
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
-          npx esbuild native/jarvis-accessibility.js --bundle --format=iife --outfile=www/jarvis-accessibility.bundle.js
-          sed -i 's|</body>|<script src="jarvis-accessibility.bundle.js"></script></body>|' www/index.html
+
+          cat > native/jarvis-screen-reader.js <<'EOF'
+          import { registerPlugin } from '@capacitor/core';
+
+          const JarvisScreenReader = registerPlugin('JarvisScreenReader');
+
+          window.jarvisReadScreen = async function () {
+            const result = await JarvisScreenReader.readScreen();
+            return String(result?.text || '').trim();
+          };
+          EOF
+
+          npx esbuild native/jarvis-screen-reader.js --bundle --format=iife --outfile=www/jarvis-screen-reader.bundle.js
+
+          sed -i 's|</body>|<script src="contacts.bundle.js"></script><script src="jarvis-screen-reader.bundle.js"></script></body>|' www/index.html
 
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
@@ -63,39 +77,20 @@ jobs:
           sed -i 's|</application>|<service android:name=".JarvisScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" /></application>|' android/app/src/main/AndroidManifest.xml
 
           mkdir -p android/app/src/main/java/com/hemanth/jarvis
+
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
-          cp native/JarvisAccessibilityPlugin.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisScreenCaptureService.java android/app/src/main/java/com/hemanth/jarvis/
-          cp native/JarvisAccessibilityService.java android/app/src/main/java/com/hemanth/jarvis/
 
-          mkdir -p android/app/src/main/res/xml android/app/src/main/res/values
-          cp native/jarvis_accessibility_config.xml android/app/src/main/res/xml/
-          cp native/accessibility_strings.xml android/app/src/main/res/values/jarvis_accessibility_strings.xml
+          if grep -R -n -E 'JarvisAccessibilityService|BIND_ACCESSIBILITY_SERVICE|JarvisAccessibilityPlugin' android/app/src/main; then
+            echo "ERROR: Accessibility Service code found in Android source."
+            exit 1
+          fi
 
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
-
-          service = """
-              <service
-                  android:name=".JarvisAccessibilityService"
-                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-                  android:exported="true">
-                  <intent-filter>
-                      <action android:name="android.accessibilityservice.AccessibilityService" />
-                  </intent-filter>
-                  <meta-data
-                      android:name="android.accessibilityservice"
-                      android:resource="@xml/jarvis_accessibility_config" />
-              </service>
-          """
-
-          s = s.replace("</application>", service + "\n</application>")
-          p.write_text(s)
-          PY
+          if grep -q 'WRITE_CONTACTS' android/app/src/main/AndroidManifest.xml; then
+            echo "ERROR: WRITE_CONTACTS permission must not be included."
+            exit 1
+          fi
 
       - name: Configure Release Signing
         env:
