@@ -107,7 +107,7 @@ jobs:
           set -euo pipefail
 
           test -n "$KEYSTORE_BASE64"
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/jarvis-release.jks
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/jarvis-release.jks
           test -s android/app/jarvis-release.jks
 
           keytool -list \
