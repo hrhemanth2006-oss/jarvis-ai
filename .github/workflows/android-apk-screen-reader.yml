@@ -49,7 +49,9 @@ jobs:
 
           cp contacts.js www/
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
-
+          npx esbuild native/jarvis-accessibility.js --bundle --format=iife --outfile=www/jarvis-accessibility.bundle.js
+          sed -i 's|</body>|<script src="jarvis-accessibility.bundle.js"></script></body>|' www/index.html
+          
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
           npx cap sync android
