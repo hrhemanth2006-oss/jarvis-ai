@@ -1,4 +1,4 @@
-# Rebuild JARVIS Screen Reader after OCR fix
+# Rebuild JARVIS Screen Reader after Java syntax fix
 name: Build JARVIS Screen Reader APK
 
 on:
