@@ -109,3 +109,4 @@ public class JarvisAccessibilityService extends AccessibilityService {
         }
         super.onDestroy();
     }
+}
