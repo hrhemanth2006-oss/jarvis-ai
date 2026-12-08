@@ -59,9 +59,10 @@ jobs:
           sed -i 's|</application>|<service android:name=".JarvisScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" /></application>|' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/java/com/hemanth/jarvis
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
+          cp native/JarvisAccessibilityPlugin.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisScreenCaptureService.java android/app/src/main/java/com/hemanth/jarvis/
-                    cp native/JarvisAccessibilityService.java android/app/src/main/java/com/hemanth/jarvis/
+          cp native/JarvisAccessibilityService.java android/app/src/main/java/com/hemanth/jarvis/
 
           mkdir -p android/app/src/main/res/xml android/app/src/main/res/values
           cp native/jarvis_accessibility_config.xml android/app/src/main/res/xml/
