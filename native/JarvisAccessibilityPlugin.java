@@ -93,4 +93,3 @@ public class JarvisAccessibilityPlugin extends Plugin {
         pendingCall = null;
         call.resolve(result);
         }
-    }
