@@ -522,7 +522,16 @@ async function startWhatsAppContactSearch(name) {
     waContact = contact.displayName;
     waPhone = contact.phoneNumbers[0].value;
     waStage = "message";
-    say("I found " + waContact + ". What message should I prepare?");
+    const pendingMessage = String(window.jarvisPendingWhatsAppMessage || "").trim();
+    window.jarvisPendingWhatsAppMessage = "";
+    if (pendingMessage) {
+      waMessage = pendingMessage;
+      waUserApproved = false;
+      waStage = "confirm";
+      say("Message for " + waContact + ": " + waMessage + ". Do you approve? Say yes or no.");
+    } else {
+      say("I found " + waContact + ". What message should I prepare?");
+    }
     } catch (error) {
     console.error("JARVIS contact lookup failed:", error);
     waStage = "idle";
@@ -656,27 +665,54 @@ async function startWhatsAppContactSearch(name) {
  }
 
 function runVoiceCommand(raw){
- const text = raw.toLowerCase().trim();
+ const spoken = String(raw || "").trim();
+ const text = spoken.toLowerCase();
 
  if (
   text === "scan" ||
   text.includes("scan my screen") ||
   text.includes("read my screen")
-) {
+ ) {
   readMyScreen();
   return true;
  }
 
-  if (waStage === "confirm") {
-  const confirmation = raw.toLowerCase()
-   .replace(/[.,!?]/g, "").trim();
+ // Handle WhatsApp locally so missing AI function arguments do not block contact lookup.
+ if (waStage === "confirm") {
+  const confirmation = text.replace(/[.,!?]/g, "").trim();
 
-  if (/^(yes|yeah|yep|yes send it|confirm|yes please)$/i.test(confirmation)) {
+  if (/^(yes|yeah|yep|yes send it|confirm|yes please|ಹೌದು)$/i.test(confirmation)) {
+   if (!waPhone || !waMessage || !waContact) {
+    say("The recipient or message is missing. Please start again.");
+    waStage = "idle";
+    waUserApproved = false;
+    return true;
+   }
+
    waUserApproved = true;
-   return false;
+   const digits = String(waPhone).replace(/\\D/g, "");
+   if (digits.length < 10 || typeof window.jarvisOpenWhatsApp !== "function") {
+    say("I cannot open WhatsApp because the contact number or app connection is invalid.");
+    waStage = "idle";
+    return true;
+   }
+
+   const url = "whatsapp://send?phone=" + digits +
+               "&text=" + encodeURIComponent(waMessage);
+   waStage = "idle";
+   waLocalTurn = true;
+   window.jarvisOpenWhatsApp(url).then(() => {
+    say("WhatsApp opened with your prepared message. Review it and tap Send.");
+    waLocalTurn = false;
+   }).catch(error => {
+    console.error("JARVIS WhatsApp open failed:", error);
+    say("WhatsApp could not be opened: " + (error?.message || String(error)));
+    waLocalTurn = false;
+   });
+   return true;
   }
 
-  if (/^(no|cancel|stop)$/i.test(confirmation)) {
+  if (/^(no|cancel|stop|ಬೇಡ)$/i.test(confirmation)) {
    waUserApproved = false;
    waStage = "idle";
    waMessage = "";
@@ -684,16 +720,60 @@ function runVoiceCommand(raw){
    say("Message cancelled. I have not sent anything.");
    return true;
   }
+ }
+
+ // Once a contact is found, the next utterance is treated as the message.
+ if (waStage === "message") {
+  const message = spoken.trim();
+  if (!message) {
+   say("Please say the message you want me to prepare.");
+   return true;
   }
- 
+  waMessage = message;
+  waUserApproved = false;
+  waStage = "confirm";
+  say("Message for " + waContact + ": " + waMessage + ". Do you approve? Say yes or no.");
+  return true;
+ }
+
+ // Parse common English WhatsApp requests without relying on AI tool arguments.
+ const waMatch = spoken.match(/^(?:hey\\s+)?(?:jarvis[, ]*)?(?:send|write|message)\\s+(?:a\\s+)?whats?app(?:\\s+message)?\\s+to\\s+(.+?)(?:\\s*[:,-]\\s*(.+))?$/i);
+ if (waMatch) {
+  const recipient = (waMatch[1] || "").trim();
+  const inlineMessage = (waMatch[2] || "").trim();
+  if (!recipient) {
+   say("Who should I find in your contacts?");
+   return true;
+  }
+  startWhatsAppContactSearch(recipient);
+  if (inlineMessage) {
+   // The lookup function will switch to message stage after the contact is found.
+   window.jarvisPendingWhatsAppMessage = inlineMessage;
+  } else {
+   window.jarvisPendingWhatsAppMessage = "";
+  }
+  return true;
+ }
+
+ if (/^(?:open|launch)\\s+whats?app$/i.test(spoken)) {
+  if (typeof window.jarvisOpenWhatsApp !== "function") {
+   say("WhatsApp connection is unavailable.");
+  } else {
+   window.jarvisOpenWhatsApp("whatsapp://send")
+    .then(() => say("WhatsApp opened. No message was sent."))
+    .catch(error => say("WhatsApp could not be opened: " + (error?.message || String(error))));
+  }
+  return true;
+ }
+
  if (callVoiceCommand(raw)) return true;
 
- if (/^(call|phone)\s+(.+)$/i.test(raw.trim())) {
-  const match = raw.trim().match(/^(?:call|phone)\s+(.+)$/i);
+ if (/^(call|phone)\\s+(.+)$/i.test(spoken)) {
+  const match = spoken.match(/^(?:call|phone)\\s+(.+)$/i);
   startCallContactSearch(match[1].replace(/[.,!?]+$/g, "").trim());
   return true;
  }
- 
+
  if(text.includes("what time") || text === "time"){
   say("The current time is " + new Date().toLocaleTimeString("en-IN"));
   setStatus("VOICE COMMAND · TIME");
@@ -735,7 +815,6 @@ function runVoiceCommand(raw){
 
  return false;
 }
-
 function setStatus(text){
  statusEl.textContent=text;
 }
