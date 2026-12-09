@@ -1031,6 +1031,8 @@ if(msg.toolCall?.functionCalls){
    }
    else if(fc.name === "find_contact"){
 
+    const requestedName = String(args.contact_name || "").trim();
+
     if(!requestedName) throw new Error("Contact name is missing.");
 
     const matches = await window.jarvisFindContacts(requestedName);
