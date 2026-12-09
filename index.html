@@ -484,6 +484,8 @@ let lastVoiceCommand = "";
 
 let waStage = "idle";
 let waLocalTurn = false;
+let lastWhatsAppHandledText = "";
+let lastWhatsAppHandledAt = 0;
 let waContact = "";
 let waPhone = "";
 let waMessage = "";
@@ -667,6 +669,21 @@ async function startWhatsAppContactSearch(name) {
 function runVoiceCommand(raw){
  const spoken = String(raw || "").trim();
  const text = spoken.toLowerCase();
+ const normalizedCommand = text.replace(/[.,!?;:]/g, "").replace(/\\s+/g, " ").trim();
+ const isWhatsAppRequest = /^(?:hey\\s+)?(?:jarvis[, ]*)?(?:send|write|message)\\s+(?:a\\s+)?whats?app(?:\\s+message)?\\s+to\\s+/i.test(spoken);
+ const isWhatsAppConfirmation = /^(yes|yeah|yep|yes send it|confirm|yes please|ಹೌದು|no|cancel|stop|ಬೇಡ)$/i.test(normalizedCommand);
+ const now = Date.now();
+ const whatsappRelated = waStage !== "idle" || isWhatsAppRequest ||
+   (isWhatsAppConfirmation && now - lastWhatsAppHandledAt < 5000);
+ if (whatsappRelated && normalizedCommand &&
+     normalizedCommand === lastWhatsAppHandledText &&
+     now - lastWhatsAppHandledAt < 5000) {
+  return true;
+ }
+ if (whatsappRelated && normalizedCommand) {
+  lastWhatsAppHandledText = normalizedCommand;
+  lastWhatsAppHandledAt = now;
+ }
 
  if (
   text === "scan" ||
