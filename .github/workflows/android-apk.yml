@@ -52,6 +52,20 @@ jobs:
           npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech
           npm install -D @capacitor/cli esbuild
 
+          # The community plugin groups READ_CONTACTS and WRITE_CONTACTS
+          # under one permission alias. JARVIS is read-only, so keep only READ.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          plugin = Path("node_modules/@capacitor-community/contacts/android/src/main/java/getcapacitor/community/contacts/ContactsPlugin.java")
+          source = plugin.read_text()
+          both = "Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS"
+          if both not in source:
+              raise SystemExit("Expected Contacts plugin permission declaration was not found")
+          plugin.write_text(source.replace(both, "Manifest.permission.READ_CONTACTS", 1))
+          print("Contacts plugin patched for READ_CONTACTS only.")
+          PY
+
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
           sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
 
