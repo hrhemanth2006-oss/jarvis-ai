@@ -1,4 +1,3 @@
-
 name: Build JARVIS Android APK
 
 on:
@@ -7,6 +6,9 @@ on:
     paths:
       - "contacts.js"
       - "index.html"
+      - "native/JarvisScreenReaderPlugin.java"
+      - "native/JarvisScreenCaptureService.java"
+      - "native/MainActivity.java"
       - ".github/workflows/android-apk.yml"
 
 jobs:
@@ -33,223 +35,108 @@ jobs:
         with:
           accept-android-sdk-licenses: true
 
-      - name: Prepare Capacitor
+      - name: Prepare Capacitor and native screen reader
         run: |
+          set -euo pipefail
+
           mkdir -p www
           cp index.html www/
-          sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
-
-          cp manifest.json www/ || true
-          cp sw.js www/ || true
-          cp jarvis-192.png www/ || true
-          cp jarvis-512.png www/ || true
+          cp manifest.json www/
+          cp sw.js www/
+          cp jarvis-192.png www/
+          cp jarvis-512.png www/
+          cp contacts.js www/
 
           npm init -y
           npm install @capacitor/core @capacitor/android
           npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech
           npm install -D @capacitor/cli esbuild
 
-          cp contacts.js www/
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
+          sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
 
           npx cap init JARVIS com.hemanth.jarvis --web-dir www
           npx cap add android
           npx cap sync android
 
+          mkdir -p android/app/src/main/java/com/hemanth/jarvis
+          cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
+          cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
+          cp native/JarvisScreenCaptureService.java android/app/src/main/java/com/hemanth/jarvis/
+
           python3 - <<'PY'
           from pathlib import Path
 
-          path = Path("android/app/src/main/AndroidManifest.xml")
-          content = path.read_text()
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          dependency = "implementation 'com.google.mlkit:text-recognition:16.0.1'"
+          if dependency not in source:
+              marker = "dependencies {"
+              if marker not in source:
+                  raise SystemExit("Could not find Gradle dependencies block")
+              source = source.replace(marker, marker + "\n    " + dependency, 1)
+              gradle.write_text(source)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
 
           permissions = [
-            '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
-            '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
-            '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.READ_CONTACTS",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
           ]
-
           for permission in permissions:
-              if permission not in content:
-                  content = content.replace(
+              entry = f'<uses-permission android:name="{permission}" />'
+              if entry not in source:
+                  source = source.replace(
                       "<application",
-                      permission + "\n    <application",
+                      "    " + entry + "\\n    <application",
                       1
                   )
 
           queries = """    <queries>
               <package android:name="com.whatsapp" />
-
-              <intent>
-                  <action android:name="android.intent.action.DIAL" />
-                  <data android:scheme="tel" />
-              </intent>
-              
-              <intent>
-                   <action android:name="android.intent.action.VIEW" />
-                   <data android:scheme="tel" />
-              </intent>
-
+              <package android:name="com.whatsapp.w4b" />
               <intent>
                   <action android:name="android.intent.action.VIEW" />
-                  <category android:name="android.intent.category.DEFAULT" />
                   <data android:scheme="whatsapp" />
               </intent>
-
               <intent>
-                  <action android:name="android.intent.action.TTS_SERVICE" />
+                  <action android:name="android.intent.action.VIEW" />
+                  <data android:scheme="tel" />
               </intent>
-              
           </queries>
           """
+          if "<queries>" not in source:
+              source = source.replace("<application", queries + "\\n    <application", 1)
 
-          if "<queries>" not in content:
-              content = content.replace(
-                  "<application",
-                  queries + "\n    <application",
-                  1
-              )
+          service = """        <service
+                      android:name=".JarvisScreenCaptureService"
+                      android:exported="false"
+                      android:foregroundServiceType="mediaProjection" />
+          """
+          if "JarvisScreenCaptureService" not in source:
+              source = source.replace("</application>", service + "\\n    </application>", 1)
 
-          path.write_text(content)
-          print("Android permissions and WhatsApp queries configured.")
+          if "WRITE_CONTACTS" in source:
+              raise SystemExit("WRITE_CONTACTS must not be included")
+          if "BIND_ACCESSIBILITY_SERVICE" in source or "AccessibilityService" in source:
+              raise SystemExit("Legacy Accessibility Service must not be included")
+
+          manifest.write_text(source)
+          print("Permissions, WhatsApp visibility, and one-time screen capture configured.")
           PY
 
-      - name: Add WhatsApp diagnostic service
+      - name: Verify legacy Accessibility service is absent
         run: |
-          mkdir -p android/app/src/main/java/com/hemanth/jarvis
-          mkdir -p android/app/src/main/res/xml
+          if grep -R -n -E 'JarvisAccessibilityService|BIND_ACCESSIBILITY_SERVICE|WhatsAppDiagnosticService' android/app/src/main; then
+            echo "ERROR: legacy Accessibility service found in Android source"
+            exit 1
+          fi
 
-          cat > android/app/src/main/java/com/hemanth/jarvis/WhatsAppDiagnosticService.java <<'JAVA'
-          package com.hemanth.jarvis;
-
-          import android.accessibilityservice.AccessibilityService;
-          import android.view.accessibility.AccessibilityEvent;
-          import android.view.accessibility.AccessibilityNodeInfo;
-          import android.graphics.Rect;
-          import android.widget.Toast;
-          import android.text.TextUtils;
-          import java.util.ArrayList;
-          import java.util.List;
-
-          public class WhatsAppDiagnosticService extends AccessibilityService {
-              private long lastReport = 0;
-
-              @Override
-              public void onAccessibilityEvent(AccessibilityEvent event) {
-                  if (event == null || event.getPackageName() == null) return;
-                  if (!"com.whatsapp".contentEquals(event.getPackageName())) return;
-
-                  long now = System.currentTimeMillis();
-                  if (now - lastReport < 2500) return;
-                  lastReport = now;
-
-                  AccessibilityNodeInfo root = getRootInActiveWindow();
-                  if (root == null) return;
-
-                  int width = getResources().getDisplayMetrics().widthPixels;
-                  int height = getResources().getDisplayMetrics().heightPixels;
-
-                  List<String> results = new ArrayList<>();
-                  inspect(root, results, width, height);
-
-                  String report = results.isEmpty()
-                      ? "No matching clickable control found."
-                      : TextUtils.join("\n", results);
-
-                  Toast.makeText(
-                      this,
-                      "JARVIS WhatsApp diagnostic:\n" + report,
-                      Toast.LENGTH_LONG
-                  ).show();
-              }
-
-              private void inspect(
-                  AccessibilityNodeInfo node,
-                  List<String> results,
-                  int width,
-                  int height
-              ) {
-                  if (node == null || results.size() >= 8) return;
-
-                  Rect bounds = new Rect();
-                  node.getBoundsInScreen(bounds);
-
-                  if (node.isClickable()
-                      && bounds.centerX() > width * 0.70
-                      && bounds.centerY() > height * 0.25
-                      && bounds.centerY() < height * 0.78) {
-
-                      CharSequence text = node.getText();
-                      CharSequence desc = node.getContentDescription();
-                      String label = text == null ? "" : text.toString();
-                      String description = desc == null ? "" : desc.toString();
-
-                      if (label.length() > 24) label = label.substring(0, 24);
-                      if (description.length() > 24) description = description.substring(0, 24);
-
-                      String className = String.valueOf(node.getClassName());
-                      String viewId = node.getViewIdResourceName();
-                      if (viewId == null) viewId = "";
-
-                      results.add(
-                          "text=" + label +
-                          " desc=" + description +
-                          " class=" + className +
-                          " id=" + viewId +
-                          " bounds=" + bounds.flattenToString()
-                      );
-                  }
-
-                  for (int i = 0; i < node.getChildCount(); i++) {
-                      if (results.size() >= 8) break;
-                      inspect(node.getChild(i), results, width, height);
-                  }
-              }
-
-              @Override
-              public void onInterrupt() {}
-          }
-          JAVA
-
-          cat > android/app/src/main/res/xml/jarvis_accessibility_config.xml <<'XML'
-          <?xml version="1.0" encoding="utf-8"?>
-          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-              android:accessibilityEventTypes="typeWindowContentChanged|typeWindowStateChanged|typeViewFocused"
-              android:packageNames="com.whatsapp"
-              android:accessibilityFeedbackType="feedbackGeneric"
-              android:notificationTimeout="500"
-              android:canRetrieveWindowContent="true"
-              android:canPerformGestures="false" />
-          XML
-
-          python3 - <<'PY'
-          from pathlib import Path
-
-          path = Path("android/app/src/main/AndroidManifest.xml")
-          content = path.read_text()
-
-          service = '''
-              <service
-                  android:name="com.hemanth.jarvis.WhatsAppDiagnosticService"
-                  android:label="JARVIS WhatsApp Diagnostic"
-                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-                  android:exported="true">
-                  <intent-filter>
-                      <action android:name="android.accessibilityservice.AccessibilityService" />
-                  </intent-filter>
-                  <meta-data
-                      android:name="android.accessibilityservice"
-                      android:resource="@xml/jarvis_accessibility_config" />
-              </service>
-          '''
-
-          if "WhatsAppDiagnosticService" not in content:
-              content = content.replace("</application>", service + "\n</application>", 1)
-
-          path.write_text(content)
-          print("WhatsApp diagnostic service added.")
-          PY
-
-      - name: Build APK
+      - name: Build Debug APK
         run: |
           cd android
           chmod +x gradlew
