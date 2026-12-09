@@ -492,6 +492,8 @@ let localInputTurnPending = false;
 let liveResponseActive = false;
 let brainSpeechInFlight = false;
 let pendingBrainSpeech = [];
+let lastHandledInputKey = "";
+let lastHandledInputAt = 0;
 let waContact = "";
 let waPhone = "";
 let waMessage = "";
@@ -1289,18 +1291,30 @@ if(msg.toolCall?.functionCalls){
      }
      if(content.inputTranscription?.text){
  const spokenText = content.inputTranscription.text;
+ const inputKey = spokenText.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu," ").trim();
+ const inputNow = Date.now();
+ const duplicateInput = inputKey &&
+  inputKey === lastHandledInputKey &&
+  inputNow - lastHandledInputAt < 6000;
+
  transcript.textContent = "YOU: " + spokenText;
 
- if (waStage === "idle" && callStage === "idle") {
-  waLocalTurn = false;
- }
+ // Ignore repeated copies of the same completed Gemini transcription.
+ if (!duplicateInput) {
+  lastHandledInputKey = inputKey;
+  lastHandledInputAt = inputNow;
 
- localInputTurnPending = true;
- const handledLocally = runVoiceCommand(spokenText);
- if (handledLocally) {
-  suppressLiveAudioForLocalTurn = true;
- } else {
-  localInputTurnPending = false;
+  if (waStage === "idle" && callStage === "idle") {
+   waLocalTurn = false;
+  }
+
+  localInputTurnPending = true;
+  const handledLocally = runVoiceCommand(spokenText);
+  if (handledLocally) {
+   suppressLiveAudioForLocalTurn = true;
+  } else {
+   localInputTurnPending = false;
+  }
  }
      }
      if(content.outputTranscription?.text && !waLocalTurn){
