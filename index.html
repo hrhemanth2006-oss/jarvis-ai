@@ -486,6 +486,7 @@ let waStage = "idle";
 let waLocalTurn = false;
 let lastWhatsAppHandledText = "";
 let lastWhatsAppHandledAt = 0;
+let suppressLiveAudioForLocalTurn = false;
 let waContact = "";
 let waPhone = "";
 let waMessage = "";
@@ -1247,15 +1248,6 @@ if(msg.toolCall?.functionCalls){
      return;
     }
 
-    if(msg.inputTranscription?.text){
-     transcript.textContent="YOU: "+msg.inputTranscription.text;
-
-     if (waStage === "idle" && callStage === "idle") {
-         waLocalTurn = false;
-    }
-
-     runVoiceCommand(msg.inputTranscription.text);
-    }
     if(msg.outputTranscription?.text && !waLocalTurn){
     answer.textContent+="\nJARVIS: "+msg.outputTranscription.text;
     }
@@ -1274,20 +1266,22 @@ if(msg.toolCall?.functionCalls){
   waLocalTurn = false;
  }
 
- runVoiceCommand(spokenText);
+ const handledLocally = runVoiceCommand(spokenText);
+ if (handledLocally) suppressLiveAudioForLocalTurn = true;
      }
      if(content.outputTranscription?.text && !waLocalTurn){
      answer.textContent=content.outputTranscription.text;
      }
      const parts=content.modelTurn?.parts||[];
      for(const part of parts){
-      if(part.inlineData?.data && !waLocalTurn){
+      if(part.inlineData?.data && !waLocalTurn && !suppressLiveAudioForLocalTurn){
        app.classList.add("talking");
        playAudio(part.inlineData.data);
       }
       if(part.text && !waLocalTurn) answer.textContent+=part.text;
      }
      if(content.turnComplete){
+     suppressLiveAudioForLocalTurn = false;
      setStatus("JARVIS LIVE · LISTENING");
      app.classList.remove("talking");
     
