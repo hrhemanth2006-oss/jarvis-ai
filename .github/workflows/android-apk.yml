@@ -92,7 +92,7 @@ jobs:
               if entry not in source:
                   source = source.replace(
                       "<application",
-                      "    " + entry + "\\n    <application",
+                      "    " + entry + "\n    <application",
                       1
                   )
 
@@ -110,7 +110,7 @@ jobs:
           </queries>
           """
           if "<queries>" not in source:
-              source = source.replace("<application", queries + "\\n    <application", 1)
+              source = source.replace("<application", queries + "\n    <application", 1)
 
           service = """        <service
                       android:name=".JarvisScreenCaptureService"
@@ -118,7 +118,7 @@ jobs:
                       android:foregroundServiceType="mediaProjection" />
           """
           if "JarvisScreenCaptureService" not in source:
-              source = source.replace("</application>", service + "\\n    </application>", 1)
+              source = source.replace("</application>", service + "\n    </application>", 1)
 
           if "WRITE_CONTACTS" in source:
               raise SystemExit("WRITE_CONTACTS must not be included")
