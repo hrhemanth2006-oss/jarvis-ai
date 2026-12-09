@@ -842,24 +842,8 @@ function say(text){
   if (!liveActive || waLocalTurn) {
     if (window.jarvisSpeak) {
       window.jarvisSpeak(text).catch(error => {
-        console.error("Native speech failed:", error);
-
-        if ("speechSynthesis" in window) {
-          speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = /[\u0C80-\u0CFF]/.test(text)
-            ? "kn-IN" : "en-IN";
-          utterance.rate = 0.95;
-          speechSynthesis.speak(utterance);
-        }
+        console.error("Native speech failed; browser fallback disabled:", error);
       });
-    } else if ("speechSynthesis" in window) {
-      speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = /[\u0C80-\u0CFF]/.test(text)
-        ? "kn-IN" : "en-IN";
-      utterance.rate = 0.95;
-      speechSynthesis.speak(utterance);
     }
   }
 }
