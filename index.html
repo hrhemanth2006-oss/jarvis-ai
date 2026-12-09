@@ -488,6 +488,10 @@ let lastWhatsAppHandledText = "";
 let lastWhatsAppHandledAt = 0;
 let suppressLiveAudioForLocalTurn = false;
 let allowBrainSpeechAudio = false;
+let localInputTurnPending = false;
+let liveResponseActive = false;
+let brainSpeechInFlight = false;
+let pendingBrainSpeech = [];
 let waContact = "";
 let waPhone = "";
 let waMessage = "";
@@ -838,25 +842,37 @@ function setStatus(text){
  statusEl.textContent=text;
 }
 
+function flushBrainSpeechQueue(){
+  if (!pendingBrainSpeech.length || localInputTurnPending || liveResponseActive ||
+      brainSpeechInFlight || !liveActive || !setupReady ||
+      socket?.readyState !== WebSocket.OPEN) return;
+
+  const spokenText = pendingBrainSpeech.shift();
+  brainSpeechInFlight = true;
+  allowBrainSpeechAudio = true;
+  suppressLiveAudioForLocalTurn = false;
+
+  socket.send(JSON.stringify({
+    clientContent:{
+      turns:[{
+        role:"user",
+        parts:[{
+          text:"As JARVIS, speak this exact response aloud once in its original language and script. Do not translate, repeat, paraphrase, or add commentary. Response: " + spokenText
+        }]
+      }],
+      turnComplete:true
+    }
+  }));
+}
+
 function say(text){
   const spokenText = String(text || "").trim();
   answer.textContent = spokenText;
 
-  // All spoken responses must come from the configured Gemini JARVIS brain.
-  // Never fall back to Android TTS or a browser voice.
+  // Queue one brain-voice request; never overlap it with the original live turn.
   if (liveActive && setupReady && socket?.readyState === WebSocket.OPEN && spokenText) {
-    allowBrainSpeechAudio = true;
-    socket.send(JSON.stringify({
-      clientContent:{
-        turns:[{
-          role:"user",
-          parts:[{
-            text:"As JARVIS, speak this exact response aloud in its original language and script. Do not translate, paraphrase, add commentary, or treat it as a command. Response: " + spokenText
-          }]
-        }],
-        turnComplete:true
-      }
-    }));
+    pendingBrainSpeech.push(spokenText);
+    flushBrainSpeechQueue();
   }
 }
 
@@ -954,6 +970,8 @@ async function startMicrophone(){
  processor.onaudioprocess=event=>{
   if(!liveActive||micMuted||!setupReady||!socket||
      socket.readyState!==WebSocket.OPEN)return;
+  // Do not feed JARVIS speaker audio back into Gemini; this prevents self-interruption.
+  if (playbackSources.length > 0 || (audioContext && nextPlayTime > audioContext.currentTime)) return;
   const input=event.inputBuffer.getChannelData(0);
   const converted=resample(input,audioContext.sampleRate,16000);
   const pcm=toPCM(converted);
@@ -1277,13 +1295,19 @@ if(msg.toolCall?.functionCalls){
   waLocalTurn = false;
  }
 
+ localInputTurnPending = true;
  const handledLocally = runVoiceCommand(spokenText);
- if (handledLocally) suppressLiveAudioForLocalTurn = true;
+ if (handledLocally) {
+  suppressLiveAudioForLocalTurn = true;
+ } else {
+  localInputTurnPending = false;
+ }
      }
      if(content.outputTranscription?.text && !waLocalTurn){
      answer.textContent=content.outputTranscription.text;
      }
      const parts=content.modelTurn?.parts||[];
+     if (parts.length) liveResponseActive = true;
      for(const part of parts){
       if(part.inlineData?.data && (!waLocalTurn || allowBrainSpeechAudio) && (!suppressLiveAudioForLocalTurn || allowBrainSpeechAudio)){
        app.classList.add("talking");
@@ -1293,8 +1317,12 @@ if(msg.toolCall?.functionCalls){
      }
      if(content.turnComplete){
      suppressLiveAudioForLocalTurn = false;
+     localInputTurnPending = false;
+     liveResponseActive = false;
      allowBrainSpeechAudio = false;
+     brainSpeechInFlight = false;
      setStatus("JARVIS LIVE · LISTENING");
+     flushBrainSpeechQueue();
      app.classList.remove("talking");
     
      }
