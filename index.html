@@ -1013,8 +1013,23 @@ if(msg.toolCall?.functionCalls){
   const args = fc.args || {};
 
   try{
-   if(fc.name === "find_contact"){
-    const requestedName = String(args.contact_name || "").trim();
+   if(fc.name === "launch_whatsapp"){
+    if(typeof window.jarvisOpenWhatsApp !== "function"){
+     throw new Error("Android app launcher is not ready.");
+    }
+
+    await window.jarvisOpenWhatsApp("whatsapp://send");
+
+    responses.push({
+     id:fc.id,
+     name:fc.name,
+     response:{
+      success:true,
+      message:"WhatsApp opened successfully. No message was sent."
+     }
+    });
+   }
+   else if(fc.name === "find_contact"){
 
     if(!requestedName) throw new Error("Contact name is missing.");
 
