@@ -550,6 +550,33 @@ async function startWhatsAppContactSearch(name) {
   }
 }
 
+async function startCallIntentWithGroq(utterance) {
+  callStage = "searching";
+  waLocalTurn = true;
+  say("Understanding your call request.");
+  try {
+    const response = await fetch(API_URL + "contact-intent", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({utterance:String(utterance || "").trim()})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.details || "Groq call service failed");
+    if (!data.is_call || !data.contact_name) {
+      callStage = "idle";
+      waLocalTurn = false;
+      say("Please say a clear call command and the saved contact name.");
+      return;
+    }
+    await startCallContactSearch(data.contact_name);
+  } catch (error) {
+    console.error("Groq call intent error:", error);
+    callStage = "idle";
+    waLocalTurn = false;
+    say("Call command error: " + (error?.message || String(error)));
+  }
+}
+
  async function startCallContactSearch(name) {
   callStage = "searching";
   callContact = name.trim();
@@ -834,7 +861,7 @@ function runVoiceCommand(raw){
   return true;
  }
 
- i const callPatterns = [
+ const callPatterns = [
   /^(?:hey\\s+)?(?:jarvis[, ]*)?(?:call|phone|dial)(?:\\s+to)?\\s+(.+)$/i,
   /^(?:please\\s+)?(?:make|place)\\s+a\\s+call\\s+to\\s+(.+)$/i,
   /^(.+?)\\s+ge\\s+(?:call|phone)\\s+madu$/i,
@@ -848,12 +875,12 @@ function runVoiceCommand(raw){
   callMatch = spoken.match(pattern);
   if (callMatch && callMatch[1]) break;
  }
- if (callMatch && callMatch[1]) {
-  const recipient = callMatch[1].replace(/[.,!?]+$/g, "").trim();
-  if (recipient) {
-   startCallContactSearch(recipient);
-   return true;
-  }
+ const possibleCallRequest =
+  /\\b(call|phone|dial|make a call)\\b/i.test(spoken) ||
+  /(ಕರೆ|ಕಾಲ್|ಫೋನ್).{0,24}(ಮಾಡು|ಮಾಡಿ|ಮಾಡಿ)|.{0,35}(ಕರೆ|ಕಾಲ್|ಫೋನ್).{0,15}(ಮಾಡು|ಮಾಡಿ)/.test(spoken);
+ if ((callMatch && callMatch[1]) || possibleCallRequest) {
+  startCallIntentWithGroq(spoken);
+  return true;
  }
 
  if(text.includes("what time") || text === "time"){
