@@ -674,23 +674,36 @@ async function startWhatsAppContactSearch(name) {
   return true;
  }
 
+async function speakNewsReply(text){
+ const spoken=String(text||"").trim();
+ if(!spoken)return;
+ try{
+  if(typeof window.jarvisSpeak==="function"){
+   stopPlayback();
+   await window.jarvisSpeak(spoken);
+   return;
+  }
+ }catch(error){console.warn("Native news speech failed; trying live voice:",error);}
+ say(spoken);
+}
+
 async function startVoiceNewsSearch(query){
  setStatus("JARVIS NEWS · SEARCHING...");
  transcript.textContent="LIVE NEWS SEARCH";
  try{
   const data=await fetchNews(query);
   const sourceText=(data.sources||[])
-   .map((source,index)=>(index+1)+". "+(source.title||source.url)+"\n"+source.url)
+   .map((source,index)=>(index+1)+". "+(source.title||"")+(source.url?"\n"+source.url:""))
    .join("\n");
   answer.textContent=data.reply+(sourceText?"\n\nSources:\n"+sourceText:"");
   setStatus("JARVIS NEWS · RESULTS READY");
-  say(data.reply);
+  await speakNewsReply(data.reply);
  }catch(error){
   console.error("JARVIS live news search failed:",error);
   const detail=String(error?.message||error||"Unknown error").slice(0,220);
   answer.textContent="NEWS SEARCH FAILED: "+detail;
   setStatus("JARVIS NEWS · ERROR");
-  say("News search failed. "+detail);
+  await speakNewsReply("News search failed. "+detail);
  }
 }
 
@@ -1574,7 +1587,7 @@ if(wantsNews){
 
     transcript.textContent="LIVE NEWS SEARCH";
     setStatus("JARVIS NEWS · RESULTS READY");
-    say(data.reply);
+    await speakNewsReply(data.reply);
   }catch(error){
     console.error("JARVIS News Error:",error);
     setStatus("NEWS SEARCH ERROR");
