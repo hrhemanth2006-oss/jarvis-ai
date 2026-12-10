@@ -19,7 +19,7 @@ window.jarvisFindContacts = async function(name) {
   const normalize = value => String(value || "")
     .toLocaleLowerCase()
     .normalize("NFKC")
-    .replace(/[^\\p{L}\\p{N}]/gu, "");
+    .replace(/[^\p{L}\p{N}]/gu, "");
 
   let permission;
   try {
@@ -51,7 +51,7 @@ window.jarvisFindContacts = async function(name) {
       const displayName = String(contact?.name?.display || "").trim();
       const phoneNumbers = (Array.isArray(contact?.phones) ? contact.phones : [])
         .map(phone => String(phone?.number || "").trim())
-        .filter(number => number.replace(/\\D/g, "").length >= 7)
+        .filter(number => number.replace(/\D/g, "").length >= 7)
         .map(number => ({ value: number }));
       return { displayName, phoneNumbers };
     })
@@ -123,8 +123,8 @@ window.jarvisSpeak = async function(text) {
 };
 
 window.jarvisDialContact = async function(phoneNumber) {
-  const number = String(phoneNumber || "").trim().replace(/[^\\d+]/g, "");
-  const digits = number.replace(/\\D/g, "");
+  const number = String(phoneNumber || "").trim().replace(/[^\d+]/g, "");
+  const digits = number.replace(/\D/g, "");
 
   if (!number || digits.length < 10 || digits.length > 15) {
     throw new Error("This contact has an invalid phone number.");
