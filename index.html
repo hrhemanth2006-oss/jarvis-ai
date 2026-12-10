@@ -687,8 +687,10 @@ async function startVoiceNewsSearch(query){
   say(data.reply);
  }catch(error){
   console.error("JARVIS live news search failed:",error);
-  setStatus("JARVIS NEWS · SEARCH FAILED");
-  say("I could not retrieve verified current news right now. Please try again shortly.");
+  const detail=String(error?.message||error||"Unknown error").slice(0,220);
+  answer.textContent="NEWS SEARCH FAILED: "+detail;
+  setStatus("JARVIS NEWS · ERROR");
+  say("News search failed. "+detail);
  }
 }
 
