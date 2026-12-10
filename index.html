@@ -674,6 +674,24 @@ async function startWhatsAppContactSearch(name) {
   return true;
  }
 
+async function startVoiceNewsSearch(query){
+ setStatus("JARVIS NEWS · SEARCHING...");
+ transcript.textContent="LIVE NEWS SEARCH";
+ try{
+  const data=await fetchNews(query);
+  const sourceText=(data.sources||[])
+   .map((source,index)=>(index+1)+". "+(source.title||source.url)+"\\n"+source.url)
+   .join("\\n");
+  answer.textContent=data.reply+(sourceText?"\\n\\nSources:\\n"+sourceText:"");
+  setStatus("JARVIS NEWS · RESULTS READY");
+  say(data.reply);
+ }catch(error){
+  console.error("JARVIS live news search failed:",error);
+  setStatus("JARVIS NEWS · SEARCH FAILED");
+  say("I could not retrieve verified current news right now. Please try again shortly.");
+ }
+}
+
 function runVoiceCommand(raw){
  const spoken = String(raw || "").trim();
  const text = spoken.toLowerCase();
@@ -788,6 +806,15 @@ function runVoiceCommand(raw){
     .then(() => say("WhatsApp opened. No message was sent."))
     .catch(error => say("WhatsApp could not be opened: " + (error?.message || String(error))));
   }
+  return true;
+ }
+
+ const asksForNews =
+  /\\b(news|headlines|current affairs)\\b|latest.{0,18}updates|today.{0,18}news/i.test(spoken) ||
+  /(ಸುದ್ದಿ|ವಾರ್ತೆ|ಸುದ್ದಿಗಳು|ಸುದ್ದಿಗಳನ್ನು|ನ್ಯೂಸ್)/.test(spoken) ||
+  /(ಇವತ್ತಿನ|ಇಂದಿನ|ಇತ್ತೀಚಿನ).{0,20}(ಸುದ್ದಿ|ವಾರ್ತೆ|ನ್ಯೂಸ್)|(ಸುದ್ದಿ|ವಾರ್ತೆ|ನ್ಯೂಸ್).{0,20}(ಇವತ್ತು|ಇಂದು|ಇತ್ತೀಚಿನ|ಲೇಟೆಸ್ಟ್)/.test(spoken);
+ if (asksForNews) {
+  startVoiceNewsSearch(spoken);
   return true;
  }
 
