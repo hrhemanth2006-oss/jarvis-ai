@@ -835,7 +835,8 @@ function runVoiceCommand(raw){
  }
 
  i const callPatterns = [
-  /^(?:hey\s+)?(?:jarvis[, ]*)?(?:call|phone|dial)\s+(.+)$/i,
+  /^(?:hey\s+)?(?:jarvis[, ]*)?(?:call|phone|dial)(?:\s+to)?\s+(.+)$/i,
+  /^(?:please\s+)?(?:make|place)\s+a\s+call\s+to\s+(.+)$/i,
   /^(?:ಕಾಲ್|ಕರೆ|ಫೋನ್)\s+(.+?)(?:ಗೆ)?$/i,
   /^(.+?)\s*ಗೆ\s*(?:ಕಾಲ್|ಕರೆ|ಫೋನ್)\s*(?:ಮಾಡು|ಮಾಡಿ|ಮಾಡಿ ಕೊಡು|ಮಾಡಿಕೊಡು)?$/i,
   /^(?:ಫೋನ್|ಕರೆ)\s*(?:ಮಾಡು|ಮಾಡಿ)\s+(.+)$/i,
