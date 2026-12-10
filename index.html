@@ -680,9 +680,9 @@ async function startVoiceNewsSearch(query){
  try{
   const data=await fetchNews(query);
   const sourceText=(data.sources||[])
-   .map((source,index)=>(index+1)+". "+(source.title||source.url)+"\\n"+source.url)
-   .join("\\n");
-  answer.textContent=data.reply+(sourceText?"\\n\\nSources:\\n"+sourceText:"");
+   .map((source,index)=>(index+1)+". "+(source.title||source.url)+"\n"+source.url)
+   .join("\n");
+  answer.textContent=data.reply+(sourceText?"\n\nSources:\n"+sourceText:"");
   setStatus("JARVIS NEWS · RESULTS READY");
   say(data.reply);
  }catch(error){
@@ -810,7 +810,7 @@ function runVoiceCommand(raw){
  }
 
  const asksForNews =
-  /\\b(news|headlines|current affairs)\\b|latest.{0,18}updates|today.{0,18}news/i.test(spoken) ||
+  /\b(news|headlines|current affairs)\b|latest.{0,18}updates|today.{0,18}news/i.test(spoken) ||
   /(ಸುದ್ದಿ|ವಾರ್ತೆ|ಸುದ್ದಿಗಳು|ಸುದ್ದಿಗಳನ್ನು|ನ್ಯೂಸ್)/.test(spoken) ||
   /(ಇವತ್ತಿನ|ಇಂದಿನ|ಇತ್ತೀಚಿನ).{0,20}(ಸುದ್ದಿ|ವಾರ್ತೆ|ನ್ಯೂಸ್)|(ಸುದ್ದಿ|ವಾರ್ತೆ|ನ್ಯೂಸ್).{0,20}(ಇವತ್ತು|ಇಂದು|ಇತ್ತೀಚಿನ|ಲೇಟೆಸ್ಟ್)/.test(spoken);
  if (asksForNews) {
