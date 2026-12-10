@@ -876,7 +876,7 @@ function runVoiceCommand(raw){
   if (callMatch && callMatch[1]) break;
  }
  const possibleCallRequest =
-  /\\b(call|phone|dial|make a call)\\b/i.test(spoken) ||
+  /\b(call|phone|dial|make a call)\b/i.test(spoken) ||
   /(ಕರೆ|ಕಾಲ್|ಫೋನ್).{0,24}(ಮಾಡು|ಮಾಡಿ|ಮಾಡಿ)|.{0,35}(ಕರೆ|ಕಾಲ್|ಫೋನ್).{0,15}(ಮಾಡು|ಮಾಡಿ)/.test(spoken);
  if ((callMatch && callMatch[1]) || possibleCallRequest) {
   startCallIntentWithGroq(spoken);
