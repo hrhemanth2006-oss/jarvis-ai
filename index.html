@@ -852,9 +852,7 @@ function runVoiceCommand(raw){
    startCallContactSearch(recipient);
    return true;
   }
- },!?]+$/g, "").trim());
-  return true;
- }
+
 
  if(text.includes("what time") || text === "time"){
   say("The current time is " + new Date().toLocaleTimeString("en-IN"));
