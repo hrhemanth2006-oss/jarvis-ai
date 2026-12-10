@@ -13,33 +13,53 @@ window.jarvisReadScreen = async function() {
 const WHATSAPP_PACKAGE = "com.whatsapp";
 
 window.jarvisFindContacts = async function(name) {
-  let permission = await Contacts.checkPermissions();
+  const requested = String(name || "").trim();
+  if (!requested) throw new Error("Say the contact name after call.");
 
-  if (permission.contacts !== "granted") {
-    permission = await Contacts.requestPermissions();
+  const normalize = value => String(value || "")
+    .toLocaleLowerCase()
+    .normalize("NFKC")
+    .replace(/[^\\p{L}\\p{N}]/gu, "");
+
+  let permission;
+  try {
+    permission = await Contacts.checkPermissions();
+    if (permission?.contacts !== "granted") {
+      permission = await Contacts.requestPermissions();
+    }
+  } catch (error) {
+    throw new Error("Could not request Contacts permission: " + (error?.message || String(error)));
   }
 
-  if (permission.contacts !== "granted") {
-    throw new Error("Contacts permission denied");
+  if (permission?.contacts !== "granted") {
+    throw new Error("Contacts permission denied. Allow Contacts permission in Android Settings.");
   }
 
-  const result = await Contacts.getContacts({
-    projection: { name: true, phones: true }
-  });
+  let result;
+  try {
+    result = await Contacts.getContacts({
+      projection: { name: true, phones: true }
+    });
+  } catch (error) {
+    throw new Error("Android could not read contacts: " + (error?.message || String(error)));
+  }
 
-  return result.contacts
-    .filter(c =>
-      (c.name?.display || "")
-        .toLowerCase()
-        .includes(name.trim().toLowerCase())
-    )
-    .filter(c => c.phones?.length)
-    .map(c => ({
-      displayName: c.name.display,
-      phoneNumbers: c.phones.map(p => ({
-        value: p.number
-      }))
-    }));
+  const query = normalize(requested);
+  const contacts = Array.isArray(result?.contacts) ? result.contacts : [];
+  return contacts
+    .map(contact => {
+      const displayName = String(contact?.name?.display || "").trim();
+      const phoneNumbers = (Array.isArray(contact?.phones) ? contact.phones : [])
+        .map(phone => String(phone?.number || "").trim())
+        .filter(number => number.replace(/\\D/g, "").length >= 7)
+        .map(number => ({ value: number }));
+      return { displayName, phoneNumbers };
+    })
+    .filter(contact =>
+      contact.displayName &&
+      contact.phoneNumbers.length &&
+      normalize(contact.displayName).includes(query)
+    );
 };
 
 window.jarvisOpenWhatsApp = async function(url) {
@@ -103,19 +123,20 @@ window.jarvisSpeak = async function(text) {
 };
 
 window.jarvisDialContact = async function(phoneNumber) {
-  const number = String(phoneNumber || "").replace(/[^\d+]/g, "");
+  const number = String(phoneNumber || "").trim().replace(/[^\\d+]/g, "");
+  const digits = number.replace(/\\D/g, "");
 
-  if (!number || number.replace(/\D/g, "").length < 10) {
-    throw new Error("Invalid phone number");
+  if (!number || digits.length < 10 || digits.length > 15) {
+    throw new Error("This contact has an invalid phone number.");
   }
 
-  const result = await AppLauncher.openUrl({
-    url: "tel:" + number
-  });
-
-  if (!result.completed) {
-    throw new Error("Phone dialler did not open");
+  try {
+    const result = await AppLauncher.openUrl({ url: "tel:" + number });
+    if (result && result.completed === false) {
+      throw new Error("Android did not open the phone dialler.");
+    }
+    return { success: true, number };
+  } catch (error) {
+    throw new Error("Could not open the phone dialler: " + (error?.message || String(error)));
   }
-
-  return { success: true };
 };
