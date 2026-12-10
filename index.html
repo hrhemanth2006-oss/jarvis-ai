@@ -566,7 +566,8 @@ async function startWhatsAppContactSearch(name) {
     const contacts = await window.jarvisFindContacts(callContact);
 
     const normalize = value =>
-      String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      String(value || "").toLocaleLowerCase().normalize("NFKC")
+        .replace(/[^\\p{L}\\p{N}]/gu, "");
 
     const exact = contacts.filter(c =>
       normalize(c.displayName) === normalize(callContact)
@@ -833,11 +834,25 @@ function runVoiceCommand(raw){
   return true;
  }
 
- if (callVoiceCommand(raw)) return true;
-
- if (/^(call|phone)\s+(.+)$/i.test(spoken)) {
-  const match = spoken.match(/^(?:call|phone)\s+(.+)$/i);
-  startCallContactSearch(match[1].replace(/[.,!?]+$/g, "").trim());
+ i const callPatterns = [
+  /^(?:hey\\s+)?(?:jarvis[, ]*)?(?:call|phone|dial)\\s+(.+)$/i,
+  /^(?:ಕಾಲ್|ಕರೆ|ಫೋನ್)\\s+(.+?)(?:ಗೆ)?$/i,
+  /^(.+?)\\s*ಗೆ\\s*(?:ಕಾಲ್|ಕರೆ|ಫೋನ್)\\s*(?:ಮಾಡು|ಮಾಡಿ|ಮಾಡಿ ಕೊಡು|ಮಾಡಿಕೊಡು)?$/i,
+  /^(?:ಫೋನ್|ಕರೆ)\\s*(?:ಮಾಡು|ಮಾಡಿ)\\s+(.+)$/i,
+  /^(.+?)\\s*(?:ಕಾಲ್|ಕರೆ|ಫೋನ್)\\s*(?:ಮಾಡು|ಮಾಡಿ)$/i
+ ];
+ let callMatch = null;
+ for (const pattern of callPatterns) {
+  callMatch = spoken.match(pattern);
+  if (callMatch && callMatch[1]) break;
+ }
+ if (callMatch && callMatch[1]) {
+  const recipient = callMatch[1].replace(/[.,!?]+$/g, "").trim();
+  if (recipient) {
+   startCallContactSearch(recipient);
+   return true;
+  }
+ },!?]+$/g, "").trim());
   return true;
  }
 
