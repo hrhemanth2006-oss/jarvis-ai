@@ -739,6 +739,7 @@ function runVoiceCommand(raw){
  const spoken = String(raw || "").trim();
  const text = spoken.toLowerCase();
  const normalizedCommand = text.replace(/[.,!?;:]/g, "").replace(/\s+/g, " ").trim();
+ if (callVoiceCommand(spoken)) return true;
  const isWhatsAppRequest = /^(?:hey\s+)?(?:jarvis[, ]*)?(?:send|write|message)\s+(?:a\s+)?whats?app(?:\s+message)?\s+to\s+/i.test(spoken);
  const isWhatsAppConfirmation = /^(yes|yeah|yep|yes send it|confirm|yes please|ಹೌದು|no|cancel|stop|ಬೇಡ)$/i.test(normalizedCommand);
  const now = Date.now();
