@@ -1,0 +1,99 @@
+name: JARVIS Auto-Maintenance QA
+
+on:
+  push:
+    branches:
+      - jarvis-auto-maintenance-qa
+    paths:
+      - "index.html"
+      - "contacts.js"
+      - "manifest.json"
+      - "native/**"
+      - ".github/workflows/**"
+  pull_request:
+    branches:
+      - jarvis-safe-screen-reader-v3
+  workflow_dispatch:
+  schedule:
+    - cron: "30 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-auto-maintenance-qa
+  cancel-in-progress: true
+
+jobs:
+  primary-validation:
+    name: Primary validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check JavaScript syntax
+        run: |
+          set -euo pipefail
+          node --check contacts.js
+
+      - name: Check whitespace and patch integrity
+        run: |
+          set -euo pipefail
+          git diff --check
+
+      - name: Check required project files
+        run: |
+          set -euo pipefail
+          test -s index.html
+          test -s contacts.js
+          test -s manifest.json
+          test -s .github/workflows/android-apk.yml
+          echo "Required JARVIS project files are present."
+
+  independent-safety-review:
+    name: Independent safety review
+    runs-on: ubuntu-latest
+    needs: primary-validation
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check for accidentally committed credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git grep -I -n -E 'AIza[0-9A-Za-z_-]{30,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' -- .; then
+            echo "::error::Possible hard-coded credential detected. Review the matching file before proceeding."
+            exit 1
+          fi
+          echo "No matching hard-coded credential patterns found."
+
+      - name: Check native permission and legacy-service safeguards
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -R -n -E 'BIND_ACCESSIBILITY_SERVICE|JarvisAccessibilityService|WhatsAppDiagnosticService' native; then
+            echo "::error::A prohibited legacy accessibility/diagnostic service reference was found."
+            exit 1
+          fi
+          if grep -R -n 'WRITE_CONTACTS' native; then
+            echo "::error::Unexpected write-contacts permission reference found in native sources."
+            exit 1
+          fi
+          echo "Native-source safety checks passed."
+
+      - name: Publish review summary
+        if: always()
+        run: |
+          {
+            echo "## JARVIS QA review"
+            echo "- The primary validation job ran before this independent review."
+            echo "- This workflow does not merge changes or publish an APK."
+            echo "- Android build and physical-device checks remain separate."
+          } >> "$GITHUB_STEP_SUMMARY"
