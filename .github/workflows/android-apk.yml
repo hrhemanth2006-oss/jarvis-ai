@@ -1,6 +1,7 @@
 name: Build JARVIS Android APK
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     paths:
