@@ -42,6 +42,11 @@ jobs:
           set -euo pipefail
           node --check contacts.js
 
+      - name: Validate JSON manifest
+        run: |
+          set -euo pipefail
+          python3 -m json.tool manifest.json >/dev/null
+
       - name: Check whitespace and patch integrity
         run: |
           set -euo pipefail
@@ -54,6 +59,9 @@ jobs:
           test -s contacts.js
           test -s manifest.json
           test -s .github/workflows/android-apk.yml
+          test -s native/MainActivity.java
+          test -s native/JarvisScreenReaderPlugin.java
+          test -s native/JarvisScreenCaptureService.java
           echo "Required JARVIS project files are present."
 
   independent-safety-review:
@@ -88,12 +96,77 @@ jobs:
           fi
           echo "Native-source safety checks passed."
 
-      - name: Publish review summary
+      - name: Publish independent review summary
         if: always()
         run: |
           {
-            echo "## JARVIS QA review"
-            echo "- The primary validation job ran before this independent review."
-            echo "- This workflow does not merge changes or publish an APK."
-            echo "- Android build and physical-device checks remain separate."
+            echo "## JARVIS independent safety review"
+            echo "- Credential-pattern scan executed."
+            echo "- Native permission and legacy-service checks executed."
+            echo "- This is static source review, not a penetration test."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  android-build-validation:
+    name: Android APK build validation
+    needs:
+      - primary-validation
+      - independent-safety-review
+    uses: ./.github/workflows/android-apk.yml
+
+  rollback-dry-run:
+    name: Rollback dry-run
+    runs-on: ubuntu-latest
+    needs: primary-validation
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify non-destructive rollback simulation
+        shell: bash
+        run: |
+          set -euo pipefail
+          before="$(git rev-parse HEAD)"
+          if git rev-parse HEAD^ >/dev/null 2>&1; then
+            git revert --no-commit HEAD
+            git reset --hard "$before"
+            after="$(git rev-parse HEAD)"
+            test "$before" = "$after"
+            test -z "$(git status --porcelain)"
+            echo "Rollback dry-run passed; branch history and working tree were restored."
+          else
+            echo "::error::No parent commit exists; rollback dry-run cannot be performed."
+            exit 1
+          fi
+
+  qa-summary:
+    name: Final QA gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - primary-validation
+      - independent-safety-review
+      - android-build-validation
+      - rollback-dry-run
+    steps:
+      - name: Report gate status
+        shell: bash
+        run: |
+          {
+            echo "## JARVIS Auto-Maintenance QA"
+            echo "- Primary validation: ${{ needs.primary-validation.result }}"
+            echo "- Independent safety review: ${{ needs.independent-safety-review.result }}"
+            echo "- Android APK build: ${{ needs.android-build-validation.result }}"
+            echo "- Rollback dry-run: ${{ needs.rollback-dry-run.result }}"
+            echo ""
+            echo "**Release gate:** no automatic merge, production deployment, or APK release is configured."
+            echo "A human must inspect the report and explicitly approve any later merge or release."
+            echo "Physical-device tests on the Samsung Galaxy A05 are not performed by GitHub-hosted CI."
+          } >> "$GITHUB_STEP_SUMMARY"
+          for result in "${{ needs.primary-validation.result }}" "${{ needs.independent-safety-review.result }}" "${{ needs.android-build-validation.result }}" "${{ needs.rollback-dry-run.result }}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::QA gate blocked because at least one required job did not pass."
+              exit 1
+            fi
+          done
