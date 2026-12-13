@@ -137,7 +137,7 @@ jobs:
           set -euo pipefail
           before="$(git rev-parse HEAD)"
           if git rev-parse HEAD^ >/dev/null 2>&1; then
-            git revert --no-commit HEAD
+            git revert --no-commit -m 1 HEAD
             git reset --hard "$before"
             after="$(git rev-parse HEAD)"
             test "$before" = "$after"
