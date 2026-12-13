@@ -1,10 +1,10 @@
-
 import { Contacts } from "@capacitor-community/contacts";
 import { AppLauncher } from "@capacitor/app-launcher";
 import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import { registerPlugin } from "@capacitor/core";
 
 const JarvisScreenReader = registerPlugin("JarvisScreenReader");
+const JarvisPhone = registerPlugin("JarvisPhone");
 
 window.jarvisReadScreen = async function() {
   return await JarvisScreenReader.readScreen();
@@ -19,7 +19,7 @@ window.jarvisFindContacts = async function(name) {
   const normalize = value => String(value || "")
     .toLocaleLowerCase()
     .normalize("NFKC")
-    .replace(/[^\p{L}\p{N}]/gu, "");
+    .replace(/[^\\p{L}\\p{N}]/gu, "");
 
   let permission;
   try {
@@ -51,7 +51,7 @@ window.jarvisFindContacts = async function(name) {
       const displayName = String(contact?.name?.display || "").trim();
       const phoneNumbers = (Array.isArray(contact?.phones) ? contact.phones : [])
         .map(phone => String(phone?.number || "").trim())
-        .filter(number => number.replace(/\D/g, "").length >= 7)
+        .filter(number => number.replace(/\\D/g, "").length >= 7)
         .map(number => ({ value: number }));
       return { displayName, phoneNumbers };
     })
@@ -68,8 +68,6 @@ window.jarvisOpenWhatsApp = async function(url) {
       typeof url === "string" &&
       url.startsWith("whatsapp://send?");
 
-    // Opening WhatsApp itself uses its Android package name.
-    // Opening a prepared message uses the WhatsApp URL scheme.
     const target = isMessageLink
       ? url
       : WHATSAPP_PACKAGE;
@@ -107,7 +105,7 @@ window.jarvisSpeak = async function(text) {
   const value = String(text || "").trim();
   if (!value) return;
 
-  const lang = /[\u0C80-\u0CFF]/.test(value) ? "kn-IN" : "en-IN";
+  const lang = /[\\u0C80-\\u0CFF]/.test(value) ? "kn-IN" : "en-IN";
 
   await TextToSpeech.stop();
   await TextToSpeech.speak({
@@ -123,17 +121,17 @@ window.jarvisSpeak = async function(text) {
 };
 
 window.jarvisDialContact = async function(phoneNumber) {
-  const number = String(phoneNumber || "").trim().replace(/[^\d+]/g, "");
-  const digits = number.replace(/\D/g, "");
+  const number = String(phoneNumber || "").trim().replace(/[^\\d+]/g, "");
+  const digits = number.replace(/\\D/g, "");
 
   if (!number || digits.length < 10 || digits.length > 15) {
     throw new Error("This contact has an invalid phone number.");
   }
 
   try {
-    const result = await AppLauncher.openUrl({ url: "tel:" + number });
-    if (result && result.completed === false) {
-      throw new Error("Android did not open the phone dialler.");
+    const result = await JarvisPhone.openDialer({ phoneNumber: number });
+    if (!result?.success) {
+      throw new Error("Android did not confirm opening the phone dialler.");
     }
     return { success: true, number };
   } catch (error) {
