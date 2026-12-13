@@ -62,7 +62,10 @@ jobs:
           test -s native/MainActivity.java
           test -s native/JarvisScreenReaderPlugin.java
           test -s native/JarvisScreenCaptureService.java
-          echo "Required JARVIS project files are present."
+          test -s native/JarvisPhonePlugin.java
+          grep -q 'registerPlugin(JarvisPhonePlugin.class)' native/MainActivity.java
+          grep -q 'Intent.ACTION_DIAL' native/JarvisPhonePlugin.java
+          echo "Required JARVIS project files and explicit dialler integration are present."
 
   independent-safety-review:
     name: Independent safety review
@@ -94,6 +97,10 @@ jobs:
             echo "::error::Unexpected write-contacts permission reference found in native sources."
             exit 1
           fi
+          if grep -R -n 'android.permission.CALL_PHONE' native; then
+            echo "::error::JARVIS must use the user-confirmed dialler, not place calls directly."
+            exit 1
+          fi
           echo "Native-source safety checks passed."
 
       - name: Publish independent review summary
@@ -103,6 +110,7 @@ jobs:
             echo "## JARVIS independent safety review"
             echo "- Credential-pattern scan executed."
             echo "- Native permission and legacy-service checks executed."
+            echo "- No direct-call permission is used; opening the dialler requires the user to tap Call."
             echo "- This is static source review, not a penetration test."
           } >> "$GITHUB_STEP_SUMMARY"
 
