@@ -9,6 +9,7 @@ on:
       - "index.html"
       - "native/JarvisScreenReaderPlugin.java"
       - "native/JarvisScreenCaptureService.java"
+      - "native/JarvisPhonePlugin.java"
       - "native/MainActivity.java"
       - ".github/workflows/android-apk.yml"
 
@@ -78,6 +79,7 @@ jobs:
           cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisScreenCaptureService.java android/app/src/main/java/com/hemanth/jarvis/
+          cp native/JarvisPhonePlugin.java android/app/src/main/java/com/hemanth/jarvis/
 
           python3 - <<'PY'
           from pathlib import Path
@@ -89,7 +91,7 @@ jobs:
               marker = "dependencies {"
               if marker not in source:
                   raise SystemExit("Could not find Gradle dependencies block")
-              source = source.replace(marker, marker + "\n    " + dependency, 1)
+              source = source.replace(marker, marker + "\\n    " + dependency, 1)
               gradle.write_text(source)
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
@@ -107,7 +109,7 @@ jobs:
               if entry not in source:
                   source = source.replace(
                       "<application",
-                      "    " + entry + "\n    <application",
+                      "    " + entry + "\\n    <application",
                       1
                   )
 
@@ -125,7 +127,7 @@ jobs:
           </queries>
           """
           if "<queries>" not in source:
-              source = source.replace("<application", queries + "\n    <application", 1)
+              source = source.replace("<application", queries + "\\n    <application", 1)
 
           service = """        <service
                       android:name=".JarvisScreenCaptureService"
@@ -133,7 +135,7 @@ jobs:
                       android:foregroundServiceType="mediaProjection" />
           """
           if "JarvisScreenCaptureService" not in source:
-              source = source.replace("</application>", service + "\n    </application>", 1)
+              source = source.replace("</application>", service + "\\n    </application>", 1)
 
           if "WRITE_CONTACTS" in source:
               raise SystemExit("WRITE_CONTACTS must not be included")
