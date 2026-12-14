@@ -1,4 +1,3 @@
-
 name: Build JARVIS Android APK
 
 on:
@@ -74,68 +73,106 @@ jobs:
 
           for permission in permissions:
               if permission not in content:
-                  content = content.replace(
-                      "<application",
-                      permission + "\n    <application",
-                      1
-                  )
+                  content = content.replace("<application", permission + "\\n    <application", 1)
 
           queries = """    <queries>
               <package android:name="com.whatsapp" />
-
               <intent>
                   <action android:name="android.intent.action.DIAL" />
                   <data android:scheme="tel" />
               </intent>
-              
               <intent>
-                   <action android:name="android.intent.action.VIEW" />
-                   <data android:scheme="tel" />
+                  <action android:name="android.intent.action.VIEW" />
+                  <data android:scheme="tel" />
               </intent>
-
               <intent>
                   <action android:name="android.intent.action.VIEW" />
                   <category android:name="android.intent.category.DEFAULT" />
                   <data android:scheme="whatsapp" />
               </intent>
-
               <intent>
                   <action android:name="android.intent.action.TTS_SERVICE" />
               </intent>
-              
           </queries>
           """
 
           if "<queries>" not in content:
-              content = content.replace(
-                  "<application",
-                  queries + "\n    <application",
-                  1
-              )
+              content = content.replace("<application", queries + "\\n    <application", 1)
 
           path.write_text(content)
           print("Android permissions and WhatsApp queries configured.")
+
+          gradle = Path("android/app/build.gradle")
+          gradle_text = gradle.read_text()
+          if "signingConfigs {" not in gradle_text:
+              gradle_text = gradle_text.replace(
+                  "    buildTypes {",
+                  """    signingConfigs {
+                  release {
+                      storeFile file(System.getenv("JARVIS_KEYSTORE_FILE"))
+                      storePassword System.getenv("JARVIS_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("JARVIS_KEY_ALIAS")
+                      keyPassword System.getenv("JARVIS_KEY_PASSWORD")
+                  }
+              }
+
+              buildTypes {""",
+                  1
+              )
+          if "signingConfig signingConfigs.release" not in gradle_text:
+              gradle_text = gradle_text.replace(
+                  "        release {",
+                  "        release {\\n            signingConfig signingConfigs.release",
+                  1
+              )
+          if "signingConfig signingConfigs.release" not in gradle_text:
+              raise SystemExit("Could not configure release signing in app/build.gradle")
+          gradle.write_text(gradle_text)
+          print("Release signing configuration added.")
           PY
 
-      - name: Build APK
+      - name: Build APK with saved JARVIS signing key
+        env:
+          JARVIS_KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          test -n "$JARVIS_KEYSTORE_BASE64" || (echo "Missing JARVIS_KEYSTORE_BASE64 secret" && exit 1)
+          test -n "$JARVIS_KEYSTORE_PASSWORD" || (echo "Missing JARVIS_KEYSTORE_PASSWORD secret" && exit 1)
+          test -n "$JARVIS_KEY_ALIAS" || (echo "Missing JARVIS_KEY_ALIAS secret" && exit 1)
+          test -n "$JARVIS_KEY_PASSWORD" || (echo "Missing JARVIS_KEY_PASSWORD secret" && exit 1)
+
+          printf '%s' "$JARVIS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/jarvis-signing.jks"
+          test -s "$RUNNER_TEMP/jarvis-signing.jks"
+          export JARVIS_KEYSTORE_FILE="$RUNNER_TEMP/jarvis-signing.jks"
+
+          keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS" >/dev/null
+          echo "Saved keystore and alias validated."
+
           cd android
           chmod +x gradlew
           for attempt in 1 2 3; do
-            echo "Gradle build attempt $attempt of 3"
-            if ./gradlew assembleDebug --no-daemon; then
-              exit 0
+            echo "Gradle release build attempt $attempt of 3"
+            if ./gradlew assembleRelease --no-daemon; then
+              break
             fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Build failed; waiting 60 seconds before retrying transient Maven rate limits..."
-              sleep 60
+            if [ "$attempt" -eq 3 ]; then
+              echo "Release build failed after 3 attempts."
+              exit 1
             fi
+            echo "Build failed; waiting 60 seconds before retrying..."
+            sleep 60
           done
-          echo "Gradle build failed after 3 attempts."
-          exit 1
+
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose "$APK"
+          echo "Release APK built and signature verification passed."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: JARVIS-Android-APK-SIGNED
+          path: android/app/build/outputs/apk/release/app-release.apk
