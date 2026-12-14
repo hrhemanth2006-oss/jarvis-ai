@@ -102,8 +102,11 @@ jobs:
           path.write_text(content)
           print("Android permissions and WhatsApp queries configured.")
 
+          import re
+
           gradle = Path("android/app/build.gradle")
           gradle_text = gradle.read_text()
+
           if "signingConfigs {" not in gradle_text:
               gradle_text = gradle_text.replace(
                   "    buildTypes {",
@@ -119,14 +122,21 @@ jobs:
               buildTypes {""",
                   1
               )
-          if "signingConfig signingConfigs.release" not in gradle_text:
-              gradle_text = gradle_text.replace(
-                  "        release {",
-                  "        release {\n            signingConfig signingConfigs.release",
-                  1
-              )
-          if "signingConfig signingConfigs.release" not in gradle_text:
-              raise SystemExit("Could not configure release signing in app/build.gradle")
+
+          # Attach the signing config only inside buildTypes.release.
+          gradle_text = re.sub(
+              r"(?m)^([ \\t]*)signingConfig\\s+signingConfigs\\.release\\s*\\n",
+              "",
+              gradle_text
+          )
+          pattern = r"(?m)^(\\s*)buildTypes\\s*\\{\\s*\\n(\\s*)release\\s*\\{"
+          match = re.search(pattern, gradle_text)
+          if not match:
+              raise SystemExit("Could not find buildTypes.release block for signing configuration.")
+          indent = match.group(2) + "    "
+          insert_at = match.end()
+          gradle_text = gradle_text[:insert_at] + "\\n" + indent + "signingConfig signingConfigs.release" + gradle_text[insert_at:]
+
           gradle.write_text(gradle_text)
           print("Release signing configuration added.")
           PY
