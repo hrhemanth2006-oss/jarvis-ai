@@ -48,7 +48,7 @@ jobs:
 
           npm init -y
           npm install @capacitor/core @capacitor/android
-          npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech
+          npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech@8.0.2
           npm install -D @capacitor/cli esbuild
 
           cp contacts.js www/
