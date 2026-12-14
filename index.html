@@ -1497,7 +1497,7 @@ document.getElementById("clear").onclick=()=>{
  const status=$("memoryStatus"), setup=$("memorySetup"), recovery=$("memoryRecovery"), display=$("recoveryDisplay");
  const api=API_URL+"memory/";
  const enc=new TextEncoder();
- const b64u=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+ const b64u=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).split("+").join("-").split("/").join("_").replace(/=+$/,"");
  const unb64u=value=>{let s=String(value||"").replace(/-/g,"+").replace(/_/g,"/");s+="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
  const random=n=>crypto.getRandomValues(new Uint8Array(n));
  const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
@@ -1521,7 +1521,7 @@ document.getElementById("clear").onclick=()=>{
   if(!response.ok)throw new Error(data.error||"Memory service error ("+response.status+")");
   return data;
  };
- const validPin=pin=>/^\\d{6,12}$/.test(pin);
+ const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
  $("createMemoryVault").onclick=async()=>{
   const pin=$("memoryPin").value,confirm=$("memoryPinConfirm").value;
   if(!validPin(pin)){status.textContent="Use a PIN with 6 to 12 digits.";return;}
