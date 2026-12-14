@@ -102,15 +102,10 @@ jobs:
           path.write_text(content)
           print("Android permissions and WhatsApp queries configured.")
 
-          import re
-
           gradle = Path("android/app/build.gradle")
           gradle_text = gradle.read_text()
 
-          if "signingConfigs {" not in gradle_text:
-              gradle_text = gradle_text.replace(
-                  "    buildTypes {",
-                  """    signingConfigs {
+          signing_config = """    signingConfigs {
                   release {
                       storeFile file(System.getenv("JARVIS_KEYSTORE_FILE"))
                       storePassword System.getenv("JARVIS_KEYSTORE_PASSWORD")
@@ -119,23 +114,29 @@ jobs:
                   }
               }
 
-              buildTypes {""",
-                  1
-              )
+          """
 
-          # Attach the signing config only inside buildTypes.release.
-          gradle_text = re.sub(
-              r"(?m)^([ \t]*)signingConfig\s+signingConfigs\.release\s*\n",
-              "",
-              gradle_text
-          )
-          pattern = r"(?m)^(\s*)buildTypes\s*\{\s*\n(\s*)release\s*\{"
-          match = re.search(pattern, gradle_text)
-          if not match:
-              raise SystemExit("Could not find buildTypes.release block for signing configuration.")
-          indent = match.group(2) + "    "
-          insert_at = match.end()
-          gradle_text = gradle_text[:insert_at] + "\n" + indent + "signingConfig signingConfigs.release" + gradle_text[insert_at:]
+          if "signingConfigs {" not in gradle_text:
+              marker = "    buildTypes {"
+              if marker in gradle_text:
+                  gradle_text = gradle_text.replace(marker, signing_config + marker, 1)
+              else:
+                  raise SystemExit("Could not locate Android buildTypes block in generated Gradle file.")
+
+          build_types_pos = gradle_text.find("buildTypes")
+          release_pos = gradle_text.find("release", build_types_pos)
+          if build_types_pos < 0 or release_pos < 0:
+              raise SystemExit("Could not locate buildTypes.release in generated Gradle file.")
+          brace_pos = gradle_text.find("{", release_pos)
+          if brace_pos < 0:
+              raise SystemExit("Could not locate opening brace for release build type.")
+          next_close = gradle_text.find("}", brace_pos)
+          next_open = gradle_text.find("{", brace_pos + 1)
+          if next_close < 0 or (next_open >= 0 and next_open < next_close):
+              raise SystemExit("Unexpected nested structure in release build type.")
+          body = gradle_text[brace_pos + 1:next_close]
+          if "signingConfig" not in body:
+              gradle_text = gradle_text[:brace_pos + 1] + "\\n            signingConfig signingConfigs.release" + gradle_text[brace_pos + 1:]
 
           gradle.write_text(gradle_text)
           print("Release signing configuration added.")
@@ -202,7 +203,12 @@ jobs:
 
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          apksigner verify --verbose "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: Android apksigner was not found in the installed SDK build-tools."
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$APK"
           echo "Release APK built and signature verification passed."
 
       - name: Upload APK
