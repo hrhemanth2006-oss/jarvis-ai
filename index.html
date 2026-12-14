@@ -1394,15 +1394,23 @@ async function handleMessage(raw){
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify({message:message})
   });
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error||"AI request failed");
-  if(!data.reply)throw new Error("No AI response");
+  const rawResponse=await response.text();
+  let data={};
+  try{data=JSON.parse(rawResponse);}catch{
+   throw new Error("Worker returned a non-JSON response (HTTP "+response.status+").");
+  }
+  if(!response.ok){
+   const detail=data.details||data.error||"AI request failed";
+   throw new Error("HTTP "+response.status+": "+String(detail).slice(0,220));
+  }
+  if(!data.reply)throw new Error("Worker returned no AI reply.");
   setStatus("JARVIS DUAL AI · ONLINE");
   say(data.reply);
  }catch(error){
-  console.error(error);
-  setStatus("AI CONNECTION ERROR");
-  say("I cannot connect to my AI brain right now.");
+  console.error("JARVIS dual-AI chat failed:",error);
+  const detail=String(error?.message||error||"Unknown connection error").slice(0,260);
+  setStatus("AI ERROR · "+detail.slice(0,90));
+  say("AI connection failed. "+detail);
  }
 }
 
