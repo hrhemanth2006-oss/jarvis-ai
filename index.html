@@ -450,14 +450,26 @@ Good evening. JARVIS systems are ready. How may I assist you?
 
 <section class="panel corner" id="memoryPower">
  <div class="memory-title">JARVIS MEMORY POWER</div>
- <p>Cloud-synced encrypted vault. Your PIN and Recovery Code stay on this device; only encrypted key material is stored in Cloudflare.</p>
- <div id="memorySetup">
+ <p>Cloud-synced vault. Memory text is encrypted on this device before it is sent to Cloudflare.</p>
+ <div id="memoryLink">
+  <p><strong>Reconnect your existing vault</strong> with the Recovery Code you saved offline. This does not reset your PIN.</p>
+  <input id="linkRecoveryCode" type="password" autocomplete="off" placeholder="Enter Recovery Code privately in JARVIS">
+  <button type="button" id="linkExistingVault">LINK EXISTING VAULT</button>
+  <button type="button" id="showNewVault">FIRST TIME? CREATE A NEW VAULT</button>
+ </div>
+ <div id="memorySetup" class="memory-hidden">
   <input id="memoryPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Create new PIN (6–12 digits)" maxlength="12">
   <input id="memoryPinConfirm" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Confirm PIN" maxlength="12">
   <button type="button" id="createMemoryVault">CREATE MEMORY PIN</button>
+  <button type="button" id="cancelNewVault">CANCEL</button>
+ </div>
+ <div id="memoryUnlock" class="memory-hidden">
+  <input id="unlockMemoryPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Enter your existing Memory PIN" maxlength="12">
+  <button type="button" id="unlockMemoryVault">UNLOCK MEMORY</button>
+  <button type="button" id="forgetLinkedVault">LINK A DIFFERENT VAULT</button>
  </div>
  <div id="memoryRecovery" class="memory-hidden">
-  <input id="recoveryCodeInput" type="text" autocomplete="off" placeholder="Paste your private Recovery Code">
+  <input id="recoveryCodeInput" type="password" autocomplete="off" placeholder="Recovery Code">
   <input id="newMemoryPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="New PIN (6–12 digits)" maxlength="12">
   <input id="newMemoryPinConfirm" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Confirm new PIN" maxlength="12">
   <button type="button" id="recoverMemoryPin">RESET PIN WITH RECOVERY CODE</button>
@@ -469,8 +481,17 @@ Good evening. JARVIS systems are ready. How may I assist you?
   <button type="button" id="copyRecoveryCode">COPY RECOVERY CODE</button>
   <button type="button" id="hideRecoveryCode">I SAVED IT SAFELY</button>
  </div>
+ <div id="memoryTools" class="memory-hidden">
+  <div class="panel-title">PRIVATE MEMORY NOTES</div>
+  <input id="memoryNoteTitle" maxlength="100" placeholder="Memory title">
+  <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
+  <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
+  <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
+  <button type="button" id="lockMemoryVault">LOCK MEMORY VAULT</button>
+  <div id="memoryList" aria-live="polite"></div>
+ </div>
  <button type="button" id="showMemoryRecovery">FORGOT PIN? · RECOVER</button>
- <div id="memoryStatus" role="status">Memory vault is not configured on this device.</div>
+ <div id="memoryStatus" role="status">Link your existing vault to continue. Your saved Recovery Code stays private.</div>
 </section>
 
 <div class="footer">
@@ -1491,88 +1512,153 @@ document.getElementById("clear").onclick=()=>{
  setStatus(liveActive?"JARVIS LIVE · LISTENING":"SYSTEM ONLINE · READY");
 };
 
-/* JARVIS Memory Power: client-side key derivation and recovery */
+/* JARVIS Memory Power: client-side encryption, vault linking and encrypted records */
 (()=>{
  const $=id=>document.getElementById(id);
- const status=$("memoryStatus"), setup=$("memorySetup"), recovery=$("memoryRecovery"), display=$("recoveryDisplay");
- const api=API_URL+"memory/";
- const enc=new TextEncoder();
- const b64u=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).split("+").join("-").split("/").join("_").replace(/=+$/,"");
+ const status=$("memoryStatus"),setup=$("memorySetup"),link=$("memoryLink"),unlock=$("memoryUnlock"),recovery=$("memoryRecovery"),display=$("recoveryDisplay"),tools=$("memoryTools");
+ const api=API_URL+"memory/",enc=new TextEncoder(),dec=new TextDecoder();
+ let activeDek=null,sessionToken=null;
+ const b64u=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
  const unb64u=value=>{let s=String(value||"").replace(/-/g,"+").replace(/_/g,"/");s+="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
  const random=n=>crypto.getRandomValues(new Uint8Array(n));
  const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
- const derive=async(password,salt)=>{
-  const material=await crypto.subtle.importKey("raw",password,"PBKDF2",false,["deriveBits"]);
-  return new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},material,256));
- };
- const hmac=async(keyBytes,message)=>{
-  const key=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  return new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(message)));
- };
+ const digest=async bytes=>new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+ const derive=async(password,salt)=>{const material=await crypto.subtle.importKey("raw",password,"PBKDF2",false,["deriveBits"]);return new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},material,256));};
+ const hmac=async(keyBytes,message)=>{const key=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]);return new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(message)));};
  const aesKey=raw=>crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
- const wrap=async(raw,plain)=>{
-  const iv=random(12),key=await aesKey(raw);
-  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);
-  return {wrapped:b64u(cipher),iv:b64u(iv)};
- };
- const request=async(path,payload)=>{
-  const response=await fetch(api+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error||"Memory service error ("+response.status+")");
-  return data;
- };
+ const wrap=async(raw,plain)=>{const iv=random(12),key=await aesKey(raw),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);return {wrapped:b64u(cipher),iv:b64u(iv)};};
+ const request=async(path,payload,token)=>{const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;const response=await fetch(api+path,{method:"POST",headers,body:JSON.stringify(payload||{})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Memory service error ("+response.status+")");return data;};
+ const showUnlock=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.remove("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
+ const showLink=()=>{link.classList.remove("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
+ const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
+ const lockVault=()=>{activeDek=null;sessionToken=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
  const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
- $("createMemoryVault").onclick=async()=>{
-  const pin=$("memoryPin").value,confirm=$("memoryPinConfirm").value;
-  if(!validPin(pin)){status.textContent="Use a PIN with 6 to 12 digits.";return;}
-  if(pin!==confirm){status.textContent="PINs do not match.";return;}
-  $("createMemoryVault").disabled=true;status.textContent="Creating encrypted vault…";
+ const constantEqual=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+ const linkVault=async()=>{
+  const code=$("linkRecoveryCode").value.trim();
+  if(!/^[A-Za-z0-9_-]{40,50}$/.test(code)){status.textContent="Check the Recovery Code format.";return;}
+  $("linkExistingVault").disabled=true;status.textContent="Verifying Recovery Code and linking your existing vault…";
   try{
-   const recoveryBytes=random(32),recoveryCode=b64u(recoveryBytes);
-   const vaultId=hex(await crypto.subtle.digest("SHA-256",recoveryBytes));
-   const pinSalt=random(16),recoverySalt=random(16),dek=random(32);
-   const pinRaw=await derive(enc.encode(pin),pinSalt);
-   const recoveryRaw=await derive(recoveryBytes,recoverySalt);
-   const pinVerifier=await hmac(pinRaw,"JARVIS-MEMORY-VERIFIER-v1");
-   const recoveryVerifier=await hmac(recoveryRaw,"JARVIS-MEMORY-VERIFIER-v1");
-   const pinWrap=await wrap(pinRaw,dek),recoveryWrap=await wrap(recoveryRaw,dek);
-   await request("setup",{vault_id:vaultId,pin_salt:b64u(pinSalt),pin_verifier:b64u(pinVerifier),recovery_salt:b64u(recoverySalt),recovery_verifier:b64u(recoveryVerifier),wrapped_key_pin:pinWrap.wrapped,wrapped_key_recovery:recoveryWrap.wrapped,pin_wrap_iv:pinWrap.iv,recovery_wrap_iv:recoveryWrap.iv});
-   $("recoveryCodeView").textContent=recoveryCode;display.classList.remove("memory-hidden");setup.classList.add("memory-hidden");
-   status.textContent="Encrypted vault created. Save your Recovery Code offline before closing this screen.";
-  }catch(error){status.textContent="Setup failed: "+error.message;}
-  finally{$("createMemoryVault").disabled=false;}
- };
- $("showMemoryRecovery").onclick=()=>{recovery.classList.remove("memory-hidden");setup.classList.add("memory-hidden");status.textContent="Enter your Recovery Code and choose a new PIN.";};
- $("cancelMemoryRecovery").onclick=()=>{recovery.classList.add("memory-hidden");setup.classList.remove("memory-hidden");};
- $("copyRecoveryCode").onclick=async()=>{try{await navigator.clipboard.writeText($("recoveryCodeView").textContent);status.textContent="Recovery Code copied. Store it offline."; }catch(_){status.textContent="Select and copy the Recovery Code manually."; }};
- $("hideRecoveryCode").onclick=()=>{display.classList.add("memory-hidden");$("recoveryCodeView").textContent="";status.textContent="Recovery Code hidden. Keep your offline copy safe.";};
- $("recoverMemoryPin").onclick=async()=>{
-  const code=$("recoveryCodeInput").value.trim(),pin=$("newMemoryPin").value,confirm=$("newMemoryPinConfirm").value;
-  if(!/^[A-Za-z0-9_-]{40,50}$/.test(code)){status.textContent="Recovery Code format is invalid.";return;}
-  if(!validPin(pin)){status.textContent="New PIN must contain 6 to 12 digits.";return;}
-  if(pin!==confirm){status.textContent="New PINs do not match.";return;}
-  $("recoverMemoryPin").disabled=true;status.textContent="Verifying Recovery Code…";
-  try{
-   const recoveryBytes=unb64u(code),vaultId=hex(await crypto.subtle.digest("SHA-256",recoveryBytes));
+   const recoveryBytes=unb64u(code),vaultId=hex(await digest(recoveryBytes));
    const ch=await request("challenge",{vault_id:vaultId});
    const recoveryRaw=await derive(recoveryBytes,unb64u(ch.recovery_salt));
    const verifier=await hmac(recoveryRaw,"JARVIS-MEMORY-VERIFIER-v1");
-   const expected=unb64u(ch.recovery_verifier);
-   if(verifier.length!==expected.length||verifier.some((b,i)=>b!==expected[i]))throw new Error("Recovery Code is incorrect.");
-   const recoveryKey=await aesKey(recoveryRaw);
-   const dek=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(ch.recovery_wrap_iv)},recoveryKey,unb64u(ch.wrapped_key_recovery));
-   const pinSalt=random(16),pinRaw=await derive(enc.encode(pin),pinSalt);
-   const pinVerifier=await hmac(pinRaw,"JARVIS-MEMORY-VERIFIER-v1");
-   const pinWrap=await wrap(pinRaw,dek);
-   const proof=await hmac(verifier,ch.challenge);
+   if(!constantEqual(verifier,unb64u(ch.recovery_verifier)))throw new Error("Recovery Code is incorrect.");
+   const key=await aesKey(recoveryRaw);
+   await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(ch.recovery_wrap_iv)},key,unb64u(ch.wrapped_key_recovery));
+   localStorage.setItem("jarvis_memory_vault_id",vaultId);
+   $("linkRecoveryCode").value="";
+   showUnlock();status.textContent="Existing vault linked. Enter your existing Memory PIN; no reset was made.";
+  }catch(error){status.textContent="Could not link vault: "+error.message;}
+  finally{$("linkExistingVault").disabled=false;}
+ };
+ const unlockVault=async(pin)=>{
+  const vaultId=localStorage.getItem("jarvis_memory_vault_id");
+  if(!vaultId)throw new Error("Link your existing vault first.");
+  if(!validPin(pin))throw new Error("PIN must contain 6 to 12 digits.");
+  const ch=await request("unlock-challenge",{vault_id:vaultId});
+  const pinRaw=await derive(enc.encode(pin),unb64u(ch.pin_salt));
+  const verifier=await hmac(pinRaw,"JARVIS-MEMORY-VERIFIER-v1");
+  const proof=await hmac(verifier,ch.challenge);
+  const auth=await request("unlock",{vault_id:vaultId,challenge_id:ch.challenge_id,proof:b64u(proof)});
+  const key=await aesKey(pinRaw);
+  const dek=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(ch.pin_wrap_iv)},key,unb64u(ch.wrapped_key_pin));
+  activeDek=new Uint8Array(dek);sessionToken=auth.token;
+  showTools();status.textContent="Vault unlocked. Memory content is encrypted on this device.";
+  await loadMemories();
+ };
+ const encryptRecord=async(value)=>{
+  if(!activeDek)throw new Error("Unlock the memory vault first.");
+  const iv=random(12),key=await aesKey(activeDek),plain=enc.encode(JSON.stringify(value));
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);
+  return {encrypted_payload:b64u(cipher),iv:b64u(iv)};
+ };
+ const decryptRecord=async(item)=>{
+  const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
+  return JSON.parse(dec.decode(plain));
+ };
+ const loadMemories=async()=>{
+  if(!sessionToken||!activeDek)return;
+  const list=$("memoryList");list.textContent="Loading encrypted memories…";
+  try{
+   const result=await request("items/list",{},sessionToken);list.replaceChildren();
+   if(!result.items||!result.items.length){list.textContent="No saved memories yet.";return;}
+   for(const item of result.items){
+    const record=await decryptRecord(item),card=document.createElement("div");card.className="panel corner";
+    const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
+    const body=document.createElement("p");body.textContent=record.content||"";
+    const meta=document.createElement("small");meta.textContent="Saved "+new Date(Number(item.created_at)*1000).toLocaleString();
+    const del=document.createElement("button");del.type="button";del.textContent="DELETE";del.addEventListener("click",async()=>{if(!confirm("Delete this memory permanently?"))return;del.disabled=true;try{await request("items/delete",{memory_id:item.memory_id},sessionToken);await loadMemories();}catch(e){status.textContent="Delete failed: "+e.message;del.disabled=false;}});
+    card.append(heading,body,meta,del);list.append(card);
+   }
+  }catch(error){list.textContent="Could not load memories: "+error.message;if(/session|locked/i.test(error.message))lockVault();}
+ };
+ $("linkExistingVault").onclick=linkVault;
+ $("showNewVault").onclick=()=>{link.classList.add("memory-hidden");setup.classList.remove("memory-hidden");status.textContent="Create a new vault only if you do not already have one.";};
+ $("cancelNewVault").onclick=showLink;
+ $("createMemoryVault").onclick=async()=>{
+  const pin=$("memoryPin").value,confirmPin=$("memoryPinConfirm").value;
+  if(!validPin(pin)){status.textContent="Use a PIN with 6 to 12 digits.";return;}
+  if(pin!==confirmPin){status.textContent="PINs do not match.";return;}
+  $("createMemoryVault").disabled=true;status.textContent="Creating encrypted vault…";
+  try{
+   const recoveryBytes=random(32),recoveryCode=b64u(recoveryBytes),vaultId=hex(await digest(recoveryBytes));
+   const pinSalt=random(16),recoverySalt=random(16),dek=random(32);
+   const pinRaw=await derive(enc.encode(pin),pinSalt),recoveryRaw=await derive(recoveryBytes,recoverySalt);
+   const pinVerifier=await hmac(pinRaw,"JARVIS-MEMORY-VERIFIER-v1"),recoveryVerifier=await hmac(recoveryRaw,"JARVIS-MEMORY-VERIFIER-v1");
+   const pinWrap=await wrap(pinRaw,dek),recoveryWrap=await wrap(recoveryRaw,dek);
+   await request("setup",{vault_id:vaultId,pin_salt:b64u(pinSalt),pin_verifier:b64u(pinVerifier),recovery_salt:b64u(recoverySalt),recovery_verifier:b64u(recoveryVerifier),wrapped_key_pin:pinWrap.wrapped,wrapped_key_recovery:recoveryWrap.wrapped,pin_wrap_iv:pinWrap.iv,recovery_wrap_iv:recoveryWrap.iv});
+   localStorage.setItem("jarvis_memory_vault_id",vaultId);
+   $("recoveryCodeView").textContent=recoveryCode;display.classList.remove("memory-hidden");setup.classList.add("memory-hidden");
+   status.textContent="Vault created. Save this Recovery Code offline. Do not close this screen until saved.";
+   $("memoryPin").value="";$("memoryPinConfirm").value="";
+   // Unlock using the just-created PIN after the one-time recovery code is shown.
+   $("unlockMemoryPin").value=pin;showUnlock();display.classList.remove("memory-hidden");
+   await unlockVault(pin);
+  }catch(error){status.textContent="Setup failed: "+error.message;}
+  finally{$("createMemoryVault").disabled=false;}
+ };
+ $("unlockMemoryVault").onclick=async()=>{
+  const pin=$("unlockMemoryPin").value;$("unlockMemoryVault").disabled=true;status.textContent="Unlocking vault…";
+  try{await unlockVault(pin);$("unlockMemoryPin").value="";}catch(error){status.textContent="Unlock failed: "+error.message;}
+  finally{$("unlockMemoryVault").disabled=false;}
+ };
+ $("forgetLinkedVault").onclick=()=>{if(confirm("Remove this device's vault link? Cloud memories will not be deleted.")){localStorage.removeItem("jarvis_memory_vault_id");lockVault();showLink();status.textContent="Device link removed. The cloud vault remains untouched.";}}
+ $("saveMemoryNote").onclick=async()=>{
+  const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim();
+  if(!content){status.textContent="Enter some memory text first.";return;}
+  $("saveMemoryNote").disabled=true;status.textContent="Encrypting and saving memory…";
+  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";status.textContent="Memory encrypted and saved.";await loadMemories();}
+  catch(error){status.textContent="Save failed: "+error.message;}
+  finally{$("saveMemoryNote").disabled=false;}
+ };
+ $("refreshMemories").onclick=loadMemories;
+ $("lockMemoryVault").onclick=lockVault;
+ $("showMemoryRecovery").onclick=()=>{recovery.classList.remove("memory-hidden");link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");status.textContent="Use your offline Recovery Code to reset the PIN.";};
+ $("cancelMemoryRecovery").onclick=()=>{recovery.classList.add("memory-hidden");if(localStorage.getItem("jarvis_memory_vault_id"))showUnlock();else showLink();};
+ $("copyRecoveryCode").onclick=async()=>{try{await navigator.clipboard.writeText($("recoveryCodeView").textContent);status.textContent="Recovery Code copied. Store it offline."; }catch(_){status.textContent="Select and copy the Recovery Code manually."; }};
+ $("hideRecoveryCode").onclick=()=>{display.classList.add("memory-hidden");$("recoveryCodeView").textContent="";status.textContent="Recovery Code hidden. Keep your offline copy safe.";};
+ $("recoverMemoryPin").onclick=async()=>{
+  const code=$("recoveryCodeInput").value.trim(),pin=$("newMemoryPin").value,confirmPin=$("newMemoryPinConfirm").value;
+  if(!/^[A-Za-z0-9_-]{40,50}$/.test(code)){status.textContent="Recovery Code format is invalid.";return;}
+  if(!validPin(pin)){status.textContent="New PIN must contain 6 to 12 digits.";return;}
+  if(pin!==confirmPin){status.textContent="New PINs do not match.";return;}
+  $("recoverMemoryPin").disabled=true;status.textContent="Verifying Recovery Code…";
+  try{
+   const recoveryBytes=unb64u(code),vaultId=hex(await digest(recoveryBytes)),ch=await request("challenge",{vault_id:vaultId});
+   const recoveryRaw=await derive(recoveryBytes,unb64u(ch.recovery_salt)),verifier=await hmac(recoveryRaw,"JARVIS-MEMORY-VERIFIER-v1");
+   if(!constantEqual(verifier,unb64u(ch.recovery_verifier)))throw new Error("Recovery Code is incorrect.");
+   const recoveryKey=await aesKey(recoveryRaw),dek=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(ch.recovery_wrap_iv)},recoveryKey,unb64u(ch.wrapped_key_recovery));
+   const pinSalt=random(16),pinRaw=await derive(enc.encode(pin),pinSalt),pinVerifier=await hmac(pinRaw,"JARVIS-MEMORY-VERIFIER-v1"),pinWrap=await wrap(pinRaw,dek),proof=await hmac(verifier,ch.challenge);
    await request("recover",{vault_id:vaultId,challenge_id:ch.challenge_id,proof:b64u(proof),pin_salt:b64u(pinSalt),pin_verifier:b64u(pinVerifier),wrapped_key_pin:pinWrap.wrapped,pin_wrap_iv:pinWrap.iv});
-   status.textContent="PIN reset successfully. Your encrypted memory key was rewrapped with the new PIN.";
-   recovery.classList.add("memory-hidden");setup.classList.remove("memory-hidden");
-   $("recoveryCodeInput").value="";$("newMemoryPin").value="";$("newMemoryPinConfirm").value="";
+   localStorage.setItem("jarvis_memory_vault_id",vaultId);$("recoveryCodeInput").value="";$("newMemoryPin").value="";$("newMemoryPinConfirm").value="";
+   showUnlock();$("unlockMemoryPin").value=pin;status.textContent="PIN reset. Unlocking your existing vault…";await unlockVault(pin);$("unlockMemoryPin").value="";
   }catch(error){status.textContent="Recovery failed: "+error.message;}
   finally{$("recoverMemoryPin").disabled=false;}
  };
-})();
+ const existing=localStorage.getItem("jarvis_memory_vault_id");
+ if(existing){showUnlock();status.textContent="Existing vault link found on this device. Enter your PIN.";}else{showLink();}
+})();;
 updateButtons();
 </script>
 </body>
