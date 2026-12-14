@@ -993,7 +993,7 @@ updateButtons();
      },
      systemInstruction:{
       parts:[{
-       text:"You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions."
+       text:"You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions. When the user asks about prior preferences, project decisions, or facts they asked you to remember, use recall_memory to retrieve relevant saved memories before answering. If the memory vault is locked or unavailable, say so rather than pretending to remember."
       }]
      },
      tools:[{
@@ -1002,6 +1002,11 @@ updateButtons();
       name:"collaborate_project",
       description:"Send a project, coding, planning, or technical question to the ChatGPT and Gemini collaboration system. Both models independently propose, cross-review, and synthesize an answer.",
       parameters:{type:"OBJECT",properties:{request:{type:"STRING",description:"The user's project task or question."}},required:["request"]}
+    },
+    {
+      name:"recall_memory",
+      description:"Search the user's unlocked, encrypted JARVIS Memory Power vault for relevant saved preferences, project decisions, or facts. Call this before answering questions that depend on prior conversations or saved information. This tool only retrieves memories; it never saves, edits, or deletes them. If the vault is locked or unavailable, tell the user.",
+      parameters:{type:"OBJECT",properties:{query:{type:"STRING",description:"A short search query describing the preference, project, person, or fact to recall."}},required:["query"]}
     },
     {
       name:"find_contact",
@@ -1072,7 +1077,18 @@ if(msg.toolCall?.functionCalls){
   const args = fc.args || {};
 
   try{
-   if(fc.name === "find_contact"){
+   if(fc.name === "recall_memory"){
+    const query=String(args.query||"").trim();
+    if(!query)throw new Error("Memory search query is empty.");
+    if(!window.jarvisRecallMemories)throw new Error("Memory recall is unavailable in this app version.");
+    const recalled=await window.jarvisRecallMemories(query);
+    if(!recalled.available){
+     responses.push({id:fc.id,name:fc.name,response:{success:false,message:recalled.error||"Memory vault is locked. Unlock Memory Power to recall saved memories."}});
+    }else{
+     responses.push({id:fc.id,name:fc.name,response:{success:true,count:recalled.memories.length,memories:recalled.memories,message:recalled.memories.length?"Relevant saved memories retrieved. Use them only when they help answer the user's request.":"No matching saved memories were found."}});
+    }
+   }
+   else if(fc.name === "find_contact"){
     const requestedName = String(args.contact_name || "").trim();
 
     if(!requestedName) throw new Error("Contact name is missing.");
@@ -1178,9 +1194,17 @@ if(msg.toolCall?.functionCalls){
    else if(fc.name === "collaborate_project"){
     const projectRequest=String(args.request||"").trim();
     if(!projectRequest) throw new Error("Project request is empty.");
+    let collaborationMessage=projectRequest;
+    if(window.jarvisRecallMemories){
+     const recalled=await window.jarvisRecallMemories(projectRequest);
+     if(recalled.available&&recalled.memories.length){
+      const context=recalled.memories.map(m=>"- "+m.title+": "+m.content).join("\n").slice(0,Math.max(0,3900-projectRequest.length));
+      if(context)collaborationMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
+     }
+    }
     const collaborationResponse=await fetch(API_URL+"collaborate",{
      method:"POST",headers:{"Content-Type":"application/json"},
-     body:JSON.stringify({message:projectRequest})
+     body:JSON.stringify({message:collaborationMessage})
     });
     const collaborationData=await collaborationResponse.json().catch(()=>({}));
     if(!collaborationResponse.ok||!collaborationData.reply){
@@ -1457,10 +1481,18 @@ async function handleMessage(raw){
 
  setStatus("JARVIS DUAL AI · THINKING...");
  try{
+  let collaborationMessage=message;
+  if(window.jarvisRecallMemories){
+   const recalled=await window.jarvisRecallMemories(message);
+   if(recalled.available&&recalled.memories.length){
+    const context=recalled.memories.map(m=>"- "+m.title+": "+m.content).join("\n").slice(0,Math.max(0,3900-message.length));
+    if(context)collaborationMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
+   }
+  }
   const response=await fetch(API_URL+"collaborate",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({message:message})
+   body:JSON.stringify({message:collaborationMessage})
   });
   const rawResponse=await response.text();
   let data={};
@@ -1595,6 +1627,41 @@ document.getElementById("clear").onclick=()=>{
    }
   }catch(error){list.textContent="Could not load memories: "+error.message;if(/session|locked/i.test(error.message))lockVault();}
  };
+ const memoryTokens=value=>String(value||"").toLocaleLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]{2,}/gu)||[];
+ const recallMemories=async query=>{
+  if(!activeDek||!sessionToken)return {available:false,memories:[],error:"Memory vault is locked. Unlock Memory Power to recall saved memories."};
+  const queryText=String(query||"").trim();
+  const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]).has(w)))];
+  if(!queryWords.length)return {available:true,memories:[]};
+  try{
+   const result=await request("items/list",{},sessionToken),ranked=[];
+   for(const item of result.items||[]){
+    try{
+     const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
+     let score=0;
+     for(const word of queryWords){
+      if(titleWords.includes(word))score+=4;
+      if(bodyWords.includes(word))score+=2;
+     }
+     const haystack=(title+" "+content).toLocaleLowerCase();
+     if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
+     if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0});
+    }catch(error){console.warn("Skipping an unreadable encrypted memory:",error);}
+   }
+   ranked.sort((a,b)=>b.score-a.score||b.updated_at-a.updated_at);
+   const memories=[];let remaining=2600;
+   for(const item of ranked.slice(0,5)){
+    if(remaining<=0)break;
+    const title=item.title.slice(0,100),content=item.content.slice(0,Math.min(700,remaining));
+    memories.push({title,content});remaining-=title.length+content.length;
+   }
+   return {available:true,memories};
+  }catch(error){
+   if(/session|locked|expired/i.test(error.message||""))lockVault();
+   return {available:false,memories:[],error:error.message||"Memory recall failed."};
+  }
+ };
+ window.jarvisRecallMemories=recallMemories;
  $("linkExistingVault").onclick=linkVault;
  $("showNewVault").onclick=()=>{link.classList.add("memory-hidden");setup.classList.remove("memory-hidden");status.textContent="Create a new vault only if you do not already have one.";};
  $("cancelNewVault").onclick=showLink;
