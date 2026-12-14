@@ -359,6 +359,9 @@ input::placeholder{color:#6389a2}
 #memoryPower input{width:100%;box-sizing:border-box;margin:7px 0;padding:13px;background:#061321;color:#e8fbff;border:1px solid rgba(65,210,255,.35);border-radius:8px}
 #memoryPower button{margin:6px 5px 6px 0;padding:11px 14px;border:1px solid #27c9ed;border-radius:8px;background:#06283a;color:#dffaff;font-weight:700}
 #memoryPower .memory-hidden{display:none}
+#memorySuggestion{border:1px solid #42eaff88;background:#031b2b;padding:12px;border-radius:9px;margin:10px 0}
+#memorySuggestion strong{color:#54eaff;font-size:12px;letter-spacing:1px}
+#memorySuggestion p{margin:6px 0;color:#b8dce8;font-size:12px}
 #memoryStatus{color:#75eaff;font-size:13px;min-height:20px}
 #recoveryCodeView{display:block;overflow-wrap:anywhere;padding:12px;background:#020b13;border:1px dashed #37d9ff;color:#fff;border-radius:8px}
 
@@ -483,6 +486,14 @@ Good evening. JARVIS systems are ready. How may I assist you?
  </div>
  <div id="memoryTools" class="memory-hidden">
   <div class="panel-title">PRIVATE MEMORY NOTES</div>
+  <div id="memorySuggestion" class="memory-hidden" aria-live="polite">
+   <strong>MEMORY SUGGESTION · REVIEW REQUIRED</strong>
+   <p>JARVIS detected a possible long-term preference or project decision. Nothing is saved until you approve it.</p>
+   <input id="suggestedMemoryTitle" maxlength="100" placeholder="Suggested memory title">
+   <textarea id="suggestedMemoryContent" rows="3" maxlength="1000" placeholder="Review and edit the suggested memory..."></textarea>
+   <button type="button" id="approveMemorySuggestion">APPROVE & SAVE</button>
+   <button type="button" id="dismissMemorySuggestion">DISMISS</button>
+  </div>
   <input id="memoryNoteTitle" maxlength="100" placeholder="Memory title">
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
@@ -993,7 +1004,7 @@ updateButtons();
      },
      systemInstruction:{
       parts:[{
-       text:"You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions. When the user asks about prior preferences, project decisions, or facts they asked you to remember, use recall_memory to retrieve relevant saved memories before answering. If the memory vault is locked or unavailable, say so rather than pretending to remember."
+       text:"You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions. When the user asks about prior preferences, project decisions, or facts they asked you to remember, use recall_memory to retrieve relevant saved memories before answering. If the memory vault is locked or unavailable, say so rather than pretending to remember. When the user explicitly asks you to remember something, or clearly states a durable preference or project decision for future use, call suggest_memory to prepare a reviewable suggestion. This tool never saves anything. Do not suggest transient details, secrets, credentials, health details, or sensitive personal information."
       }]
      },
      tools:[{
@@ -1007,6 +1018,11 @@ updateButtons();
       name:"recall_memory",
       description:"Search the user's unlocked, encrypted JARVIS Memory Power vault for relevant saved preferences, project decisions, or facts. Call this before answering questions that depend on prior conversations or saved information. This tool only retrieves memories; it never saves, edits, or deletes them. If the vault is locked or unavailable, tell the user.",
       parameters:{type:"OBJECT",properties:{query:{type:"STRING",description:"A short search query describing the preference, project, person, or fact to recall."}},required:["query"]}
+    },
+    {
+      name:"suggest_memory",
+      description:"Prepare a draft memory suggestion for the user to review on screen. Use only when the user explicitly asks you to remember something or clearly states a durable preference or project decision for future use. Never include passwords, PINs, recovery codes, API keys, OTPs, financial credentials, health details, or other sensitive personal data. This does not save anything; the user must approve the suggestion in the Memory Power panel.",
+      parameters:{type:"OBJECT",properties:{title:{type:"STRING",description:"A short neutral title for the proposed memory."},content:{type:"STRING",description:"The concise preference or project decision the user wants retained."}},required:["title","content"]}
     },
     {
       name:"find_contact",
@@ -1077,7 +1093,13 @@ if(msg.toolCall?.functionCalls){
   const args = fc.args || {};
 
   try{
-   if(fc.name === "recall_memory"){
+   if(fc.name === "suggest_memory"){
+    const title=String(args.title||"").trim(),content=String(args.content||"").trim();
+    if(!window.jarvisSuggestMemory)throw new Error("Memory suggestions are unavailable in this app version.");
+    const result=window.jarvisSuggestMemory(title,content);
+    responses.push({id:fc.id,name:fc.name,response:{success:!!result.success,message:result.message}});
+   }
+   else if(fc.name === "recall_memory"){
     const query=String(args.query||"").trim();
     if(!query)throw new Error("Memory search query is empty.");
     if(!window.jarvisRecallMemories)throw new Error("Memory recall is unavailable in this app version.");
@@ -1693,6 +1715,28 @@ document.getElementById("clear").onclick=()=>{
   finally{$("unlockMemoryVault").disabled=false;}
  };
  $("forgetLinkedVault").onclick=()=>{if(confirm("Remove this device's vault link? Cloud memories will not be deleted.")){localStorage.removeItem("jarvis_memory_vault_id");lockVault();showLink();status.textContent="Device link removed. The cloud vault remains untouched.";}}
+ const suggestMemory=(title,content)=>{
+  const cleanTitle=String(title||"").trim().slice(0,100),cleanContent=String(content||"").trim().slice(0,1000);
+  const blocked=/(password|passcode|\bpin\b|recovery\s*code|api[_ -]?key|secret\s*key|access\s*token|\botp\b|credit\s*card|cvv|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b)/i;
+  if(!cleanContent||cleanContent.length<5)return {success:false,message:"The memory suggestion is empty or too short."};
+  if(blocked.test(cleanTitle+" "+cleanContent))return {success:false,message:"This looks like a credential or private detail. JARVIS will not suggest saving it."};
+  if(!activeDek||!sessionToken)return {success:false,message:"Unlock Memory Power first. No suggestion was saved."};
+  $("suggestedMemoryTitle").value=cleanTitle||"Suggested memory";$("suggestedMemoryContent").value=cleanContent;
+  $("memorySuggestion").classList.remove("memory-hidden");
+  $("memorySuggestion").scrollIntoView({behavior:"smooth",block:"center"});
+  status.textContent="Review the proposed memory. It has not been saved.";
+  return {success:true,message:"A memory suggestion is ready for user review. Nothing has been saved."};
+ };
+ window.jarvisSuggestMemory=suggestMemory;
+ $("dismissMemorySuggestion").onclick=()=>{$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";status.textContent="Memory suggestion dismissed; nothing was saved.";};
+ $("approveMemorySuggestion").onclick=async()=>{
+  const title=$("suggestedMemoryTitle").value.trim(),content=$("suggestedMemoryContent").value.trim();
+  if(!content){status.textContent="Review the suggested memory before saving.";return;}
+  $("approveMemorySuggestion").disabled=true;status.textContent="Encrypting approved memory…";
+  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
+  catch(error){status.textContent="Could not save suggestion: "+error.message;}
+  finally{$("approveMemorySuggestion").disabled=false;}
+ };
  $("saveMemoryNote").onclick=async()=>{
   const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim();
   if(!content){status.textContent="Enter some memory text first.";return;}
