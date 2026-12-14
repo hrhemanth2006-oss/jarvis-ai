@@ -939,6 +939,11 @@ async function startLive(){
      tools:[{
   functionDeclarations:[
     {
+      name:"collaborate_project",
+      description:"Send a project, coding, planning, or technical question to the ChatGPT and Gemini collaboration system. Both models independently propose, cross-review, and synthesize an answer.",
+      parameters:{type:"OBJECT",properties:{request:{type:"STRING",description:"The user's project task or question."}},required:["request"]}
+    },
+    {
       name:"find_contact",
       description:"Search the user's Android contacts for a WhatsApp recipient.",
       parameters:{
@@ -1110,6 +1115,19 @@ if(msg.toolCall?.functionCalls){
     });
    }
 
+   else if(fc.name === "collaborate_project"){
+    const projectRequest=String(args.request||"").trim();
+    if(!projectRequest) throw new Error("Project request is empty.");
+    const collaborationResponse=await fetch(API_URL+"collaborate",{
+     method:"POST",headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({message:projectRequest})
+    });
+    const collaborationData=await collaborationResponse.json().catch(()=>({}));
+    if(!collaborationResponse.ok||!collaborationData.reply){
+     throw new Error(collaborationData.details||collaborationData.error||"Dual-AI collaboration failed.");
+    }
+    responses.push({id:fc.id,name:fc.name,response:{success:true,reply:collaborationData.reply,provider:"chatgpt_gemini_collaboration"}});
+   }
    else{
     throw new Error("Unknown JARVIS function.");
    }
@@ -1376,17 +1394,6 @@ async function handleMessage(raw){
   return;
  }
 
- if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
-  socket.send(JSON.stringify({
-   clientContent:{
-    turns:[{role:"user",parts:[{text:message}]}],
-    turnComplete:true
-   }
-  }));
-  setStatus("JARVIS · THINKING");
-  return;
- }
-
  setStatus("JARVIS DUAL AI · THINKING...");
  try{
   const response=await fetch(API_URL+"collaborate",{
@@ -1405,7 +1412,12 @@ async function handleMessage(raw){
   }
   if(!data.reply)throw new Error("Worker returned no AI reply.");
   setStatus("JARVIS DUAL AI · ONLINE");
-  say(data.reply);
+  if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
+   socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"The ChatGPT and Gemini collaboration system has completed this request. Read the following final answer to the user faithfully. Do not add claims or change technical instructions:\n\n"+data.reply}]}],turnComplete:true}}));
+   setStatus("JARVIS DUAL AI · SPEAKING");
+  }else{
+   say(data.reply);
+  }
  }catch(error){
   console.error("JARVIS dual-AI chat failed:",error);
   const detail=String(error?.message||error||"Unknown connection error").slice(0,260);
