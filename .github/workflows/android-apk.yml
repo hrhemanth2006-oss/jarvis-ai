@@ -139,16 +139,28 @@ jobs:
           JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$JARVIS_KEYSTORE_BASE64" || (echo "Missing JARVIS_KEYSTORE_BASE64 secret" && exit 1)
-          test -n "$JARVIS_KEYSTORE_PASSWORD" || (echo "Missing JARVIS_KEYSTORE_PASSWORD secret" && exit 1)
-          test -n "$JARVIS_KEY_ALIAS" || (echo "Missing JARVIS_KEY_ALIAS secret" && exit 1)
-          test -n "$JARVIS_KEY_PASSWORD" || (echo "Missing JARVIS_KEY_PASSWORD secret" && exit 1)
+          for name in JARVIS_KEYSTORE_BASE64 JARVIS_KEYSTORE_PASSWORD JARVIS_KEY_ALIAS JARVIS_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "ERROR: GitHub Actions secret $name is empty or unavailable."
+              exit 1
+            fi
+          done
+          echo "All four signing secrets are present."
 
-          printf '%s' "$JARVIS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/jarvis-signing.jks"
-          test -s "$RUNNER_TEMP/jarvis-signing.jks"
+          if ! printf '%s' "$JARVIS_KEYSTORE_BASE64" | tr -d '\\r\\n ' | base64 --decode > "$RUNNER_TEMP/jarvis-signing.jks"; then
+            echo "ERROR: JARVIS_KEYSTORE_BASE64 is not valid Base64. Re-check the saved keystore encoding; do not change passwords."
+            exit 1
+          fi
+          if [ ! -s "$RUNNER_TEMP/jarvis-signing.jks" ]; then
+            echo "ERROR: Decoded keystore file is empty."
+            exit 1
+          fi
           export JARVIS_KEYSTORE_FILE="$RUNNER_TEMP/jarvis-signing.jks"
 
-          keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS" >/dev/null
+          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS"; then
+            echo "ERROR: Keystore, store password, or alias validation failed. The secret values were not printed."
+            exit 1
+          fi
           echo "Saved keystore and alias validated."
 
           cd android
