@@ -54,7 +54,7 @@ jobs:
           cp contacts.js www/
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
 
-          npx cap init JARVIS com.hemanth.jarvis --web-dir www
+          npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
           npx cap add android
           npx cap sync android
 
@@ -214,5 +214,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Android-APK-SIGNED
+          name: JARVIS-NEW-INSTALL-APK
           path: android/app/build/outputs/apk/release/app-release.apk
