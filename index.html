@@ -1533,10 +1533,12 @@ document.getElementById("clear").onclick=()=>{
  const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
  const lockVault=()=>{activeDek=null;sessionToken=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
  const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
+ const cleanRecoveryCode=value=>String(value||"").normalize("NFKC").replace(/[\\s\\u200B-\\u200D\\uFEFF\\u2060]/g,"");
+ const validRecoveryCode=code=>/^[A-Za-z0-9_-]{43}$/.test(code);
  const constantEqual=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
  const linkVault=async()=>{
-  const code=$("linkRecoveryCode").value.trim();
-  if(!/^[A-Za-z0-9_-]{40,50}$/.test(code)){status.textContent="Check the Recovery Code format.";return;}
+  const code=cleanRecoveryCode($("linkRecoveryCode").value);
+  if(!validRecoveryCode(code)){status.textContent="Recovery Code must be exactly 43 Base64URL characters. Detected length: "+code.length+".";return;}
   $("linkExistingVault").disabled=true;status.textContent="Verifying Recovery Code and linking your existing vault…";
   try{
    const recoveryBytes=unb64u(code),vaultId=hex(await digest(recoveryBytes));
@@ -1639,8 +1641,8 @@ document.getElementById("clear").onclick=()=>{
  $("copyRecoveryCode").onclick=async()=>{try{await navigator.clipboard.writeText($("recoveryCodeView").textContent);status.textContent="Recovery Code copied. Store it offline."; }catch(_){status.textContent="Select and copy the Recovery Code manually."; }};
  $("hideRecoveryCode").onclick=()=>{display.classList.add("memory-hidden");$("recoveryCodeView").textContent="";status.textContent="Recovery Code hidden. Keep your offline copy safe.";};
  $("recoverMemoryPin").onclick=async()=>{
-  const code=$("recoveryCodeInput").value.trim(),pin=$("newMemoryPin").value,confirmPin=$("newMemoryPinConfirm").value;
-  if(!/^[A-Za-z0-9_-]{40,50}$/.test(code)){status.textContent="Recovery Code format is invalid.";return;}
+  const code=cleanRecoveryCode($("recoveryCodeInput").value),pin=$("newMemoryPin").value,confirmPin=$("newMemoryPinConfirm").value;
+  if(!validRecoveryCode(code)){status.textContent="Recovery Code must be exactly 43 Base64URL characters. Detected length: "+code.length+".";return;}
   if(!validPin(pin)){status.textContent="New PIN must contain 6 to 12 digits.";return;}
   if(pin!==confirmPin){status.textContent="New PINs do not match.";return;}
   $("recoverMemoryPin").disabled=true;status.textContent="Verifying Recovery Code…";
