@@ -1644,8 +1644,46 @@ document.getElementById("clear").onclick=()=>{
     const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
     const body=document.createElement("p");body.textContent=record.content||"";
     const meta=document.createElement("small");meta.textContent="Saved "+new Date(Number(item.created_at)*1000).toLocaleString();
-    const del=document.createElement("button");del.type="button";del.textContent="DELETE";del.addEventListener("click",async()=>{if(!confirm("Delete this memory permanently?"))return;del.disabled=true;try{await request("items/delete",{memory_id:item.memory_id},sessionToken);await loadMemories();}catch(e){status.textContent="Delete failed: "+e.message;del.disabled=false;}});
-    card.append(heading,body,meta,del);list.append(card);
+    const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
+    const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";
+    const del=document.createElement("button");del.type="button";del.textContent="DELETE";
+    edit.addEventListener("click",()=>{
+     const titleInput=document.createElement("input");titleInput.type="text";titleInput.maxLength=100;titleInput.value=record.title||"";titleInput.setAttribute("aria-label","Memory title");titleInput.style.cssText="width:100%;margin:8px 0;padding:10px";
+     const contentInput=document.createElement("textarea");contentInput.rows=4;contentInput.maxLength=1000;contentInput.value=record.content||"";contentInput.setAttribute("aria-label","Memory content");contentInput.style.cssText="width:100%;margin:4px 0 8px;padding:10px";
+     const save=document.createElement("button");save.type="button";save.textContent="SAVE CHANGES";
+     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="CANCEL";
+     const editor=document.createElement("div");editor.append(titleInput,contentInput);
+     const editActions=document.createElement("div");editActions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";editActions.append(save,cancel);editor.append(editActions);
+     heading.replaceWith(editor);body.remove();actions.replaceChildren();card.insertBefore(editor,meta);
+     save.addEventListener("click",async()=>{
+      const title=titleInput.value.trim(),content=contentInput.value.trim();
+      if(!content){status.textContent="Memory content cannot be empty.";return;}
+      save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
+      let replacementId=null;
+      try{
+       const encrypted=await encryptRecord({...record,title,content,saved_at:record.saved_at||new Date().toISOString()});
+       const saved=await request("items/save",encrypted,sessionToken);
+       replacementId=saved.memory_id;
+       if(!replacementId)throw new Error("New encrypted copy was saved, but the server did not return its memory ID. Original memory was kept.");
+       try{
+        await request("items/delete",{memory_id:item.memory_id},sessionToken);
+       }catch(deleteError){
+        status.textContent="Updated copy saved, but the old copy could not be deleted. You may see both entries. Error: "+deleteError.message;
+        await loadMemories();return;
+       }
+       status.textContent="Memory updated. New encrypted copy saved and old copy deleted.";
+       await loadMemories();
+      }catch(error){
+       status.textContent=(replacementId?"Updated copy was saved; old copy may remain. ":"Update failed; original memory was kept. ")+error.message;
+       save.disabled=false;cancel.disabled=false;
+       await loadMemories();
+      }
+     });
+     cancel.addEventListener("click",()=>loadMemories());
+     titleInput.focus();
+    });
+    del.addEventListener("click",async()=>{if(!confirm("Delete this memory permanently?"))return;del.disabled=true;try{await request("items/delete",{memory_id:item.memory_id},sessionToken);await loadMemories();}catch(e){status.textContent="Delete failed: "+e.message;del.disabled=false;}});
+    actions.append(edit,del);card.append(heading,body,meta,actions);list.append(card);
    }
   }catch(error){list.textContent="Could not load memories: "+error.message;if(/session|locked/i.test(error.message))lockVault();}
  };
