@@ -1126,7 +1126,8 @@ if(msg.toolCall?.functionCalls){
     if(!collaborationResponse.ok||!collaborationData.reply){
      throw new Error(collaborationData.details||collaborationData.error||"Dual-AI collaboration failed.");
     }
-    responses.push({id:fc.id,name:fc.name,response:{success:true,reply:collaborationData.reply,provider:"chatgpt_gemini_collaboration"}});
+    if(collaborationData.provider==="gemini_fallback") setStatus("GEMINI FALLBACK · ONLINE");
+    responses.push({id:fc.id,name:fc.name,response:{success:true,reply:collaborationData.reply,provider:collaborationData.provider||"chatgpt_gemini_collaboration",fallback:!!collaborationData.fallback}});
    }
    else{
     throw new Error("Unknown JARVIS function.");
@@ -1411,7 +1412,7 @@ async function handleMessage(raw){
    throw new Error("HTTP "+response.status+": "+String(detail).slice(0,220));
   }
   if(!data.reply)throw new Error("Worker returned no AI reply.");
-  setStatus("JARVIS DUAL AI · ONLINE");
+  setStatus(data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":"JARVIS DUAL AI · ONLINE");
   if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
    socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"The ChatGPT and Gemini collaboration system has completed this request. Read the following final answer to the user faithfully. Do not add claims or change technical instructions:\n\n"+data.reply}]}],turnComplete:true}}));
    setStatus("JARVIS DUAL AI · SPEAKING");
