@@ -157,8 +157,15 @@ jobs:
           fi
           export JARVIS_KEYSTORE_FILE="$RUNNER_TEMP/jarvis-signing.jks"
 
-          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS"; then
-            echo "ERROR: Keystore, store password, or alias validation failed. The secret values were not printed."
+          echo "Checking aliases stored in the keystore (alias names are not passwords)..."
+          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD"; then
+            echo "ERROR: Keystore cannot be opened with the supplied store password."
+            exit 1
+          fi
+
+          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "ERROR: JARVIS_KEY_ALIAS does not match an alias in this keystore."
+            echo "Available alias names are listed above. Update only the JARVIS_KEY_ALIAS GitHub secret to the exact matching alias."
             exit 1
           fi
           echo "Saved keystore and alias validated."
