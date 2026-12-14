@@ -1387,9 +1387,9 @@ async function handleMessage(raw){
   return;
  }
 
- setStatus("JARVIS AI · THINKING...");
+ setStatus("JARVIS DUAL AI · THINKING...");
  try{
-  const response=await fetch(API_URL,{
+  const response=await fetch(API_URL+"collaborate",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify({message:message})
@@ -1397,7 +1397,7 @@ async function handleMessage(raw){
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||"AI request failed");
   if(!data.reply)throw new Error("No AI response");
-  setStatus("JARVIS AI · ONLINE");
+  setStatus("JARVIS DUAL AI · ONLINE");
   say(data.reply);
  }catch(error){
   console.error(error);
