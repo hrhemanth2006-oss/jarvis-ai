@@ -147,7 +147,7 @@ jobs:
           done
           echo "All four signing secrets are present."
 
-          if ! printf '%s' "$JARVIS_KEYSTORE_BASE64" | tr -d '\\r\\n ' | base64 --decode > "$RUNNER_TEMP/jarvis-signing.jks"; then
+          if ! printf '%s' "$JARVIS_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/jarvis-signing.jks"; then
             echo "ERROR: JARVIS_KEYSTORE_BASE64 is not valid Base64. Re-check the saved keystore encoding; do not change passwords."
             exit 1
           fi
