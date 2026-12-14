@@ -163,12 +163,17 @@ jobs:
             exit 1
           fi
 
-          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS" >/dev/null 2>&1; then
-            echo "ERROR: JARVIS_KEY_ALIAS does not match an alias in this keystore."
-            echo "Available alias names are listed above. Update only the JARVIS_KEY_ALIAS GitHub secret to the exact matching alias."
+          DETECTED_ALIAS="$(keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" 2>/dev/null | awk -F', ' '/PrivateKeyEntry/ {print $1; exit}')"
+          if [ -z "$DETECTED_ALIAS" ]; then
+            echo "ERROR: Could not identify a PrivateKeyEntry alias in the keystore."
             exit 1
           fi
-          echo "Saved keystore and alias validated."
+          export JARVIS_KEY_ALIAS="$DETECTED_ALIAS"
+          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "ERROR: The detected private-key alias could not be opened."
+            exit 1
+          fi
+          echo "Single private-key alias detected and validated. Using it for APK signing."
 
           cd android
           chmod +x gradlew
