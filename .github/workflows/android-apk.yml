@@ -73,7 +73,7 @@ jobs:
 
           for permission in permissions:
               if permission not in content:
-                  content = content.replace("<application", permission + "\\n    <application", 1)
+                  content = content.replace("<application", permission + "\n    <application", 1)
 
           queries = """    <queries>
               <package android:name="com.whatsapp" />
@@ -97,7 +97,7 @@ jobs:
           """
 
           if "<queries>" not in content:
-              content = content.replace("<application", queries + "\\n    <application", 1)
+              content = content.replace("<application", queries + "\n    <application", 1)
 
           path.write_text(content)
           print("Android permissions and WhatsApp queries configured.")
@@ -122,7 +122,7 @@ jobs:
           if "signingConfig signingConfigs.release" not in gradle_text:
               gradle_text = gradle_text.replace(
                   "        release {",
-                  "        release {\\n            signingConfig signingConfigs.release",
+                  "        release {\n            signingConfig signingConfigs.release",
                   1
               )
           if "signingConfig signingConfigs.release" not in gradle_text:
