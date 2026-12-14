@@ -136,7 +136,7 @@ jobs:
               raise SystemExit("Unexpected nested structure in release build type.")
           body = gradle_text[brace_pos + 1:next_close]
           if "signingConfig" not in body:
-              gradle_text = gradle_text[:brace_pos + 1] + "\\n            signingConfig signingConfigs.release" + gradle_text[brace_pos + 1:]
+              gradle_text = gradle_text[:brace_pos + 1] + "\n            signingConfig signingConfigs.release" + gradle_text[brace_pos + 1:]
 
           gradle.write_text(gradle_text)
           print("Release signing configuration added.")
