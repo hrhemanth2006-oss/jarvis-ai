@@ -125,17 +125,17 @@ jobs:
 
           # Attach the signing config only inside buildTypes.release.
           gradle_text = re.sub(
-              r"(?m)^([ \\t]*)signingConfig\\s+signingConfigs\\.release\\s*\\n",
+              r"(?m)^([ \t]*)signingConfig\s+signingConfigs\.release\s*\n",
               "",
               gradle_text
           )
-          pattern = r"(?m)^(\\s*)buildTypes\\s*\\{\\s*\\n(\\s*)release\\s*\\{"
+          pattern = r"(?m)^(\s*)buildTypes\s*\{\s*\n(\s*)release\s*\{"
           match = re.search(pattern, gradle_text)
           if not match:
               raise SystemExit("Could not find buildTypes.release block for signing configuration.")
           indent = match.group(2) + "    "
           insert_at = match.end()
-          gradle_text = gradle_text[:insert_at] + "\\n" + indent + "signingConfig signingConfigs.release" + gradle_text[insert_at:]
+          gradle_text = gradle_text[:insert_at] + "\n" + indent + "signingConfig signingConfigs.release" + gradle_text[insert_at:]
 
           gradle.write_text(gradle_text)
           print("Release signing configuration added.")
