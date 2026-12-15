@@ -306,7 +306,7 @@ export default {
         lastError="Gemini HTTP "+response.status+": "+providerMessage+" [server="+server+"; cf-ray="+ray+"; retry-after="+retryAfter+"]";
         if(response.status===524||![429,500,502,503,504].includes(response.status))break;
         const retryHeader=response.headers.get("retry-after");
-        const retrySeconds=retryHeader&&/^\\d+(?:\\.\\d+)?$/.test(retryHeader)?Number(retryHeader):0;
+        const retrySeconds=retryHeader&&/^\d+(?:\.\d+)?$/.test(retryHeader)?Number(retryHeader):0;
         responseRetryDelay=Math.min(3000,Math.max(1000,retrySeconds*1000,1000*Math.pow(2,attempt)));
        }
       }catch(error){
@@ -347,8 +347,8 @@ export default {
     if(geminiDraft){stages.groq_review="skipped";stages.gemini_review="skipped";stages.final_synthesis="skipped";return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,stages,warning:"Gemini answered independently because Groq was unavailable. No dual-AI cross-review or synthesis was completed.",reason:groqError},200,origin);}
     if(groqDraft){
      stages.gemini_review="skipped";stages.groq_review="skipped";stages.final_synthesis="skipped";
-     const safeGroqDraft=groqDraft.split(/\\n\\s*\\n/).filter(paragraph=>!/(gemini|two[- ]ai|cross[- ]review|collaborat(?:ion|ed|ing)|partner(?:ship|ed)?)/i.test(paragraph)).join("\\n\\n").trim();
-     const fallbackReply="[GROQ-ONLY FALLBACK: Gemini was unavailable. Only Groq generated this answer; no cross-review or dual-AI synthesis was completed.]\\n\\n"+(safeGroqDraft||"Groq generated an answer, but its text contained unsupported collaboration claims and was withheld. Please retry when Gemini is available.");
+     const safeGroqDraft=groqDraft.split(/\n\s*\n/).filter(paragraph=>!/(gemini|two[- ]ai|cross[- ]review|collaborat(?:ion|ed|ing)|partner(?:ship|ed)?)/i.test(paragraph)).join("\n\n").trim();
+     const fallbackReply="[GROQ-ONLY FALLBACK: Gemini was unavailable. Only Groq generated this answer; no cross-review or dual-AI synthesis was completed.]\n\n"+(safeGroqDraft||"Groq generated an answer, but its text contained unsupported collaboration claims and was withheld. Please retry when Gemini is available.");
      return json({reply:fallbackReply,provider:"groq_fallback",fallback:true,stages,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);
     }
     return json({error:"Both Groq and Gemini failed",groqError,geminiError,stages},502,origin);
