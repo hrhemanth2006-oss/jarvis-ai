@@ -287,20 +287,30 @@ export default {
     const geminiCall=async(prompt,systemText)=>{
      if(!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
      let lastError="Gemini request failed";
-     for(let attempt=0;attempt<3;attempt++){
+     for(let attempt=0;attempt<2;attempt++){
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),25000);
       try{
-       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:systemText||SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:900}})});
+       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:systemText||SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:900}}),signal:controller.signal});
        const data=await readGeminiResponse(response);
        if(response.ok){
         const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
         if(reply)return reply;
         lastError="Gemini returned an empty answer";
        }else{
-        lastError="Gemini HTTP "+response.status+": "+(data.error?.message||"Provider request failed");
-        if(![429,500,502,503,504].includes(response.status))break;
+        const providerMessage=data.error?.message||data.message||JSON.stringify(data).slice(0,1200)||"Provider request failed";
+        const server=response.headers.get("server")||"unknown";
+        const ray=response.headers.get("cf-ray")||"unavailable";
+        const retryAfter=response.headers.get("retry-after")||"none";
+        lastError="Gemini HTTP "+response.status+": "+providerMessage+" [server="+server+"; cf-ray="+ray+"; retry-after="+retryAfter+"]";
+        if(response.status===524||![429,500,502,503,504].includes(response.status))break;
        }
-      }catch(error){lastError=error?.message||String(error);}
-      if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+      }catch(error){
+       lastError=error?.name==="AbortError"?"Gemini request timed out after 25 seconds":(error?.message||String(error));
+      }finally{
+       clearTimeout(timer);
+      }
+      if(attempt===0)await new Promise(resolve=>setTimeout(resolve,500));
      }
      throw new Error(lastError);
     };
@@ -330,7 +340,7 @@ export default {
      }
     }
     if(geminiDraft){stages.groq_review="skipped";stages.gemini_review="skipped";stages.final_synthesis="skipped";return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,stages,warning:"Gemini answered independently because Groq was unavailable. No dual-AI cross-review or synthesis was completed.",reason:groqError},200,origin);}
-    if(groqDraft){stages.gemini_review="skipped";stages.groq_review="skipped";stages.final_synthesis="skipped";return json({reply:groqDraft,provider:"groq_fallback",fallback:true,stages,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);}
+    if(groqDraft){stages.gemini_review="skipped";stages.groq_review="skipped";stages.final_synthesis="skipped";return json({reply:"[GROQ-ONLY FALLBACK: Gemini was unavailable. No cross-review or dual-AI synthesis was completed.]\n\n"+groqDraft,provider:"groq_fallback",fallback:true,stages,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);}
     return json({error:"Both Groq and Gemini failed",groqError,geminiError,stages},502,origin);
    }catch(error){return json({error:"AI collaboration request failed",details:error?.message||String(error)},502,origin);}
   }
