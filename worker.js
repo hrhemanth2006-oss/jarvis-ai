@@ -289,7 +289,7 @@ export default {
      let lastError="Gemini request failed";
      for(let attempt=0;attempt<3;attempt++){
       try{
-       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:systemText||SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.3,maxOutputTokens:900}})});
+       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:systemText||SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:900}})});
        const data=await readGeminiResponse(response);
        if(response.ok){
         const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
@@ -349,13 +349,13 @@ export default {
         if(gr.ok&&gd.choices?.[0]?.message?.content) return json({reply:gd.choices[0].message.content,provider:"groq",model:GROQ_MODEL},200,origin);
         groqError=gd.error?.message||gd.message||"Groq returned no response";
       } catch(e) { groqError=e?.message||String(e); }
-      const fr=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.7,maxOutputTokens:1024}})});
+      const fr=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{maxOutputTokens:1024}})});
       const fd=await readGeminiResponse(fr);
       if(!fr.ok) return json({error:"Groq and Gemini fallback failed",groqError,details:fd.error?.message||JSON.stringify(fd)},fr.status,origin);
       const fallback=fd.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("").trim();
       return json({reply:fallback||"I could not generate a response.",provider:"gemini_fallback",groqError},200,origin);
     }
-    const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.7,maxOutputTokens:1024}})});
+    const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{maxOutputTokens:1024}})});
     const data=await readGeminiResponse(response);
     if(!response.ok) {
       const detail=data.error?.message||JSON.stringify(data);
