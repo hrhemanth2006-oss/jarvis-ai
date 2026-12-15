@@ -232,6 +232,24 @@ h1{
  margin:12px 0 5px;
  min-height:20px;
 }
+.collaboration-stages{
+  width:min(100%,420px);
+  margin:8px auto 4px;
+  padding:9px 11px;
+  border:1px solid #087da866;
+  border-radius:7px;
+  background:#041a29cc;
+  color:#9bc8d8;
+  text-align:left;
+  font-size:10px;
+  line-height:1.7;
+  letter-spacing:.5px;
+}
+.collaboration-stages[hidden]{display:none}
+.collaboration-stages .trace-title{color:#63eaff;font-weight:bold;letter-spacing:1.5px;margin-bottom:3px}
+.collaboration-stages .trace-completed{color:#72ffba}
+.collaboration-stages .trace-failed{color:#ff8888}
+.collaboration-stages .trace-skipped,.collaboration-stages .trace-unverified{color:#ffce79}
 .wave{
  height:36px;
  display:flex;
@@ -412,6 +430,7 @@ input::placeholder{color:#6389a2}
  </div>
  <div class="reactor-label">ARC REACTOR · POWER CORE</div>
  <div class="status" id="status">SYSTEM ONLINE · READY</div>
+ <div class="collaboration-stages" id="collaborationStages" aria-live="polite" hidden></div>
  <div class="wave">
   <i></i><i></i><i></i><i></i><i></i>
   <i></i><i></i><i></i><i></i><i></i>
@@ -808,6 +827,37 @@ if(text.includes("open whatsapp")){
 
 function setStatus(text){
  statusEl.textContent=text;
+}
+
+function renderCollaborationStages(stages){
+ const panel=document.getElementById("collaborationStages");
+ if(!panel)return;
+ panel.replaceChildren();
+ const heading=document.createElement("div");
+ heading.className="trace-title";
+ heading.textContent=stages?"COLLABORATION EXECUTION TRACE":"STAGE VERIFICATION UNAVAILABLE";
+ panel.appendChild(heading);
+ const items=[
+  ["gemini_draft","Gemini independent draft"],
+  ["groq_draft","Groq independent draft"],
+  ["groq_review","Groq review of Gemini"],
+  ["gemini_review","Gemini review of Groq"],
+  ["final_synthesis","Gemini final synthesis"]
+ ];
+ for(const [key,label] of items){
+  const state=stages&&typeof stages[key]==="string"?stages[key]:"unverified";
+  const line=document.createElement("div");
+  line.className="trace-"+state;
+  line.textContent=label+" · "+state.toUpperCase();
+  panel.appendChild(line);
+ }
+ if(!stages){
+  const note=document.createElement("div");
+  note.className="trace-unverified";
+  note.textContent="The final answer alone does not prove that both AI providers completed their stages.";
+  panel.appendChild(note);
+ }
+ panel.hidden=false;
 }
 
 function say(text){
@@ -1529,7 +1579,9 @@ async function handleMessage(raw){
    throw new Error("HTTP "+response.status+": "+String(detail).slice(0,220));
   }
   if(!data.reply)throw new Error("Worker returned no AI reply.");
-  setStatus(data.provider==="dual_ai"?"DUAL AI · CROSS-REVIEWED":data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":"AI · ONLINE");
+  renderCollaborationStages(data.stages);
+  const verifiedDual=data.provider==="dual_ai"&&data.stages&&["gemini_draft","groq_draft","groq_review","gemini_review","final_synthesis"].every(key=>data.stages[key]==="completed");
+  setStatus(verifiedDual?"DUAL AI · ALL 5 STAGES VERIFIED":data.provider==="dual_ai"?"DUAL AI · TRACE INCOMPLETE":data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":"AI · ONLINE");
   if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
    socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"The Groq and Gemini collaboration system has completed this request. Read the following final answer to the user faithfully. Do not add claims or change technical instructions:\n\n"+data.reply}]}],turnComplete:true}}));
    setStatus("JARVIS DUAL AI · SPEAKING");
