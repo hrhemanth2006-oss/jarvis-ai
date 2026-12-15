@@ -1,0 +1,372 @@
+const ALLOWED_ORIGINS = new Set(["https://hrhemanth2006-oss.github.io","https://localhost","http://localhost","capacitor://localhost"]);
+const LIVE_MODEL = "models/gemini-3.8-live";
+const TEXT_MODEL = "gemini-3.8-flash";
+const GROQ_MODEL = "openai/gpt-oss-120b";
+const SYSTEM_INSTRUCTION = `You are JARVIS, a personal AI assistant. Speak naturally and clearly. Understand Kannada and English and reply in the language the user uses. Keep answers concise and helpful. You do not directly control Android. The Android app performs phone actions only after permissions and user confirmation. Never claim an app was opened or a message was sent unless the Android app confirms it. For WhatsApp messages, the user must review the prepared message and tap Send.`;
+function corsHeaders(origin) {
+  const h={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"};
+  if(ALLOWED_ORIGINS.has(origin)) h["Access-Control-Allow-Origin"]=origin;
+  return h;
+}
+function json(data,status=200,origin="") {
+  return new Response(JSON.stringify(data),{status,headers:{...corsHeaders(origin),"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
+}
+async function readGeminiResponse(response) {
+  const raw=await response.text();
+  try{return JSON.parse(raw);}catch{return {error:{message:raw||"Invalid Gemini response"}};}
+}
+function decodeXml(value) {
+ let s=String(value||"").trim();
+ if(s.startsWith("<![CDATA[")&&s.endsWith("]]>")) s=s.slice(9,-3);
+ return s.replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'");
+}
+function rssItems(xml) {
+ const items=[];
+ let cursor=0;
+ while(items.length<8) {
+  const begin=xml.indexOf("<item>",cursor);
+  if(begin<0) break;
+  const finish=xml.indexOf("</item>",begin);
+  if(finish<0) break;
+  const block=xml.slice(begin+6,finish);
+  const get=(tag)=>{
+   const open=block.indexOf("<"+tag);
+   if(open<0) return "";
+   const contentStart=block.indexOf(">",open)+1;
+   const close=block.indexOf("</"+tag+">",contentStart);
+   return close<0?"":decodeXml(block.slice(contentStart,close));
+  };
+  const title=get("title"),link=get("link"),pubDate=get("pubDate"),source=get("source"),description=get("description");
+  if(title&&link) items.push({title,link,source:source||"News source",pubDate,description:description.replace(/<[^>]*>/g," ").replace(/&nbsp;/g," ").replace(/\s+/g," ").trim()});
+  cursor=finish+7;
+ }
+ return items;
+}
+export default {
+ async fetch(request,env) {
+  const origin=request.headers.get("Origin")||"";
+  if(origin&&!ALLOWED_ORIGINS.has(origin)) return json({error:"Forbidden origin"},403,"");
+  if(request.method==="OPTIONS") return new Response(null,{status:204,headers:corsHeaders(origin)});
+  const path=new URL(request.url).pathname;
+  if(request.method==="GET") {
+   if(path==="/"||path==="/health") return json({status:"online",assistant:"JARVIS",version:"9.2",newsSearch:true,groqConfigured:!!env.GROQ_API_KEY},200,origin);
+   return json({error:"Not found"},404,origin);
+  }
+  if(request.method!=="POST") return json({error:"Method not allowed"},405,origin);
+
+  if(path.startsWith("/memory/")) {
+   if(!env.MEMORY_DB) return json({error:"Memory database is unavailable"},503,origin);
+   let body; try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
+   const b64ok=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{12,200}$/.test(v);
+   const hexok=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
+   const now=Math.floor(Date.now()/1000);
+   if(path==="/memory/status"){
+    if(!hexok(body.vault_id))return json({error:"Invalid vault ID"},400,origin);
+    const row=await env.MEMORY_DB.prepare("SELECT vault_id FROM jarvis_vaults WHERE vault_id=?").bind(body.vault_id).first();
+    return json({exists:!!row},200,origin);
+   }
+   if(path==="/memory/setup"){
+    const fields=["pin_salt","pin_verifier","recovery_salt","recovery_verifier","wrapped_key_pin","wrapped_key_recovery","pin_wrap_iv","recovery_wrap_iv"];
+    if(!hexok(body.vault_id)||fields.some(k=>!b64ok(body[k])))return json({error:"Invalid memory vault setup data"},400,origin);
+    const exists=await env.MEMORY_DB.prepare("SELECT vault_id FROM jarvis_vaults WHERE vault_id=?").bind(body.vault_id).first();
+    if(exists)return json({error:"This memory vault already exists"},409,origin);
+    await env.MEMORY_DB.prepare("INSERT INTO jarvis_vaults (vault_id,pin_salt,pin_verifier,recovery_salt,recovery_verifier,wrapped_key_pin,wrapped_key_recovery,pin_wrap_iv,recovery_wrap_iv,created_at,updated_at,failed_attempts,locked_until) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0)")
+     .bind(body.vault_id,body.pin_salt,body.pin_verifier,body.recovery_salt,body.recovery_verifier,body.wrapped_key_pin,body.wrapped_key_recovery,body.pin_wrap_iv,body.recovery_wrap_iv,now,now).run();
+    return json({success:true,message:"Encrypted memory vault created"},201,origin);
+   }
+   if(path==="/memory/challenge"){
+    if(!hexok(body.vault_id))return json({error:"Invalid vault ID"},400,origin);
+    const row=await env.MEMORY_DB.prepare("SELECT vault_id,locked_until,recovery_salt,recovery_verifier,wrapped_key_recovery,recovery_wrap_iv FROM jarvis_vaults WHERE vault_id=?").bind(body.vault_id).first();
+    if(!row)return json({error:"Memory vault not found"},404,origin);
+    if(Number(row.locked_until||0)>now)return json({error:"Recovery is temporarily locked. Try again later."},429,origin);
+    const id=crypto.randomUUID(), bytes=crypto.getRandomValues(new Uint8Array(32));
+    const challenge=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+    await env.MEMORY_DB.prepare("INSERT INTO jarvis_auth_challenges (challenge_id,vault_id,challenge,expires_at,used) VALUES (?,?,?,?,0)").bind(id,body.vault_id,challenge,now+300).run();
+    return json({challenge_id:id,challenge,recovery_salt:row.recovery_salt,recovery_verifier:row.recovery_verifier,wrapped_key_recovery:row.wrapped_key_recovery,recovery_wrap_iv:row.recovery_wrap_iv},200,origin);
+   }
+   if(path==="/memory/recover"){
+    const keys=["vault_id","challenge_id","proof","pin_salt","pin_verifier","wrapped_key_pin","pin_wrap_iv"];
+    if(!hexok(body.vault_id)||keys.slice(1).some(k=>typeof body[k]!=="string"||body[k].length>512))return json({error:"Invalid recovery request"},400,origin);
+    const row=await env.MEMORY_DB.prepare("SELECT recovery_verifier,failed_attempts,locked_until FROM jarvis_vaults WHERE vault_id=?").bind(body.vault_id).first();
+    if(!row)return json({error:"Memory vault not found. Check the recovery code."},404,origin);
+    if(Number(row.locked_until||0)>now)return json({error:"Recovery is temporarily locked. Try again later."},429,origin);
+    const ch=await env.MEMORY_DB.prepare("SELECT challenge,expires_at,used FROM jarvis_auth_challenges WHERE challenge_id=? AND vault_id=?").bind(body.challenge_id,body.vault_id).first();
+    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<now)return json({error:"Recovery challenge expired. Start again."},400,origin);
+    let valid=false;
+    try{
+     const decodeB64u=s=>{let v=s.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
+     const keyBytes=decodeB64u(row.recovery_verifier);
+     const key=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+     const proof=decodeB64u(body.proof);
+     valid=await crypto.subtle.verify("HMAC",key,proof,new TextEncoder().encode(ch.challenge));
+    }catch(_){valid=false;}
+    if(!valid){
+     const fails=Number(row.failed_attempts||0)+1, lock=fails>=5?now+900:0;
+     await env.MEMORY_DB.prepare("UPDATE jarvis_vaults SET failed_attempts=?,locked_until=?,updated_at=? WHERE vault_id=?").bind(fails,lock,now,body.vault_id).run();
+     await env.MEMORY_DB.prepare("UPDATE jarvis_auth_challenges SET used=1 WHERE challenge_id=?").bind(body.challenge_id).run();
+     return json({error:"Recovery code is incorrect"},401,origin);
+    }
+    if(["pin_salt","pin_verifier","wrapped_key_pin","pin_wrap_iv"].some(k=>!b64ok(body[k])))return json({error:"Invalid new PIN data"},400,origin);
+    await env.MEMORY_DB.prepare("UPDATE jarvis_vaults SET pin_salt=?,pin_verifier=?,wrapped_key_pin=?,pin_wrap_iv=?,failed_attempts=0,locked_until=0,updated_at=? WHERE vault_id=?")
+     .bind(body.pin_salt,body.pin_verifier,body.wrapped_key_pin,body.pin_wrap_iv,now,body.vault_id).run();
+    await env.MEMORY_DB.prepare("UPDATE jarvis_auth_challenges SET used=1 WHERE challenge_id=?").bind(body.challenge_id).run();
+    return json({success:true,message:"PIN reset. Your encrypted memory key was rewrapped."},200,origin);
+   }
+
+   if(path==="/memory/unlock-challenge"){
+    if(!hexok(body.vault_id))return json({error:"Invalid vault ID"},400,origin);
+    const row=await env.MEMORY_DB.prepare("SELECT pin_salt,pin_verifier,wrapped_key_pin,pin_wrap_iv,locked_until FROM jarvis_vaults WHERE vault_id=?").bind(body.vault_id).first();
+    if(!row)return json({error:"Memory vault not found. Link your existing vault first."},404,origin);
+    if(Number(row.locked_until||0)>now)return json({error:"Memory vault is temporarily locked. Try again later."},429,origin);
+    const id=crypto.randomUUID(),bytes=crypto.getRandomValues(new Uint8Array(32));
+    const challenge=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+    await env.MEMORY_DB.prepare("INSERT INTO jarvis_auth_challenges (challenge_id,vault_id,challenge,expires_at,used) VALUES (?,?,?,?,0)").bind(id,body.vault_id,challenge,now+300).run();
+    return json({challenge_id:id,challenge,pin_salt:row.pin_salt,wrapped_key_pin:row.wrapped_key_pin,pin_wrap_iv:row.pin_wrap_iv},200,origin);
+   }
+   if(path==="/memory/unlock"){
+    if(!hexok(body.vault_id)||typeof body.challenge_id!=="string"||typeof body.proof!=="string"||body.proof.length>200)return json({error:"Invalid unlock request"},400,origin);
+    const row=await env.MEMORY_DB.prepare("SELECT pin_verifier,failed_attempts,locked_until FROM jarvis_vaults WHERE vault_id=?").bind(body.vault_id).first();
+    if(!row)return json({error:"Memory vault not found"},404,origin);
+    if(Number(row.locked_until||0)>now)return json({error:"Memory vault is temporarily locked. Try again later."},429,origin);
+    const ch=await env.MEMORY_DB.prepare("SELECT challenge,expires_at,used FROM jarvis_auth_challenges WHERE challenge_id=? AND vault_id=?").bind(body.challenge_id,body.vault_id).first();
+    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<now)return json({error:"Unlock challenge expired. Try again."},400,origin);
+    let valid=false;
+    try{
+     const decodeB64u=s=>{let v=s.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
+     const key=await crypto.subtle.importKey("raw",decodeB64u(row.pin_verifier),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+     valid=await crypto.subtle.verify("HMAC",key,decodeB64u(body.proof),new TextEncoder().encode(ch.challenge));
+    }catch(_){valid=false;}
+    await env.MEMORY_DB.prepare("UPDATE jarvis_auth_challenges SET used=1 WHERE challenge_id=?").bind(body.challenge_id).run();
+    if(!valid){
+     const fails=Number(row.failed_attempts||0)+1,lock=fails>=5?now+900:0;
+     await env.MEMORY_DB.prepare("UPDATE jarvis_vaults SET failed_attempts=?,locked_until=?,updated_at=? WHERE vault_id=?").bind(fails,lock,now,body.vault_id).run();
+     return json({error:"Incorrect PIN"},401,origin);
+    }
+    const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+    const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
+    const expires=now+43200;
+    await env.MEMORY_DB.prepare("INSERT INTO jarvis_sessions (token_hash,vault_id,expires_at) VALUES (?,?,?)").bind(tokenHash,body.vault_id,expires).run();
+    await env.MEMORY_DB.prepare("UPDATE jarvis_vaults SET failed_attempts=0,locked_until=0,updated_at=? WHERE vault_id=?").bind(now,body.vault_id).run();
+    return json({success:true,token,expires_at:expires},200,origin);
+   }
+   if(path==="/memory/items/list"||path==="/memory/items/save"||path==="/memory/items/delete"){
+    const auth=String(request.headers.get("Authorization")||"");
+    const tokenMatch=auth.match(/^Bearer ([a-f0-9]{64})$/);
+    if(!tokenMatch)return json({error:"Memory vault is locked. Enter your PIN."},401,origin);
+    const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(tokenMatch[1]))),b=>b.toString(16).padStart(2,"0")).join("");
+    const session=await env.MEMORY_DB.prepare("SELECT vault_id,expires_at FROM jarvis_sessions WHERE token_hash=?").bind(tokenHash).first();
+    if(!session||Number(session.expires_at)<now)return json({error:"Memory session expired. Unlock again."},401,origin);
+    if(path==="/memory/items/list"){
+     const result=await env.MEMORY_DB.prepare("SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=? ORDER BY updated_at DESC LIMIT 100").bind(session.vault_id).all();
+     return json({items:result.results||[]},200,origin);
+    }
+    if(path==="/memory/items/save"){
+     if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted memory item"},400,origin);
+     const id=crypto.randomUUID();
+     await env.MEMORY_DB.prepare("INSERT INTO jarvis_memories (memory_id,vault_id,encrypted_payload,iv,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(id,session.vault_id,body.encrypted_payload,body.iv,now,now).run();
+     return json({success:true,memory_id:id,created_at:now},201,origin);
+    }
+    if(typeof body.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(body.memory_id))return json({error:"Invalid memory ID"},400,origin);
+    const deleted=await env.MEMORY_DB.prepare("DELETE FROM jarvis_memories WHERE memory_id=? AND vault_id=?").bind(body.memory_id,session.vault_id).run();
+    return json({success:true,deleted:Number(deleted.meta?.changes||0)>0},200,origin);
+   }
+   return json({error:"Memory route not found"},404,origin);
+  }
+  if(path==="/contact-intent") {
+   if(!env.GROQ_API_KEY) return json({error:"GROQ_API_KEY is not configured"},503,origin);
+   try {
+    let body;
+    try { body=await request.json(); } catch { return json({error:"Invalid JSON request"},400,origin); }
+    const utterance=String(body?.utterance||"").trim().slice(0,500);
+    if(!utterance) return json({error:"Voice command is empty"},400,origin);
+    const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
+     method:"POST",
+     headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},
+     body:JSON.stringify({
+      model:GROQ_MODEL,
+      messages:[
+       {role:"system",content:"You extract Android call intents only. Understand Kannada and English. Return a JSON object with is_call boolean and contact_name string. For a clear request to call a person, set is_call true and extract only the saved contact name, removing command words and polite words. Otherwise set is_call false and contact_name empty. Never invent a name. Example mappings: call Rahul => Rahul; ರಾಹುಲ್ ಗೆ ಫೋನ್ ಮಾಡು => ರಾಹುಲ್; ಅಮ್ಮನಿಗೆ ಕರೆ ಮಾಡು => ಅಮ್ಮ."},
+       {role:"user",content:utterance}
+      ],
+      response_format:{type:"json_object"},
+      temperature:0,
+      max_completion_tokens:160
+     })
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok) return json({error:"Groq call-intent request failed",details:data.error?.message||"Provider error"},502,origin);
+    const raw=data.choices?.[0]?.message?.content||"{}";
+    let parsed;
+    try { parsed=JSON.parse(raw); } catch { return json({error:"Groq returned invalid intent JSON"},502,origin); }
+    const isCall=parsed.is_call===true;
+    const name=String(parsed.contact_name||"").trim().slice(0,100);
+    return json({success:true,is_call:isCall,contact_name:isCall?name:"",provider:"groq",model:GROQ_MODEL},200,origin);
+   } catch(error) {
+    return json({error:"Call-intent analysis failed",details:error?.message||String(error)},502,origin);
+   }
+  }
+  if(!env.GEMINI_API_KEY) return json({error:"GEMINI_API_KEY is missing"},500,origin);
+  if(path==="/token") {
+   try {
+    const now=Date.now();
+    const payload={uses:1,expireTime:new Date(now+30*60*1000).toISOString(),newSessionExpireTime:new Date(now+60*1000).toISOString()};
+    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify(payload)});
+    const data=await readGeminiResponse(response);
+    if(!response.ok) return json({error:"Gemini token creation failed",details:data.error?.message||JSON.stringify(data)},response.status,origin);
+    if(!data.name||typeof data.name!=="string") return json({error:"Gemini returned no token",details:JSON.stringify(data).slice(0,1000)},502,origin);
+    return json({token:data.name,model:LIVE_MODEL,status:"token_created"},200,origin);
+   } catch(error) {
+    return json({error:"Live token request failed",details:error?.message||String(error)},500,origin);
+   }
+  }
+  if(path==="/news") {
+   try {
+    let body;
+    try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
+    const rawTopic=String(body?.query||body?.topic||"").trim().slice(0,300);
+    const isKannada=/[\\u0C80-\\u0CFF]/.test(rawTopic);
+    const cleaned=rawTopic.replace(/\\b(latest|today'?s?|news|headlines|tell me|show me|please|jarvis|current affairs)\\b/gi," ")
+      .replace(/(ಇವತ್ತಿನ|ಇಂದಿನ|ಇತ್ತೀಚಿನ|ಸುದ್ದಿ|ಸುದ್ದಿಗಳು|ಸುದ್ದಿಗಳನ್ನು|ವಾರ್ತೆ|ನ್ಯೂಸ್|ಹೇಳು|ಹೇಳಿ|ತಿಳಿಸು|ತಿಳಿಸಿ|ಜಾರ್ವಿಸ್)/g," ")
+      .replace(/[,:;!?]+/g," ").replace(/\\s+/g," ").trim();
+    const hasTopic=!!cleaned;
+    let englishTopic=cleaned;
+    if(isKannada){
+      if(/ಕರ್ನಾಟಕ/.test(cleaned)&&/ರಾಜಕೀಯ/.test(cleaned)) englishTopic="Karnataka politics";
+      else if(/ಕರ್ನಾಟಕ/.test(cleaned)&&/(ಸರ್ಕಾರ|ಮುಖ್ಯಮಂತ್ರಿ|ವಿಧಾನಸಭೆ)/.test(cleaned)) englishTopic="Karnataka government";
+      else if(/ಕರ್ನಾಟಕ/.test(cleaned)&&/(ಹವಾಮಾನ|ಮಳೆ)/.test(cleaned)) englishTopic="Karnataka weather";
+      else if(/ಭಾರತ/.test(cleaned)&&/ರಾಜಕೀಯ/.test(cleaned)) englishTopic="India politics";
+      else if(/ಕ್ರಿಕೆಟ್/.test(cleaned)) englishTopic="India cricket";
+      else if(/ತಂತ್ರಜ್ಞಾನ/.test(cleaned)) englishTopic="technology news";
+    }
+    const terms=[...new Set([cleaned,englishTopic].filter(Boolean))];
+    const feeds=[];
+    for(const term of terms){
+      feeds.push("https://news.google.com/rss/search?q="+encodeURIComponent(term+" when:2d")+"&hl="+(isKannada?"kn":"en")+"-IN&gl=IN&ceid="+(isKannada?"IN:kn":"IN:en"));
+      feeds.push("https://www.bing.com/news/search?q="+encodeURIComponent(term)+"&format=rss&setlang="+(isKannada?"kn":"en")+"-IN&cc=IN");
+    }
+    if(!hasTopic)feeds.push("https://news.google.com/rss/search?q="+encodeURIComponent("India Karnataka latest news when:2d")+"&hl=en-IN&gl=IN&ceid=IN:en");
+    let items=[],provider="",lastError="";
+    for(const feedUrl of feeds){
+      try{
+        const controller=new AbortController();
+        const timer=setTimeout(()=>controller.abort(),9000);
+        const response=await fetch(feedUrl,{headers:{"Accept":"application/rss+xml, application/xml, text/xml","User-Agent":"Mozilla/5.0 (compatible; JARVIS-News/1.0)"},signal:controller.signal});
+        clearTimeout(timer);
+        if(!response.ok){lastError="HTTP "+response.status;continue;}
+        const parsed=rssItems(await response.text());
+        if(parsed.length){items=parsed;provider=feedUrl.includes("bing.com")?"Bing News RSS":"Google News RSS";break;}
+        lastError="Empty feed";
+      }catch(error){lastError=error?.message||String(error);}
+    }
+    if(!items.length)return json({error:hasTopic?"No recent matching news found for "+(englishTopic||cleaned)+". Try a broader topic.":"News providers unavailable. "+lastError},503,origin);
+    const chosen=items.slice(0,5);
+    const heading=isKannada?"ನೀವು ಕೇಳಿದ ವಿಷಯದ ಇತ್ತೀಚಿನ ಸುದ್ದಿಗಳು":"Latest news about "+(englishTopic||cleaned||"India and the world");
+    const lines=chosen.map((item,index)=>{
+      const summary=item.description?item.description.slice(0,420):"Full details are available at the source link.";
+      const date=item.pubDate?new Date(item.pubDate).toLocaleString(isKannada?"kn-IN":"en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Kolkata"}):"Date not provided";
+      return (index+1)+". "+item.title+". "+summary+" Source: "+item.source+". Published: "+date+".";
+    });
+    return json({reply:heading+". "+lines.join(" "),sources:chosen.map(item=>({title:item.title,source:item.source,url:item.link,published:item.pubDate})),news:true,provider},200,origin);
+   }catch(error){return json({error:"Live news retrieval failed: "+(error?.message||String(error))},503,origin);}
+  }
+
+  if(path==="/collaborate") {
+   try {
+    let body; try { body=await request.json(); } catch { return json({error:"Invalid JSON request"},400,origin); }
+    const message=String(body?.message||"").trim();
+    if(!message||message.length>4000) return json({error:"Message must contain 1 to 4000 characters"},400,origin);
+    const groqCall=async(messages)=>{
+     if(!env.GROQ_API_KEY) throw new Error("GROQ_API_KEY is not configured");
+     const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:GROQ_MODEL,messages,temperature:0.3,max_tokens:900})});
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok) throw new Error("Groq HTTP "+response.status+": "+(data.error?.message||"Provider request failed"));
+     const reply=data.choices?.[0]?.message?.content?.trim();
+     if(!reply) throw new Error("Groq returned an empty answer");
+     return reply;
+    };
+    const geminiCall=async(prompt,systemText)=>{
+     if(!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
+     let lastError="Gemini request failed";
+     for(let attempt=0;attempt<3;attempt++){
+      try{
+       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:systemText||SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.3,maxOutputTokens:900}})});
+       const data=await readGeminiResponse(response);
+       if(response.ok){
+        const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
+        if(reply)return reply;
+        lastError="Gemini returned an empty answer";
+       }else{
+        lastError="Gemini HTTP "+response.status+": "+(data.error?.message||"Provider request failed");
+        if(![429,500,502,503,504].includes(response.status))break;
+       }
+      }catch(error){lastError=error?.message||String(error);}
+      if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+     }
+     throw new Error(lastError);
+    };
+    let groqDraft="",geminiDraft="",groqError="",geminiError="";
+    const stages={gemini_draft:"running",groq_draft:"running",groq_review:"pending",gemini_review:"pending",final_synthesis:"pending"};
+    const initial=await Promise.allSettled([
+     groqCall([{role:"system",content:SYSTEM_INSTRUCTION+" You are Groq, the independent first analyst in a two-AI collaboration. Give a clear, technically careful answer. State assumptions and risks. Do not claim Gemini has reviewed your answer."},{role:"user",content:message}]),
+     geminiCall(message,SYSTEM_INSTRUCTION+" You are Gemini, the independent first analyst in a two-AI collaboration. Give your own answer, identify assumptions and risks. Do not claim Groq has reviewed your answer.")
+    ]);
+    if(initial[0].status==="fulfilled"){groqDraft=initial[0].value;stages.groq_draft="completed";}else{groqError=initial[0].reason?.message||String(initial[0].reason);stages.groq_draft="failed";}
+    if(initial[1].status==="fulfilled"){geminiDraft=initial[1].value;stages.gemini_draft="completed";}else{geminiError=initial[1].reason?.message||String(initial[1].reason);stages.gemini_draft="failed";}
+    if(groqDraft&&geminiDraft){
+     try{
+      stages.groq_review="running";
+      const groqReview=await groqCall([{role:"system",content:SYSTEM_INSTRUCTION+" You are Groq acting as a strict independent reviewer. Critique Gemini's draft against the original request. Find concrete mistakes, omissions, unsafe assumptions and disagreements. Do not merely agree. Do not invent facts."},{role:"user",content:"ORIGINAL REQUEST:\n"+message+"\n\nGEMINI DRAFT:\n"+geminiDraft}]);
+      stages.groq_review="completed";
+      stages.gemini_review="running";
+      const geminiReview=await geminiCall("Review Groq's draft against the original user request. Find concrete mistakes, omissions, unsafe assumptions, and disagreements. Do not merely agree. Return concise actionable review notes.\n\nORIGINAL REQUEST:\n"+message+"\n\nGROQ DRAFT:\n"+groqDraft,SYSTEM_INSTRUCTION+" You are Gemini acting as a strict independent reviewer. Critique the Groq draft accurately and do not invent facts.");
+      stages.gemini_review="completed";
+      stages.final_synthesis="running";
+      const finalReply=await geminiCall("Synthesize the final answer using both independent drafts and both reviews. Correct errors, resolve disagreements explicitly where useful, preserve uncertainty, and do not claim consensus when there is disagreement.\n\nORIGINAL USER REQUEST:\n"+message+"\n\nGROQ INITIAL DRAFT:\n"+groqDraft+"\n\nGEMINI INITIAL DRAFT:\n"+geminiDraft+"\n\nGROQ REVIEW OF GEMINI:\n"+groqReview+"\n\nGEMINI REVIEW OF GROQ:\n"+geminiReview,SYSTEM_INSTRUCTION+" You are Gemini, the final synthesizer in a two-AI collaboration. Produce one accurate, useful and direct answer.");
+      stages.final_synthesis="completed";
+      return json({reply:finalReply,provider:"dual_ai",fallback:false,stages,collaboration:{groq:{model:GROQ_MODEL,stage:"independent_answer_and_cross_review"},gemini:{model:TEXT_MODEL,stage:"independent_answer_review_and_final_synthesis"},cross_review:true,synthesis:true}},200,origin);
+     }catch(error){
+      for(const key of ["groq_review","gemini_review","final_synthesis"]){if(stages[key]==="running")stages[key]="failed";else if(stages[key]==="pending")stages[key]="skipped";}
+      return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,stages,warning:"Both AIs produced initial drafts, but cross-review or final synthesis failed. Gemini's independent answer is shown; no completed dual-AI synthesis is claimed.",reason:error?.message||String(error)},200,origin);
+     }
+    }
+    if(geminiDraft){stages.groq_review="skipped";stages.gemini_review="skipped";stages.final_synthesis="skipped";return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,stages,warning:"Gemini answered independently because Groq was unavailable. No dual-AI cross-review or synthesis was completed.",reason:groqError},200,origin);}
+    if(groqDraft){stages.gemini_review="skipped";stages.groq_review="skipped";stages.final_synthesis="skipped";return json({reply:groqDraft,provider:"groq_fallback",fallback:true,stages,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);}
+    return json({error:"Both Groq and Gemini failed",groqError,geminiError,stages},502,origin);
+   }catch(error){return json({error:"AI collaboration request failed",details:error?.message||String(error)},502,origin);}
+  }
+
+  if(path==="/"||path==="/chat") {
+   try {
+    let body;
+    try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
+    const message=String(body?.message||"").trim();
+    if(!message||message.length>4000) return json({error:"Message must contain 1 to 4000 characters"},400,origin);
+    if(env.GROQ_API_KEY) {
+      let groqError="";
+      try {
+        const gr=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:GROQ_MODEL,messages:[{role:"system",content:SYSTEM_INSTRUCTION},{role:"user",content:message}],temperature:0.7,max_completion_tokens:1024})});
+        const gd=await gr.json().catch(()=>({}));
+        if(gr.ok&&gd.choices?.[0]?.message?.content) return json({reply:gd.choices[0].message.content,provider:"groq",model:GROQ_MODEL},200,origin);
+        groqError=gd.error?.message||gd.message||"Groq returned no response";
+      } catch(e) { groqError=e?.message||String(e); }
+      const fr=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.7,maxOutputTokens:1024}})});
+      const fd=await readGeminiResponse(fr);
+      if(!fr.ok) return json({error:"Groq and Gemini fallback failed",groqError,details:fd.error?.message||JSON.stringify(fd)},fr.status,origin);
+      const fallback=fd.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("").trim();
+      return json({reply:fallback||"I could not generate a response.",provider:"gemini_fallback",groqError},200,origin);
+    }
+    const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.7,maxOutputTokens:1024}})});
+    const data=await readGeminiResponse(response);
+    if(!response.ok) {
+      const detail=data.error?.message||JSON.stringify(data);
+      return json({error:"Gemini text request failed: "+detail,details:detail},response.status,origin);
+    }
+    const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
+    return json({reply:reply||"I could not generate a response.",provider:"gemini"},200,origin);
+   } catch(error) {
+    return json({error:"AI chat request failed",details:error?.message||String(error)},500,origin);
+   }
+  }
+  return json({error:"Not found"},404,origin);
+ }
+};
