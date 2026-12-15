@@ -287,7 +287,8 @@ export default {
     const geminiCall=async(prompt,systemText)=>{
      if(!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
      let lastError="Gemini request failed";
-     for(let attempt=0;attempt<2;attempt++){
+     for(let attempt=0;attempt<3;attempt++){
+      let responseRetryDelay=0;
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),25000);
       try{
@@ -304,13 +305,17 @@ export default {
         const retryAfter=response.headers.get("retry-after")||"none";
         lastError="Gemini HTTP "+response.status+": "+providerMessage+" [server="+server+"; cf-ray="+ray+"; retry-after="+retryAfter+"]";
         if(response.status===524||![429,500,502,503,504].includes(response.status))break;
+        const retryHeader=response.headers.get("retry-after");
+        const retrySeconds=retryHeader&&/^\\d+(?:\\.\\d+)?$/.test(retryHeader)?Number(retryHeader):0;
+        responseRetryDelay=Math.min(3000,Math.max(1000,retrySeconds*1000,1000*Math.pow(2,attempt)));
        }
       }catch(error){
        lastError=error?.name==="AbortError"?"Gemini request timed out after 25 seconds":(error?.message||String(error));
+       responseRetryDelay=Math.min(2000,1000*Math.pow(2,attempt));
       }finally{
        clearTimeout(timer);
       }
-      if(attempt===0)await new Promise(resolve=>setTimeout(resolve,500));
+      if(attempt<2)await new Promise(resolve=>setTimeout(resolve,responseRetryDelay||1000*Math.pow(2,attempt)));
      }
      throw new Error(lastError);
     };
@@ -340,7 +345,12 @@ export default {
      }
     }
     if(geminiDraft){stages.groq_review="skipped";stages.gemini_review="skipped";stages.final_synthesis="skipped";return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,stages,warning:"Gemini answered independently because Groq was unavailable. No dual-AI cross-review or synthesis was completed.",reason:groqError},200,origin);}
-    if(groqDraft){stages.gemini_review="skipped";stages.groq_review="skipped";stages.final_synthesis="skipped";return json({reply:"[GROQ-ONLY FALLBACK: Gemini was unavailable. No cross-review or dual-AI synthesis was completed.]\n\n"+groqDraft,provider:"groq_fallback",fallback:true,stages,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);}
+    if(groqDraft){
+     stages.gemini_review="skipped";stages.groq_review="skipped";stages.final_synthesis="skipped";
+     const safeGroqDraft=groqDraft.split(/\\n\\s*\\n/).filter(paragraph=>!/(gemini|two[- ]ai|cross[- ]review|collaborat(?:ion|ed|ing)|partner(?:ship|ed)?)/i.test(paragraph)).join("\\n\\n").trim();
+     const fallbackReply="[GROQ-ONLY FALLBACK: Gemini was unavailable. Only Groq generated this answer; no cross-review or dual-AI synthesis was completed.]\\n\\n"+(safeGroqDraft||"Groq generated an answer, but its text contained unsupported collaboration claims and was withheld. Please retry when Gemini is available.");
+     return json({reply:fallbackReply,provider:"groq_fallback",fallback:true,stages,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);
+    }
     return json({error:"Both Groq and Gemini failed",groqError,geminiError,stages},502,origin);
    }catch(error){return json({error:"AI collaboration request failed",details:error?.message||String(error)},502,origin);}
   }
