@@ -829,36 +829,42 @@ function setStatus(text){
  statusEl.textContent=text;
 }
 
-function renderCollaborationStages(stages){
- const panel=document.getElementById("collaborationStages");
- if(!panel)return;
- panel.replaceChildren();
- const heading=document.createElement("div");
- heading.className="trace-title";
- heading.textContent=stages?"COLLABORATION EXECUTION TRACE":"STAGE VERIFICATION UNAVAILABLE";
- panel.appendChild(heading);
- const items=[
-  ["gemini_draft","Gemini independent draft"],
-  ["groq_draft","Groq independent draft"],
-  ["groq_review","Groq review of Gemini"],
-  ["gemini_review","Gemini review of Groq"],
-  ["final_synthesis","Gemini final synthesis"]
- ];
- for(const [key,label] of items){
-  const state=stages&&typeof stages[key]==="string"?stages[key]:"unverified";
-  const line=document.createElement("div");
-  line.className="trace-"+state;
-  line.textContent=label+" · "+state.toUpperCase();
-  panel.appendChild(line);
+function renderCollaborationStages(stages,diagnostic){
+  const panel=document.getElementById("collaborationStages");
+  if(!panel)return;
+  panel.replaceChildren();
+  const heading=document.createElement("div");
+  heading.className="trace-title";
+  heading.textContent=stages?"COLLABORATION EXECUTION TRACE":"STAGE VERIFICATION UNAVAILABLE";
+  panel.appendChild(heading);
+  const items=[
+   ["gemini_draft","Gemini independent draft"],
+   ["groq_draft","Groq independent draft"],
+   ["groq_review","Groq review of Gemini"],
+   ["gemini_review","Gemini review of Groq"],
+   ["final_synthesis","Gemini final synthesis"]
+  ];
+  for(const [key,label] of items){
+   const state=stages&&typeof stages[key]==="string"?stages[key]:"unverified";
+   const line=document.createElement("div");
+   line.className="trace-"+state;
+   line.textContent=label+" · "+state.toUpperCase();
+   panel.appendChild(line);
+  }
+  if(diagnostic){
+   const note=document.createElement("div");
+   note.className="trace-unverified";
+   note.textContent="Provider diagnostic: "+String(diagnostic).slice(0,600);
+   panel.appendChild(note);
+  }
+  if(!stages){
+   const note=document.createElement("div");
+   note.className="trace-unverified";
+   note.textContent="The final answer alone does not prove that both AI providers completed their stages.";
+   panel.appendChild(note);
+  }
+  panel.hidden=false;
  }
- if(!stages){
-  const note=document.createElement("div");
-  note.className="trace-unverified";
-  note.textContent="The final answer alone does not prove that both AI providers completed their stages.";
-  panel.appendChild(note);
- }
- panel.hidden=false;
-}
 
 function say(text){
   answer.textContent = text;
@@ -1579,7 +1585,7 @@ async function handleMessage(raw){
    throw new Error("HTTP "+response.status+": "+String(detail).slice(0,220));
   }
   if(!data.reply)throw new Error("Worker returned no AI reply.");
-  renderCollaborationStages(data.stages);
+  renderCollaborationStages(data.stages,data.reason||data.warning||data.geminiError||data.error||"");
   const verifiedDual=data.provider==="dual_ai"&&data.stages&&["gemini_draft","groq_draft","groq_review","gemini_review","final_synthesis"].every(key=>data.stages[key]==="completed");
   setStatus(verifiedDual?"DUAL AI · ALL 5 STAGES VERIFIED":data.provider==="dual_ai"?"DUAL AI · TRACE INCOMPLETE":data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":"AI · ONLINE");
   if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
