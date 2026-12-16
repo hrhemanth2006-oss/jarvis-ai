@@ -517,6 +517,8 @@ Good evening. JARVIS systems are ready. How may I assist you?
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
   <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
+  <button type="button" id="memoryLoadMore" class="memory-hidden">LOAD MORE MEMORIES</button>
+  <button type="button" id="revokeMemorySessions">REVOKE ALL DEVICE SESSIONS</button>
   <button type="button" id="lockMemoryVault">LOCK MEMORY VAULT</button>
   <div id="memoryList" aria-live="polite"></div>
  </div>
@@ -1694,89 +1696,102 @@ document.getElementById("clear").onclick=()=>{
   const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
   return JSON.parse(dec.decode(plain));
  };
- const loadMemories=async()=>{
+ let memoryCursor=null,memoryHasMore=false,memoryLoading=false;
+ const loadMemories=async(append=false)=>{
   if(!sessionToken||!activeDek)return;
-  const list=$("memoryList");list.textContent="Loading encrypted memories…";
+  if(memoryLoading)return;
+  memoryLoading=true;
+  const list=$("memoryList"),more=$("memoryLoadMore");
+  if(!append){memoryCursor=null;memoryHasMore=false;list.textContent="Loading encrypted memories…";more.classList.add("memory-hidden");}
+  else{more.disabled=true;more.textContent="LOADING…";}
   try{
-   const result=await request("items/list",{},sessionToken);list.replaceChildren();
-   if(!result.items||!result.items.length){list.textContent="No saved memories yet.";return;}
-   for(const item of result.items){
-    const record=await decryptRecord(item),card=document.createElement("div");card.className="panel corner";
-    const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
-    const body=document.createElement("p");body.textContent=record.content||"";
-    const meta=document.createElement("small");meta.textContent="Saved "+new Date(Number(item.created_at)*1000).toLocaleString();
-    const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
-    const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";
-    const del=document.createElement("button");del.type="button";del.textContent="DELETE";
-    edit.addEventListener("click",()=>{
-     const titleInput=document.createElement("input");titleInput.type="text";titleInput.maxLength=100;titleInput.value=record.title||"";titleInput.setAttribute("aria-label","Memory title");titleInput.style.cssText="width:100%;margin:8px 0;padding:10px";
-     const contentInput=document.createElement("textarea");contentInput.rows=4;contentInput.maxLength=1000;contentInput.value=record.content||"";contentInput.setAttribute("aria-label","Memory content");contentInput.style.cssText="width:100%;margin:4px 0 8px;padding:10px";
-     const save=document.createElement("button");save.type="button";save.textContent="SAVE CHANGES";
-     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="CANCEL";
-     const editor=document.createElement("div");editor.append(titleInput,contentInput);
-     const editActions=document.createElement("div");editActions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";editActions.append(save,cancel);editor.append(editActions);
-     heading.replaceWith(editor);body.remove();actions.replaceChildren();card.insertBefore(editor,meta);
-     save.addEventListener("click",async()=>{
-      const title=titleInput.value.trim(),content=contentInput.value.trim();
-      if(!content){status.textContent="Memory content cannot be empty.";return;}
-      save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
-      let replacementId=null;
-      try{
-       const encrypted=await encryptRecord({...record,title,content,saved_at:record.saved_at||new Date().toISOString()});
-       const saved=await request("items/save",encrypted,sessionToken);
-       replacementId=saved.memory_id;
-       if(!replacementId)throw new Error("New encrypted copy was saved, but the server did not return its memory ID. Original memory was kept.");
-       try{
-        await request("items/delete",{memory_id:item.memory_id},sessionToken);
-       }catch(deleteError){
-        status.textContent="Updated copy saved, but the old copy could not be deleted. You may see both entries. Error: "+deleteError.message;
-        await loadMemories();return;
-       }
-       status.textContent="Memory updated. New encrypted copy saved and old copy deleted.";
-       await loadMemories();
-      }catch(error){
-       status.textContent=(replacementId?"Updated copy was saved; old copy may remain. ":"Update failed; original memory was kept. ")+error.message;
-       save.disabled=false;cancel.disabled=false;
-       await loadMemories();
-      }
-     });
-     cancel.addEventListener("click",()=>loadMemories());
-     titleInput.focus();
-    });
-    del.addEventListener("click",async()=>{if(!confirm("Delete this memory permanently?"))return;del.disabled=true;try{await request("items/delete",{memory_id:item.memory_id},sessionToken);await loadMemories();}catch(e){status.textContent="Delete failed: "+e.message;del.disabled=false;}});
-    actions.append(edit,del);card.append(heading,body,meta,actions);list.append(card);
+   const result=await request("items/list",{limit:50,cursor:append?memoryCursor:null},sessionToken);
+   if(!append)list.replaceChildren();
+   if(!result.items||!result.items.length){
+    if(!append)list.textContent="No saved memories yet.";
+    memoryHasMore=false;more.classList.add("memory-hidden");return;
    }
-  }catch(error){list.textContent="Could not load memories: "+error.message;if(/session|locked/i.test(error.message))lockVault();}
+   for(const item of result.items){
+    try{
+     const record=await decryptRecord(item),card=document.createElement("div");card.className="panel corner";
+     const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
+     const body=document.createElement("p");body.textContent=record.content||"";
+     const meta=document.createElement("small");meta.textContent="Saved "+new Date(Number(item.created_at)*1000).toLocaleString();
+     const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
+     const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";
+     const del=document.createElement("button");del.type="button";del.textContent="DELETE";
+     edit.addEventListener("click",()=>{
+      const titleInput=document.createElement("input");titleInput.type="text";titleInput.maxLength=100;titleInput.value=record.title||"";titleInput.setAttribute("aria-label","Memory title");titleInput.style.cssText="width:100%;margin:8px 0;padding:10px";
+      const contentInput=document.createElement("textarea");contentInput.rows=4;contentInput.maxLength=5000;contentInput.value=record.content||"";contentInput.setAttribute("aria-label","Memory content");contentInput.style.cssText="width:100%;margin:4px 0 8px;padding:10px";
+      const save=document.createElement("button");save.type="button";save.textContent="SAVE CHANGES";
+      const cancel=document.createElement("button");cancel.type="button";cancel.textContent="CANCEL";
+      const editor=document.createElement("div");editor.append(titleInput,contentInput);
+      const editActions=document.createElement("div");editActions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";editActions.append(save,cancel);editor.append(editActions);
+      heading.replaceWith(editor);body.remove();actions.replaceChildren();card.insertBefore(editor,meta);
+      save.addEventListener("click",async()=>{
+       const title=titleInput.value.trim(),content=contentInput.value.trim();
+       if(!content){status.textContent="Memory content cannot be empty.";return;}
+       save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
+       try{
+        const encrypted=await encryptRecord({...record,title,content,updated_at:new Date().toISOString()});
+        await request("items/replace",{...encrypted,memory_id:item.memory_id},sessionToken);
+        status.textContent="Memory updated atomically. The previous encrypted record was replaced.";
+        await loadMemories();
+       }catch(error){
+        status.textContent="Update failed; original memory was preserved. "+error.message;
+        save.disabled=false;cancel.disabled=false;
+       }
+      });
+      cancel.addEventListener("click",()=>loadMemories());
+      titleInput.focus();
+     });
+     del.addEventListener("click",async()=>{if(!confirm("Delete this memory permanently?"))return;del.disabled=true;try{await request("items/delete",{memory_id:item.memory_id},sessionToken);await loadMemories();}catch(e){status.textContent="Delete failed: "+e.message;del.disabled=false;}});
+     actions.append(edit,del);card.append(heading,body,meta,actions);list.append(card);
+    }catch(error){
+     const warning=document.createElement("p");warning.textContent="One encrypted memory could not be decrypted and was skipped.";list.append(warning);
+     console.warn("Encrypted memory integrity check failed; content was not logged.",error);
+    }
+   }
+   memoryCursor=result.next_cursor||null;memoryHasMore=Boolean(result.has_more&&memoryCursor);
+   if(memoryHasMore){more.classList.remove("memory-hidden");more.disabled=false;more.textContent="LOAD MORE MEMORIES";}
+   else more.classList.add("memory-hidden");
+  }catch(error){
+   if(!append)list.textContent="Could not load memories: "+error.message;
+   else status.textContent="Could not load the next memory page: "+error.message;
+   if(/session|locked|expired/i.test(error.message))lockVault();
+  }finally{memoryLoading=false;if(more.disabled){more.disabled=false;more.textContent="LOAD MORE MEMORIES";}}
  };
  const memoryTokens=value=>String(value||"").toLocaleLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]{2,}/gu)||[];
  const recallMemories=async query=>{
   if(!activeDek||!sessionToken)return {available:false,memories:[],error:"Memory vault is locked. Unlock Memory Power to recall saved memories."};
   const queryText=String(query||"").trim();
-  const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]).has(w)))];
+  const stopwords=new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]);
+  const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!stopwords.has(w)))];
   if(!queryWords.length)return {available:true,memories:[]};
   try{
-   const result=await request("items/list",{},sessionToken),ranked=[];
-   for(const item of result.items||[]){
-    try{
-     const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
-     let score=0;
-     for(const word of queryWords){
-      if(titleWords.includes(word))score+=4;
-      if(bodyWords.includes(word))score+=2;
-     }
-     const haystack=(title+" "+content).toLocaleLowerCase();
-     if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
-     if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0});
-    }catch(error){console.warn("Skipping an unreadable encrypted memory:",error);}
-   }
+   const ranked=[];let cursor=null,pages=0;
+   do{
+    const result=await request("items/list",{limit:100,cursor},sessionToken);
+    for(const item of result.items||[]){
+     try{
+      const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
+      let score=0;
+      for(const word of queryWords){if(titleWords.includes(word))score+=4;if(bodyWords.includes(word))score+=2;}
+      const haystack=(title+" "+content).toLocaleLowerCase();
+      if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
+      if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0,category:record.category||"uncategorized"});
+     }catch(error){console.warn("Skipping an unreadable encrypted memory record.",error);}
+    }
+    cursor=result.next_cursor||null;pages++;
+   }while(cursor&&pages<200);
    ranked.sort((a,b)=>b.score-a.score||b.updated_at-a.updated_at);
    const memories=[];let remaining=2600;
    for(const item of ranked.slice(0,5)){
     if(remaining<=0)break;
     const title=item.title.slice(0,100),content=item.content.slice(0,Math.min(700,remaining));
-    memories.push({title,content});remaining-=title.length+content.length;
+    memories.push({title,content,category:item.category});remaining-=title.length+content.length;
    }
-   return {available:true,memories};
+   return {available:true,memories,partial:!!cursor,scanned_pages:pages};
   }catch(error){
    if(/session|locked|expired/i.test(error.message||""))lockVault();
    return {available:false,memories:[],error:error.message||"Memory recall failed."};
