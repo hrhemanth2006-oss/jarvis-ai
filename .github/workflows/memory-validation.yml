@@ -3,9 +3,11 @@ on:
   push:
     branches:
       - feature/advanced-memory-power
+      - feature/on-device-semantic-memory
     paths:
       - worker.js
       - index.html
+      - memory-semantic.js
       - .github/workflows/memory-validation.yml
   pull_request:
     branches:
@@ -22,6 +24,8 @@ jobs:
           node-version: 22
       - name: Check Cloudflare Worker JavaScript syntax
         run: node --input-type=module --check < worker.js
+      - name: Check on-device semantic module syntax
+        run: node --check memory-semantic.js
       - name: Check inline frontend JavaScript syntax
         run: |
           node <<'NODE'
