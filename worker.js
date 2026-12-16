@@ -178,7 +178,7 @@ export default {
      if(hasMore&&items.length){
       const last=items[items.length-1];
       const raw=btoa(JSON.stringify({updated_at:Number(last.updated_at),memory_id:last.memory_id}));
-      nextCursor=raw.replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+      nextCursor=raw.split("+").join("-").split("/").join("_").replace(/=+$/g,"");
      }
      return json({items,next_cursor:nextCursor,has_more:hasMore,page_size:limit},200,origin);
     }
