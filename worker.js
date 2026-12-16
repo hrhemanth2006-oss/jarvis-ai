@@ -288,7 +288,8 @@ export default {
     const geminiCall=async(prompt,systemText)=>{
      if(!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
      let lastError="Gemini request failed";
-     for(let attempt=0;attempt<3;attempt++){
+     const maxGeminiAttempts=4;
+    for(let attempt=0;attempt<maxGeminiAttempts;attempt++){
       let responseRetryDelay=0;
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),25000);
@@ -313,16 +314,25 @@ export default {
         if(dailyFreeTierQuota){geminiQuotaExhausted=true;break;}
         if(response.status===524||![429,500,502,503,504].includes(response.status))break;
         const retryHeader=response.headers.get("retry-after");
-        const retrySeconds=retryHeader&&/^\d+(?:\.\d+)?$/.test(retryHeader)?Number(retryHeader):0;
-        responseRetryDelay=Math.min(3000,Math.max(1000,retrySeconds*1000,1000*Math.pow(2,attempt)));
+        let retryAfterMs=0;
+        if(retryHeader){
+         if(/^\d+(?:\.\d+)?$/.test(retryHeader))retryAfterMs=Number(retryHeader)*1000;
+         else{
+          const retryDate=Date.parse(retryHeader);
+          if(Number.isFinite(retryDate))retryAfterMs=Math.max(0,retryDate-Date.now());
+         }
+        }
+        const exponentialBackoff=Math.min(8000,1500*Math.pow(2,attempt));
+        const jitter=Math.floor(Math.random()*501);
+        responseRetryDelay=Math.min(10000,Math.max(1000,retryAfterMs,exponentialBackoff+jitter));
        }
       }catch(error){
        lastError=error?.name==="AbortError"?"Gemini request timed out after 25 seconds":(error?.message||String(error));
-       responseRetryDelay=Math.min(2000,1000*Math.pow(2,attempt));
+       responseRetryDelay=Math.min(8000,1500*Math.pow(2,attempt)+Math.floor(Math.random()*501));
       }finally{
        clearTimeout(timer);
       }
-      if(attempt<2)await new Promise(resolve=>setTimeout(resolve,responseRetryDelay||1000*Math.pow(2,attempt)));
+      if(attempt<maxGeminiAttempts-1)await new Promise(resolve=>setTimeout(resolve,responseRetryDelay||1500*Math.pow(2,attempt)+Math.floor(Math.random()*501)));
      }
      throw new Error(lastError);
     };
