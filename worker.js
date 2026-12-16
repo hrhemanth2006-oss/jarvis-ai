@@ -289,7 +289,7 @@ export default {
      if(!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
      let lastError="Gemini request failed";
      const GEMINI_TIMEOUT_MS=45000;
-     const maxGeminiAttempts=2;
+     const maxGeminiAttempts=3;
     for(let attempt=0;attempt<maxGeminiAttempts;attempt++){
       let responseRetryDelay=0;
       const controller=new AbortController();
@@ -309,7 +309,7 @@ export default {
         const server=response.headers.get("server")||"unknown";
         const ray=response.headers.get("cf-ray")||"unavailable";
         const retryAfter=response.headers.get("retry-after")||"none";
-        lastError="Gemini HTTP "+response.status+": "+providerMessage+" [server="+server+"; cf-ray="+ray+"; retry-after="+retryAfter+"]";
+        lastError="Gemini HTTP "+response.status+" on attempt "+(attempt+1)+"/"+maxGeminiAttempts+": "+providerMessage+" [server="+server+"; cf-ray="+ray+"; retry-after="+retryAfter+"]";
         const quotaEvidence=(providerMessage+" "+JSON.stringify(data.error?.details||[])).toLowerCase();
         const dailyFreeTierQuota=response.status===429&&(
          (quotaEvidence.includes("generate_content_free_tier_requests")&&/(per day|requests per day|daily)/.test(quotaEvidence))||
