@@ -532,6 +532,9 @@ Good evening. JARVIS systems are ready. How may I assist you?
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
   <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
+  <button type="button" id="exportMemoryBackup">EXPORT ENCRYPTED BACKUP</button>
+  <button type="button" id="importMemoryBackup">IMPORT ENCRYPTED BACKUP</button>
+  <input type="file" id="memoryBackupFile" accept="application/json,.json" class="memory-hidden">
   <button type="button" id="memoryLoadMore" class="memory-hidden">LOAD MORE MEMORIES</button>
   <button type="button" id="revokeMemorySessions">REVOKE ALL DEVICE SESSIONS</button>
   <button type="button" id="lockMemoryVault">LOCK MEMORY VAULT</button>
@@ -1893,6 +1896,48 @@ document.getElementById("clear").onclick=()=>{
  };
  $("refreshMemories").onclick=()=>loadMemories(false);
  $("memoryLoadMore").onclick=()=>loadMemories(true);
+ $("exportMemoryBackup").onclick=async()=>{
+  if(!sessionToken||!activeDek){status.textContent="Unlock Memory Power before exporting.";return;}
+  const button=$("exportMemoryBackup");button.disabled=true;status.textContent="Collecting encrypted memory pages…";
+  try{
+   const records=[];let cursor=null;
+   do{
+    const page=await request("items/list",{limit:100,cursor},sessionToken);
+    records.push(...(page.items||[]));cursor=page.next_cursor||null;
+   }while(cursor);
+   const backup={format:"jarvis-encrypted-memory-backup",version:1,vault_id:localStorage.getItem("jarvis_memory_vault_id"),exported_at:new Date().toISOString(),records};
+   const blob=new Blob([JSON.stringify(backup)],{type:"application/json"});
+   const url=URL.createObjectURL(blob),anchor=document.createElement("a");
+   anchor.href=url;anchor.download="jarvis-memory-backup-"+new Date().toISOString().slice(0,10)+".json";
+   document.body.append(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url);
+   status.textContent="Encrypted backup exported: "+records.length+" records. Keep the file private; it still requires your original vault key.";
+  }catch(error){status.textContent="Backup export failed: "+error.message;}
+  finally{button.disabled=false;}
+ };
+ $("importMemoryBackup").onclick=()=>{if(!sessionToken||!activeDek){status.textContent="Unlock Memory Power before importing.";return;}$("memoryBackupFile").click();};
+ $("memoryBackupFile").addEventListener("change",async event=>{
+  const file=event.target.files?.[0];event.target.value="";
+  if(!file)return;
+  if(file.size>25*1024*1024){status.textContent="Backup file exceeds the 25 MB import limit.";return;}
+  const button=$("importMemoryBackup");button.disabled=true;status.textContent="Checking encrypted backup…";
+  try{
+   const backup=JSON.parse(await file.text());
+   const vaultId=localStorage.getItem("jarvis_memory_vault_id");
+   if(backup.format!=="jarvis-encrypted-memory-backup"||backup.version!==1||backup.vault_id!==vaultId||!Array.isArray(backup.records))throw new Error("This is not a backup for the currently linked vault.");
+   if(!backup.records.length){status.textContent="Backup contains no memory records.";return;}
+   if(!confirm("Import "+backup.records.length+" encrypted records? Existing records with matching IDs will be skipped."))return;
+   let imported=0,skipped=0;
+   for(let offset=0;offset<backup.records.length;offset+=50){
+    const batch=backup.records.slice(offset,offset+50);
+    const result=await request("items/import",{vault_id:vaultId,items:batch},sessionToken);
+    imported+=Number(result.imported||0);skipped+=Number(result.skipped||0);
+    status.textContent="Restoring encrypted backup… "+Math.min(offset+50,backup.records.length)+"/"+backup.records.length;
+   }
+   status.textContent="Backup restore finished. Imported "+imported+" records; skipped "+skipped+" existing records.";
+   await loadMemories(false);
+  }catch(error){status.textContent="Backup import failed: "+error.message;}
+  finally{button.disabled=false;}
+ });
  $("revokeMemorySessions").onclick=async()=>{
   if(!confirm("Revoke every active JARVIS Memory session on all devices? You will need to unlock again."))return;
   $("revokeMemorySessions").disabled=true;status.textContent="Revoking all memory sessions…";
