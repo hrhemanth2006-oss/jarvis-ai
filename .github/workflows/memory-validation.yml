@@ -28,14 +28,14 @@ jobs:
           const fs = require('node:fs');
           const { execFileSync } = require('node:child_process');
           const html = fs.readFileSync('index.html', 'utf8');
-          const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
             .map(match => match[1])
             .filter(source => source.trim().length > 0);
           if (scripts.length === 0) throw new Error('No inline scripts found in index.html');
           scripts.forEach((source, index) => {
-            const file = `/tmp/jarvis-inline-${index}.js`;
+            const file = \`/tmp/jarvis-inline-\${index}.js\`;
             fs.writeFileSync(file, source);
             execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
           });
-          console.log(`Validated ${scripts.length} inline script(s).`);
+          console.log(\`Validated \${scripts.length} inline script(s).\`);
           NODE
