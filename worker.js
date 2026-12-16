@@ -149,7 +149,7 @@ export default {
     await env.MEMORY_DB.prepare("UPDATE jarvis_vaults SET failed_attempts=0,locked_until=0,updated_at=? WHERE vault_id=?").bind(now,body.vault_id).run();
     return json({success:true,token,expires_at:expires},200,origin);
    }
-   if(path==="/memory/items/list"||path==="/memory/items/save"||path==="/memory/items/delete"||path==="/memory/items/replace"||path==="/memory/sessions/revoke-all"){
+   if(path==="/memory/items/list"||path==="/memory/items/save"||path==="/memory/items/delete"||path==="/memory/items/version"||path==="/memory/sessions/revoke-all"){
     const auth=String(request.headers.get("Authorization")||"");
     const tokenMatch=auth.match(/^Bearer ([a-f0-9]{64})$/);
     if(!tokenMatch)return json({error:"Memory vault is locked. Enter your PIN."},401,origin);
@@ -186,16 +186,18 @@ export default {
      const deleted=await env.MEMORY_DB.prepare("DELETE FROM jarvis_sessions WHERE vault_id=?").bind(session.vault_id).run();
      return json({success:true,revoked:Number(deleted.meta?.changes||0)},200,origin);
     }
-    if(path==="/memory/items/replace"){
-     if(typeof body.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(body.memory_id))return json({error:"Invalid original memory ID"},400,origin);
-     if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted replacement"},400,origin);
-     const replacementId=crypto.randomUUID();
+    if(path==="/memory/items/version"){
+     const uuid=value=>typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value);
+     if(!uuid(body.memory_id)||!uuid(body.old_memory_id)||body.memory_id===body.old_memory_id)return json({error:"Invalid memory version identifiers"},400,origin);
+     if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv)||
+        typeof body.historical_encrypted_payload!=="string"||body.historical_encrypted_payload.length<20||body.historical_encrypted_payload.length>100000||!b64ok(body.historical_iv))return json({error:"Invalid encrypted memory version data"},400,origin);
      const inserted=env.MEMORY_DB.prepare("INSERT INTO jarvis_memories (memory_id,vault_id,encrypted_payload,iv,created_at,updated_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM jarvis_memories WHERE memory_id=? AND vault_id=?)")
-      .bind(replacementId,session.vault_id,body.encrypted_payload,body.iv,now,now,body.memory_id,session.vault_id);
-     const removed=env.MEMORY_DB.prepare("DELETE FROM jarvis_memories WHERE memory_id=? AND vault_id=?").bind(body.memory_id,session.vault_id);
-     const results=await env.MEMORY_DB.batch([inserted,removed]);
-     if(Number(results?.[0]?.meta?.changes||0)!==1)return json({error:"Original memory was not found; no replacement was made"},404,origin);
-     return json({success:true,memory_id:replacementId,replaced_memory_id:body.memory_id,created_at:now},200,origin);
+      .bind(body.memory_id,session.vault_id,body.encrypted_payload,body.iv,now,now,body.old_memory_id,session.vault_id);
+     const archived=env.MEMORY_DB.prepare("UPDATE jarvis_memories SET encrypted_payload=?,iv=? WHERE memory_id=? AND vault_id=?")
+      .bind(body.historical_encrypted_payload,body.historical_iv,body.old_memory_id,session.vault_id);
+     const results=await env.MEMORY_DB.batch([inserted,archived]);
+     if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1)return json({error:"Original memory could not be versioned; no history change was committed"},404,origin);
+     return json({success:true,memory_id:body.memory_id,historical_memory_id:body.old_memory_id,created_at:now},200,origin);
     }
     if(path==="/memory/items/save"){
      if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted memory item"},400,origin);
