@@ -532,6 +532,8 @@ Good evening. JARVIS systems are ready. How may I assist you?
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
   <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
+  <button type="button" id="enableSemanticMemory">DOWNLOAD & ENABLE PRIVATE SEMANTIC SEARCH</button>
+  <p id="semanticMemoryStatus" role="status">Semantic model is optional. Enable it to download the multilingual model to this device; memory text is never sent to an AI provider for embeddings.</p>
   <button type="button" id="exportMemoryBackup">EXPORT ENCRYPTED BACKUP</button>
   <button type="button" id="importMemoryBackup">IMPORT ENCRYPTED BACKUP</button>
   <input type="file" id="memoryBackupFile" accept="application/json,.json" class="memory-hidden">
@@ -1666,7 +1668,7 @@ document.getElementById("clear").onclick=()=>{
  const showUnlock=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.remove("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showLink=()=>{link.classList.remove("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
- const lockVault=()=>{activeDek=null;sessionToken=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
+ const lockVault=()=>{activeDek=null;sessionToken=null;if(window.jarvisSemanticMemory)window.jarvisSemanticMemory.clear();tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
  const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
  const cleanRecoveryCode=value=>String(value||"").normalize("NFKC").replace(/[\\s\\u200B-\\u200D\\uFEFF\\u2060]/g,"");
  const validRecoveryCode=code=>/^[A-Za-z0-9_-]{43}$/.test(code);
@@ -1703,6 +1705,7 @@ document.getElementById("clear").onclick=()=>{
   activeDek=new Uint8Array(dek);sessionToken=auth.token;
   showTools();status.textContent="Vault unlocked. Memory content is encrypted on this device.";
   await loadMemories();
+  if(localStorage.getItem("jarvis_semantic_enabled")==="1"&&window.jarvisSemanticMemory)window.jarvisSemanticMemory.load().catch(()=>{});
  };
  const encryptRecord=async(value)=>{
   if(!activeDek)throw new Error("Unlock the memory vault first.");
@@ -1815,11 +1818,15 @@ document.getElementById("clear").onclick=()=>{
       score+=Math.max(0,1-ageDays/365);
       if(record.status!=="historical")score+=2;
       if(record.memory_type==="procedural"&&/(how|steps|workflow|ಹೇಗೆ|ಹಂತ)/i.test(queryText))score+=2;
-      if(score>0)ranked.push({title,content,score,updated_at:updatedAt,category:record.category||"uncategorized",memory_type:record.memory_type||"semantic",status:record.status||"current"});
+      if(score>0||(window.jarvisSemanticMemory&&window.jarvisSemanticMemory.isLoaded()))ranked.push({title,content,score,updated_at:updatedAt,category:record.category||"uncategorized",memory_type:record.memory_type||"semantic",status:record.status||"current"});
      }catch(error){console.warn("Skipping an unreadable encrypted memory record.",error);}
     }
     cursor=result.next_cursor||null;pages++;
    }while(cursor);
+   if(window.jarvisSemanticMemory&&window.jarvisSemanticMemory.isLoaded()){
+    const semanticScores=await window.jarvisSemanticMemory.rank(queryText,ranked);
+    for(let i=0;i<ranked.length;i++)ranked[i].score+=Math.max(0,Number(semanticScores[i])||0)*10;
+   }
    ranked.sort((a,b)=>b.score-a.score||b.updated_at-a.updated_at);
    const memories=[];let remaining=2600;
    for(const item of ranked.slice(0,5)){
@@ -1834,6 +1841,13 @@ document.getElementById("clear").onclick=()=>{
   }
  };
  window.jarvisRecallMemories=recallMemories;
+ $("enableSemanticMemory").onclick=async()=>{
+  const button=$("enableSemanticMemory");
+  if(!window.jarvisSemanticMemory){$("semanticMemoryStatus").textContent="Semantic module is still loading. Try again in a moment.";return;}
+  button.disabled=true;$("semanticMemoryStatus").textContent="Preparing private multilingual semantic search…";
+  try{localStorage.setItem("jarvis_semantic_enabled","1");await window.jarvisSemanticMemory.load();$("semanticMemoryStatus").textContent="Private semantic search is enabled on this device. Decrypted memory text and embeddings are not uploaded.";}catch(error){$("semanticMemoryStatus").textContent="Could not load the local model. Existing keyword search still works. "+(error.message||error);}
+  finally{button.disabled=false;}
+ };
  $("linkExistingVault").onclick=linkVault;
  $("showNewVault").onclick=()=>{link.classList.add("memory-hidden");setup.classList.remove("memory-hidden");status.textContent="Create a new vault only if you do not already have one.";};
  $("cancelNewVault").onclick=showLink;
@@ -1977,5 +1991,6 @@ document.getElementById("clear").onclick=()=>{
 })();;
 updateButtons();
 </script>
+<script type="module" src="./memory-semantic.js"></script>
 </body>
 </html>
