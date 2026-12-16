@@ -1824,8 +1824,13 @@ document.getElementById("clear").onclick=()=>{
     cursor=result.next_cursor||null;pages++;
    }while(cursor);
    if(window.jarvisSemanticMemory&&window.jarvisSemanticMemory.isLoaded()){
-    const semanticScores=await window.jarvisSemanticMemory.rank(queryText,ranked);
-    for(let i=0;i<ranked.length;i++)ranked[i].score+=Math.max(0,Number(semanticScores[i])||0)*10;
+    try{
+     const semanticScores=await window.jarvisSemanticMemory.rank(queryText,ranked);
+     if(semanticScores.length===ranked.length)for(let i=0;i<ranked.length;i++)ranked[i].score+=Math.max(0,Number(semanticScores[i])||0)*10;
+    }catch(semanticError){
+     console.warn("Local semantic ranking failed; using encrypted-memory keyword ranking.",semanticError);
+     const semanticStatus=$("semanticMemoryStatus");if(semanticStatus)semanticStatus.textContent="Semantic ranking failed for this search. Keyword recall remains available.";
+    }
    }
    ranked.sort((a,b)=>b.score-a.score||b.updated_at-a.updated_at);
    const memories=[];let remaining=2600;
