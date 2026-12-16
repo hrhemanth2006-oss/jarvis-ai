@@ -333,8 +333,12 @@ export default {
       }catch(error){
        const elapsedMs=Date.now()-attemptStartedAt;
        if(error?.name==="AbortError"){
-        lastError="Gemini request timed out after "+Math.round(GEMINI_TIMEOUT_MS/1000)+" seconds during "+requestPhase+" (elapsed "+elapsedMs+" ms)";
-        break;
+        lastError="Gemini request timed out after "+Math.round(GEMINI_TIMEOUT_MS/1000)+" seconds during "+requestPhase+" (elapsed "+elapsedMs+" ms; prompt_chars="+prompt.length+"; system_chars="+String(systemText||SYSTEM_INSTRUCTION).length+"; attempt="+(attempt+1)+"/"+maxGeminiAttempts+")";
+        if(attempt<maxGeminiAttempts-1){
+         responseRetryDelay=2000+Math.floor(Math.random()*501);
+        }else{
+         break;
+        }
        }
        lastError="Gemini "+requestPhase+" failed after "+elapsedMs+" ms: "+(error?.message||String(error));
        responseRetryDelay=Math.min(8000,1500*Math.pow(2,attempt)+Math.floor(Math.random()*501));
