@@ -293,9 +293,12 @@ export default {
     for(let attempt=0;attempt<maxGeminiAttempts;attempt++){
       let responseRetryDelay=0;
       const controller=new AbortController();
+      const attemptStartedAt=Date.now();
+      let requestPhase="fetch";
       const timer=setTimeout(()=>controller.abort(),GEMINI_TIMEOUT_MS);
       try{
        const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:systemText||SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:900}}),signal:controller.signal});
+       requestPhase="read_response_body";
        const data=await readGeminiResponse(response);
        if(response.ok){
         const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
@@ -328,11 +331,12 @@ export default {
         responseRetryDelay=Math.min(10000,Math.max(1000,retryAfterMs,exponentialBackoff+jitter));
        }
       }catch(error){
+       const elapsedMs=Date.now()-attemptStartedAt;
        if(error?.name==="AbortError"){
-        lastError="Gemini request timed out after "+Math.round(GEMINI_TIMEOUT_MS/1000)+" seconds";
+        lastError="Gemini request timed out after "+Math.round(GEMINI_TIMEOUT_MS/1000)+" seconds during "+requestPhase+" (elapsed "+elapsedMs+" ms)";
         break;
        }
-       lastError=error?.message||String(error);
+       lastError="Gemini "+requestPhase+" failed after "+elapsedMs+" ms: "+(error?.message||String(error));
        responseRetryDelay=Math.min(8000,1500*Math.pow(2,attempt)+Math.floor(Math.random()*501));
       }finally{
        clearTimeout(timer);
