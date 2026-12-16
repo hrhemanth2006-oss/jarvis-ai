@@ -56,6 +56,17 @@ export default {
 
   if(path.startsWith("/memory/")) {
    if(!env.MEMORY_DB) return json({error:"Memory database is unavailable"},503,origin);
+   const authRoute=/\\/(setup|challenge|recover|unlock-challenge|unlock)$/.test(path);
+   const clientIp=request.headers.get("CF-Connecting-IP")||"unknown";
+   const rateNow=Math.floor(Date.now()/1000),rateWindow=Math.floor(rateNow/60)*60;
+   const rateDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(clientIp+"|"+(authRoute?"auth":"api"))));
+   const rateKey=Array.from(rateDigest,b=>b.toString(16).padStart(2,"0")).join("");
+   await env.MEMORY_DB.prepare("INSERT INTO jarvis_memory_rate_limits (rate_key,window_start,request_count,updated_at) VALUES (?,?,1,?) ON CONFLICT(rate_key) DO UPDATE SET request_count=CASE WHEN jarvis_memory_rate_limits.window_start=excluded.window_start THEN jarvis_memory_rate_limits.request_count+1 ELSE 1 END,window_start=excluded.window_start,updated_at=excluded.updated_at")
+    .bind(rateKey,rateWindow,rateNow).run();
+   const rateRow=await env.MEMORY_DB.prepare("SELECT request_count FROM jarvis_memory_rate_limits WHERE rate_key=?").bind(rateKey).first();
+   const rateLimit=authRoute?12:180;
+   if(Number(rateRow?.request_count||0)>rateLimit)return json({error:"Too many memory requests. Wait one minute and try again."},429,origin);
+   if(Math.random()<0.01)await env.MEMORY_DB.prepare("DELETE FROM jarvis_memory_rate_limits WHERE updated_at<?").bind(rateNow-3600).run();
    let body; try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
    const b64ok=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{12,200}$/.test(v);
    const hexok=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
