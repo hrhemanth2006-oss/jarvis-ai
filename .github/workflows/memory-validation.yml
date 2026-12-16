@@ -1,0 +1,45 @@
+name: Validate JARVIS Memory Power
+on:
+  push:
+    branches:
+      - feature/advanced-memory-power
+      - feature/on-device-semantic-memory
+    paths:
+      - worker.js
+      - index.html
+      - memory-semantic.js
+      - .github/workflows/memory-validation.yml
+  pull_request:
+    branches:
+      - main
+jobs:
+  syntax-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Cloudflare Worker JavaScript syntax
+        run: node --input-type=module --check < worker.js
+      - name: Check on-device semantic module syntax
+        run: node --check memory-semantic.js
+      - name: Check inline frontend JavaScript syntax
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { execFileSync } = require('node:child_process');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+            .map(match => match[1])
+            .filter(source => source.trim().length > 0);
+          if (scripts.length === 0) throw new Error('No inline scripts found in index.html');
+          scripts.forEach((source, index) => {
+            const file = '/tmp/jarvis-inline-' + index + '.js';
+            fs.writeFileSync(file, source);
+            execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
+          });
+          console.log('Validated ' + scripts.length + ' inline script(s).');
+          NODE

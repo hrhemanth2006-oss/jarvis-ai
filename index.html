@@ -514,9 +514,31 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <button type="button" id="dismissMemorySuggestion">DISMISS</button>
   </div>
   <input id="memoryNoteTitle" maxlength="100" placeholder="Memory title">
+  <label for="memoryNoteType">MEMORY TYPE</label>
+  <select id="memoryNoteType">
+   <option value="semantic">Semantic · Durable facts and preferences</option>
+   <option value="episodic">Episodic · Events and project history</option>
+   <option value="procedural">Procedural · Approved workflows</option>
+  </select>
+  <label for="memoryNoteCategory">CATEGORY</label>
+  <select id="memoryNoteCategory">
+   <option value="preferences">Preferences</option>
+   <option value="personal_instructions">Personal instructions</option>
+   <option value="projects">Projects</option>
+   <option value="decisions">Decisions</option>
+   <option value="important_facts">Important facts</option>
+   <option value="task_history">Task history</option>
+  </select>
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
   <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
+  <button type="button" id="enableSemanticMemory">DOWNLOAD & ENABLE PRIVATE SEMANTIC SEARCH</button>
+  <p id="semanticMemoryStatus" role="status">Semantic model is optional. Enable it to download the multilingual model to this device; memory text is never sent to an AI provider for embeddings.</p>
+  <button type="button" id="exportMemoryBackup">EXPORT ENCRYPTED BACKUP</button>
+  <button type="button" id="importMemoryBackup">IMPORT ENCRYPTED BACKUP</button>
+  <input type="file" id="memoryBackupFile" accept="application/json,.json" class="memory-hidden">
+  <button type="button" id="memoryLoadMore" class="memory-hidden">LOAD MORE MEMORIES</button>
+  <button type="button" id="revokeMemorySessions">REVOKE ALL DEVICE SESSIONS</button>
   <button type="button" id="lockMemoryVault">LOCK MEMORY VAULT</button>
   <div id="memoryList" aria-live="polite"></div>
  </div>
@@ -1646,7 +1668,7 @@ document.getElementById("clear").onclick=()=>{
  const showUnlock=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.remove("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showLink=()=>{link.classList.remove("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
- const lockVault=()=>{activeDek=null;sessionToken=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
+ const lockVault=()=>{activeDek=null;sessionToken=null;if(window.jarvisSemanticMemory)window.jarvisSemanticMemory.clear();tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
  const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
  const cleanRecoveryCode=value=>String(value||"").normalize("NFKC").replace(/[\\s\\u200B-\\u200D\\uFEFF\\u2060]/g,"");
  const validRecoveryCode=code=>/^[A-Za-z0-9_-]{43}$/.test(code);
@@ -1683,6 +1705,7 @@ document.getElementById("clear").onclick=()=>{
   activeDek=new Uint8Array(dek);sessionToken=auth.token;
   showTools();status.textContent="Vault unlocked. Memory content is encrypted on this device.";
   await loadMemories();
+  if(localStorage.getItem("jarvis_semantic_enabled")==="1"&&window.jarvisSemanticMemory)window.jarvisSemanticMemory.load().catch(()=>{});
  };
  const encryptRecord=async(value)=>{
   if(!activeDek)throw new Error("Unlock the memory vault first.");
@@ -1694,95 +1717,142 @@ document.getElementById("clear").onclick=()=>{
   const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
   return JSON.parse(dec.decode(plain));
  };
- const loadMemories=async()=>{
+ let memoryCursor=null,memoryHasMore=false,memoryLoading=false;
+ const loadMemories=async(append=false)=>{
   if(!sessionToken||!activeDek)return;
-  const list=$("memoryList");list.textContent="Loading encrypted memories…";
+  if(memoryLoading)return;
+  memoryLoading=true;
+  const list=$("memoryList"),more=$("memoryLoadMore");
+  if(!append){memoryCursor=null;memoryHasMore=false;list.textContent="Loading encrypted memories…";more.classList.add("memory-hidden");}
+  else{more.disabled=true;more.textContent="LOADING…";}
   try{
-   const result=await request("items/list",{},sessionToken);list.replaceChildren();
-   if(!result.items||!result.items.length){list.textContent="No saved memories yet.";return;}
-   for(const item of result.items){
-    const record=await decryptRecord(item),card=document.createElement("div");card.className="panel corner";
-    const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
-    const body=document.createElement("p");body.textContent=record.content||"";
-    const meta=document.createElement("small");meta.textContent="Saved "+new Date(Number(item.created_at)*1000).toLocaleString();
-    const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
-    const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";
-    const del=document.createElement("button");del.type="button";del.textContent="DELETE";
-    edit.addEventListener("click",()=>{
-     const titleInput=document.createElement("input");titleInput.type="text";titleInput.maxLength=100;titleInput.value=record.title||"";titleInput.setAttribute("aria-label","Memory title");titleInput.style.cssText="width:100%;margin:8px 0;padding:10px";
-     const contentInput=document.createElement("textarea");contentInput.rows=4;contentInput.maxLength=1000;contentInput.value=record.content||"";contentInput.setAttribute("aria-label","Memory content");contentInput.style.cssText="width:100%;margin:4px 0 8px;padding:10px";
-     const save=document.createElement("button");save.type="button";save.textContent="SAVE CHANGES";
-     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="CANCEL";
-     const editor=document.createElement("div");editor.append(titleInput,contentInput);
-     const editActions=document.createElement("div");editActions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";editActions.append(save,cancel);editor.append(editActions);
-     heading.replaceWith(editor);body.remove();actions.replaceChildren();card.insertBefore(editor,meta);
-     save.addEventListener("click",async()=>{
-      const title=titleInput.value.trim(),content=contentInput.value.trim();
-      if(!content){status.textContent="Memory content cannot be empty.";return;}
-      save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
-      let replacementId=null;
-      try{
-       const encrypted=await encryptRecord({...record,title,content,saved_at:record.saved_at||new Date().toISOString()});
-       const saved=await request("items/save",encrypted,sessionToken);
-       replacementId=saved.memory_id;
-       if(!replacementId)throw new Error("New encrypted copy was saved, but the server did not return its memory ID. Original memory was kept.");
-       try{
-        await request("items/delete",{memory_id:item.memory_id},sessionToken);
-       }catch(deleteError){
-        status.textContent="Updated copy saved, but the old copy could not be deleted. You may see both entries. Error: "+deleteError.message;
-        await loadMemories();return;
-       }
-       status.textContent="Memory updated. New encrypted copy saved and old copy deleted.";
-       await loadMemories();
-      }catch(error){
-       status.textContent=(replacementId?"Updated copy was saved; old copy may remain. ":"Update failed; original memory was kept. ")+error.message;
-       save.disabled=false;cancel.disabled=false;
-       await loadMemories();
-      }
-     });
-     cancel.addEventListener("click",()=>loadMemories());
-     titleInput.focus();
-    });
-    del.addEventListener("click",async()=>{if(!confirm("Delete this memory permanently?"))return;del.disabled=true;try{await request("items/delete",{memory_id:item.memory_id},sessionToken);await loadMemories();}catch(e){status.textContent="Delete failed: "+e.message;del.disabled=false;}});
-    actions.append(edit,del);card.append(heading,body,meta,actions);list.append(card);
+   const result=await request("items/list",{limit:50,cursor:append?memoryCursor:null},sessionToken);
+   if(!append)list.replaceChildren();
+   if(!result.items||!result.items.length){
+    if(!append)list.textContent="No saved memories yet.";
+    memoryHasMore=false;more.classList.add("memory-hidden");return;
    }
-  }catch(error){list.textContent="Could not load memories: "+error.message;if(/session|locked/i.test(error.message))lockVault();}
+   for(const item of result.items){
+    try{
+     const record=await decryptRecord(item),card=document.createElement("div");card.className="panel corner";
+     const isHistorical=record.status==="historical";
+     const heading=document.createElement("strong");heading.textContent=(isHistorical?"[HISTORICAL v"+(Number(record.version)||1)+"] ":"")+(record.title||"Untitled memory");
+     const body=document.createElement("p");body.textContent=record.content||"";
+     const meta=document.createElement("small");meta.textContent=(record.memory_type||"semantic")+" · "+(record.category||"uncategorized")+" · "+(isHistorical?"Historical version · ":"Saved ")+new Date(Number(item.created_at)*1000).toLocaleString();
+     const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
+     const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";edit.disabled=isHistorical;if(isHistorical)edit.title="Historical versions are read-only.";
+     const del=document.createElement("button");del.type="button";del.textContent="DELETE";
+     edit.addEventListener("click",()=>{
+      const titleInput=document.createElement("input");titleInput.type="text";titleInput.maxLength=100;titleInput.value=record.title||"";titleInput.setAttribute("aria-label","Memory title");titleInput.style.cssText="width:100%;margin:8px 0;padding:10px";
+      const contentInput=document.createElement("textarea");contentInput.rows=4;contentInput.maxLength=5000;contentInput.value=record.content||"";contentInput.setAttribute("aria-label","Memory content");contentInput.style.cssText="width:100%;margin:4px 0 8px;padding:10px";
+      const save=document.createElement("button");save.type="button";save.textContent="SAVE CHANGES";
+      const cancel=document.createElement("button");cancel.type="button";cancel.textContent="CANCEL";
+      const editor=document.createElement("div");editor.append(titleInput,contentInput);
+      const editActions=document.createElement("div");editActions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";editActions.append(save,cancel);editor.append(editActions);
+      heading.replaceWith(editor);body.remove();actions.replaceChildren();card.insertBefore(editor,meta);
+      save.addEventListener("click",async()=>{
+       const title=titleInput.value.trim(),content=contentInput.value.trim();
+       if(!content){status.textContent="Memory content cannot be empty.";return;}
+       save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
+       try{
+        const newMemoryId=crypto.randomUUID(),changedAt=new Date().toISOString();
+        const currentRecord={...record,title,content,status:"current",version:(Number(record.version)||1)+1,supersedes:item.memory_id,updated_at:changedAt};
+        const historicalRecord={...record,status:"historical",superseded_by:newMemoryId,history_saved_at:changedAt};
+        const encrypted=await encryptRecord(currentRecord),historical=await encryptRecord(historicalRecord);
+        await request("items/version",{memory_id:newMemoryId,old_memory_id:item.memory_id,...encrypted,historical_encrypted_payload:historical.encrypted_payload,historical_iv:historical.iv},sessionToken);
+        status.textContent="Memory updated. The previous encrypted version was preserved in history.";
+        await loadMemories();
+       }catch(error){
+        status.textContent="Update failed; original memory was preserved. "+error.message;
+        save.disabled=false;cancel.disabled=false;
+       }
+      });
+      cancel.addEventListener("click",()=>loadMemories());
+      titleInput.focus();
+     });
+     del.addEventListener("click",async()=>{if(!confirm("Delete this memory permanently?"))return;del.disabled=true;try{await request("items/delete",{memory_id:item.memory_id},sessionToken);await loadMemories();}catch(e){status.textContent="Delete failed: "+e.message;del.disabled=false;}});
+     actions.append(edit,del);card.append(heading,body,meta,actions);list.append(card);
+    }catch(error){
+     const warning=document.createElement("p");warning.textContent="One encrypted memory could not be decrypted and was skipped.";list.append(warning);
+     console.warn("Encrypted memory integrity check failed; content was not logged.",error);
+    }
+   }
+   memoryCursor=result.next_cursor||null;memoryHasMore=Boolean(result.has_more&&memoryCursor);
+   if(memoryHasMore){more.classList.remove("memory-hidden");more.disabled=false;more.textContent="LOAD MORE MEMORIES";}
+   else more.classList.add("memory-hidden");
+  }catch(error){
+   if(!append)list.textContent="Could not load memories: "+error.message;
+   else status.textContent="Could not load the next memory page: "+error.message;
+   if(/session|locked|expired/i.test(error.message))lockVault();
+  }finally{memoryLoading=false;if(more.disabled){more.disabled=false;more.textContent="LOAD MORE MEMORIES";}}
  };
  const memoryTokens=value=>String(value||"").toLocaleLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]{2,}/gu)||[];
  const recallMemories=async query=>{
   if(!activeDek||!sessionToken)return {available:false,memories:[],error:"Memory vault is locked. Unlock Memory Power to recall saved memories."};
   const queryText=String(query||"").trim();
-  const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]).has(w)))];
+  const stopwords=new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]);
+  const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!stopwords.has(w)))];
   if(!queryWords.length)return {available:true,memories:[]};
+  const bilingualSynonyms={
+   "memory":["ನೆನಪು","ಸ್ಮರಣೆ","remember"],"ನೆನಪು":["memory","remember","ಸ್ಮರಣೆ"],"ಸ್ಮರಣೆ":["memory","ನೆನಪು"],
+   "project":["ಯೋಜನೆ","ಕೆಲಸ"],"ಯೋಜನೆ":["project","ಕೆಲಸ"],"preference":["ಇಷ್ಟ","ಆದ್ಯತೆ"],"ಇಷ್ಟ":["preference","ಆದ್ಯತೆ"],
+   "call":["ಕರೆ","ಫೋನ್"],"ಕರೆ":["call","phone"],"phone":["ಫೋನ್","ಕರೆ"],"save":["ಉಳಿಸು","ಸಂಗ್ರಹಿಸು"],"ಉಳಿಸು":["save","ಸಂಗ್ರಹಿಸು"],
+   "delete":["ಅಳಿಸು","ತೆಗೆದುಹಾಕು"],"ಅಳಿಸು":["delete","ತೆಗೆದುಹಾಕು"],"workflow":["ವಿಧಾನ","ಹಂತಗಳು"],"ವಿಧಾನ":["workflow","steps"],
+   "decision":["ನಿರ್ಧಾರ"],"ನಿರ್ಧಾರ":["decision"],"task":["ಕೆಲಸ","ಕಾರ್ಯ"],"ಕೆಲಸ":["task","project"],"history":["ಇತಿಹಾಸ","ಹಿಂದಿನ"],"ಇತಿಹಾಸ":["history"]
+  };
+  const expandedWords=new Set(queryWords);
+  for(const word of queryWords)for(const synonym of bilingualSynonyms[word]||[])for(const token of memoryTokens(synonym))expandedWords.add(token);
   try{
-   const result=await request("items/list",{},sessionToken),ranked=[];
-   for(const item of result.items||[]){
+   const ranked=[];let cursor=null,pages=0;const seenCursors=new Set();
+   do{
+    if(cursor){if(seenCursors.has(cursor))throw new Error("Memory pagination cursor repeated; stopping to prevent an infinite scan.");seenCursors.add(cursor);}
+    const result=await request("items/list",{limit:100,cursor},sessionToken);
+    for(const item of result.items||[]){
+     try{
+      const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
+      let score=0;
+      for(const word of expandedWords){if(titleWords.includes(word))score+=queryWords.includes(word)?4:2;if(bodyWords.includes(word))score+=queryWords.includes(word)?2:1;}
+      const haystack=(title+" "+content).toLocaleLowerCase();
+      if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
+      const updatedAt=Number(item.updated_at)||0,ageDays=Math.max(0,(Date.now()/1000-updatedAt)/86400);
+      score+=Math.max(0,1-ageDays/365);
+      if(record.status!=="historical")score+=2;
+      if(record.memory_type==="procedural"&&/(how|steps|workflow|ಹೇಗೆ|ಹಂತ)/i.test(queryText))score+=2;
+      if(score>0||(window.jarvisSemanticMemory&&window.jarvisSemanticMemory.isLoaded()))ranked.push({title,content,score,updated_at:updatedAt,category:record.category||"uncategorized",memory_type:record.memory_type||"semantic",status:record.status||"current"});
+     }catch(error){console.warn("Skipping an unreadable encrypted memory record.",error);}
+    }
+    cursor=result.next_cursor||null;pages++;
+   }while(cursor);
+   if(window.jarvisSemanticMemory&&window.jarvisSemanticMemory.isLoaded()){
     try{
-     const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
-     let score=0;
-     for(const word of queryWords){
-      if(titleWords.includes(word))score+=4;
-      if(bodyWords.includes(word))score+=2;
-     }
-     const haystack=(title+" "+content).toLocaleLowerCase();
-     if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
-     if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0});
-    }catch(error){console.warn("Skipping an unreadable encrypted memory:",error);}
+     const semanticScores=await window.jarvisSemanticMemory.rank(queryText,ranked);
+     if(semanticScores.length===ranked.length)for(let i=0;i<ranked.length;i++)ranked[i].score+=Math.max(0,Number(semanticScores[i])||0)*10;
+    }catch(semanticError){
+     console.warn("Local semantic ranking failed; using encrypted-memory keyword ranking.",semanticError);
+     const semanticStatus=$("semanticMemoryStatus");if(semanticStatus)semanticStatus.textContent="Semantic ranking failed for this search. Keyword recall remains available.";
+    }
    }
    ranked.sort((a,b)=>b.score-a.score||b.updated_at-a.updated_at);
    const memories=[];let remaining=2600;
    for(const item of ranked.slice(0,5)){
     if(remaining<=0)break;
     const title=item.title.slice(0,100),content=item.content.slice(0,Math.min(700,remaining));
-    memories.push({title,content});remaining-=title.length+content.length;
+    memories.push({title,content,category:item.category,memory_type:item.memory_type,status:item.status});remaining-=title.length+content.length;
    }
-   return {available:true,memories};
+   return {available:true,memories,partial:!!cursor,scanned_pages:pages};
   }catch(error){
    if(/session|locked|expired/i.test(error.message||""))lockVault();
    return {available:false,memories:[],error:error.message||"Memory recall failed."};
   }
  };
  window.jarvisRecallMemories=recallMemories;
+ $("enableSemanticMemory").onclick=async()=>{
+  const button=$("enableSemanticMemory");
+  if(!window.jarvisSemanticMemory){$("semanticMemoryStatus").textContent="Semantic module is still loading. Try again in a moment.";return;}
+  button.disabled=true;$("semanticMemoryStatus").textContent="Preparing private multilingual semantic search…";
+  try{localStorage.setItem("jarvis_semantic_enabled","1");await window.jarvisSemanticMemory.load();$("semanticMemoryStatus").textContent="Private semantic search is enabled on this device. Decrypted memory text and embeddings are not uploaded.";}catch(error){$("semanticMemoryStatus").textContent="Could not load the local model. Existing keyword search still works. "+(error.message||error);}
+  finally{button.disabled=false;}
+ };
  $("linkExistingVault").onclick=linkVault;
  $("showNewVault").onclick=()=>{link.classList.add("memory-hidden");setup.classList.remove("memory-hidden");status.textContent="Create a new vault only if you do not already have one.";};
  $("cancelNewVault").onclick=showLink;
@@ -1832,7 +1902,7 @@ document.getElementById("clear").onclick=()=>{
   const title=$("suggestedMemoryTitle").value.trim(),content=$("suggestedMemoryContent").value.trim();
   if(!content){status.textContent="Review the suggested memory before saving.";return;}
   $("approveMemorySuggestion").disabled=true;status.textContent="Encrypting approved memory…";
-  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
+  try{const encrypted=await encryptRecord({title,content,memory_type:"semantic",category:"important_facts",status:"current",version:1,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Could not save suggestion: "+error.message;}
   finally{$("approveMemorySuggestion").disabled=false;}
  };
@@ -1840,11 +1910,64 @@ document.getElementById("clear").onclick=()=>{
   const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim();
   if(!content){status.textContent="Enter some memory text first.";return;}
   $("saveMemoryNote").disabled=true;status.textContent="Encrypting and saving memory…";
-  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";status.textContent="Memory encrypted and saved.";await loadMemories();}
+  try{const encrypted=await encryptRecord({title,content,memory_type:$("memoryNoteType").value,category:$("memoryNoteCategory").value,status:"current",version:1,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";status.textContent="Memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Save failed: "+error.message;}
   finally{$("saveMemoryNote").disabled=false;}
  };
- $("refreshMemories").onclick=loadMemories;
+ $("refreshMemories").onclick=()=>loadMemories(false);
+ $("memoryLoadMore").onclick=()=>loadMemories(true);
+ $("exportMemoryBackup").onclick=async()=>{
+  if(!sessionToken||!activeDek){status.textContent="Unlock Memory Power before exporting.";return;}
+  const button=$("exportMemoryBackup");button.disabled=true;status.textContent="Collecting encrypted memory pages…";
+  try{
+   const records=[];let cursor=null;
+   do{
+    const page=await request("items/list",{limit:100,cursor},sessionToken);
+    records.push(...(page.items||[]));cursor=page.next_cursor||null;
+   }while(cursor);
+   const backup={format:"jarvis-encrypted-memory-backup",version:1,vault_id:localStorage.getItem("jarvis_memory_vault_id"),exported_at:new Date().toISOString(),records};
+   const blob=new Blob([JSON.stringify(backup)],{type:"application/json"});
+   const url=URL.createObjectURL(blob),anchor=document.createElement("a");
+   anchor.href=url;anchor.download="jarvis-memory-backup-"+new Date().toISOString().slice(0,10)+".json";
+   document.body.append(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url);
+   status.textContent="Encrypted backup exported: "+records.length+" records. Keep the file private; it still requires your original vault key.";
+  }catch(error){status.textContent="Backup export failed: "+error.message;}
+  finally{button.disabled=false;}
+ };
+ $("importMemoryBackup").onclick=()=>{if(!sessionToken||!activeDek){status.textContent="Unlock Memory Power before importing.";return;}$("memoryBackupFile").click();};
+ $("memoryBackupFile").addEventListener("change",async event=>{
+  const file=event.target.files?.[0];event.target.value="";
+  if(!file)return;
+  if(file.size>25*1024*1024){status.textContent="Backup file exceeds the 25 MB import limit.";return;}
+  const button=$("importMemoryBackup");button.disabled=true;status.textContent="Checking encrypted backup…";
+  try{
+   const backup=JSON.parse(await file.text());
+   const vaultId=localStorage.getItem("jarvis_memory_vault_id");
+   if(backup.format!=="jarvis-encrypted-memory-backup"||backup.version!==1||backup.vault_id!==vaultId||!Array.isArray(backup.records))throw new Error("This is not a backup for the currently linked vault.");
+   if(!backup.records.length){status.textContent="Backup contains no memory records.";return;}
+   if(!confirm("Import "+backup.records.length+" encrypted records? Existing records with matching IDs will be skipped."))return;
+   let imported=0,skipped=0;
+   for(let offset=0;offset<backup.records.length;offset+=50){
+    const batch=backup.records.slice(offset,offset+50);
+    const result=await request("items/import",{vault_id:vaultId,items:batch},sessionToken);
+    imported+=Number(result.imported||0);skipped+=Number(result.skipped||0);
+    status.textContent="Restoring encrypted backup… "+Math.min(offset+50,backup.records.length)+"/"+backup.records.length;
+   }
+   status.textContent="Backup restore finished. Imported "+imported+" records; skipped "+skipped+" existing records.";
+   await loadMemories(false);
+  }catch(error){status.textContent="Backup import failed: "+error.message;}
+  finally{button.disabled=false;}
+ });
+ $("revokeMemorySessions").onclick=async()=>{
+  if(!confirm("Revoke every active JARVIS Memory session on all devices? You will need to unlock again."))return;
+  $("revokeMemorySessions").disabled=true;status.textContent="Revoking all memory sessions…";
+  try{
+   const result=await request("sessions/revoke-all",{},sessionToken);
+   lockVault();
+   status.textContent="All active memory sessions revoked ("+Number(result.revoked||0)+"). Unlock again to continue.";
+  }catch(error){status.textContent="Could not revoke sessions: "+error.message;}
+  finally{$("revokeMemorySessions").disabled=false;}
+ };
  $("lockMemoryVault").onclick=lockVault;
  $("showMemoryRecovery").onclick=()=>{recovery.classList.remove("memory-hidden");link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");status.textContent="Use your offline Recovery Code to reset the PIN.";};
  $("cancelMemoryRecovery").onclick=()=>{recovery.classList.add("memory-hidden");if(localStorage.getItem("jarvis_memory_vault_id"))showUnlock();else showLink();};
@@ -1873,5 +1996,6 @@ document.getElementById("clear").onclick=()=>{
 })();;
 updateButtons();
 </script>
+<script type="module" src="./memory-semantic.js"></script>
 </body>
 </html>

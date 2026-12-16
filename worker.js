@@ -56,6 +56,17 @@ export default {
 
   if(path.startsWith("/memory/")) {
    if(!env.MEMORY_DB) return json({error:"Memory database is unavailable"},503,origin);
+   const authRoute=["/memory/setup","/memory/challenge","/memory/recover","/memory/unlock-challenge","/memory/unlock"].includes(path);
+   const clientIp=request.headers.get("CF-Connecting-IP")||"unknown";
+   const rateNow=Math.floor(Date.now()/1000),rateWindow=Math.floor(rateNow/60)*60;
+   const rateDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(clientIp+"|"+(authRoute?"auth":"api"))));
+   const rateKey=Array.from(rateDigest,b=>b.toString(16).padStart(2,"0")).join("");
+   await env.MEMORY_DB.prepare("INSERT INTO jarvis_memory_rate_limits (rate_key,window_start,request_count,updated_at) VALUES (?,?,1,?) ON CONFLICT(rate_key) DO UPDATE SET request_count=CASE WHEN jarvis_memory_rate_limits.window_start=excluded.window_start THEN jarvis_memory_rate_limits.request_count+1 ELSE 1 END,window_start=excluded.window_start,updated_at=excluded.updated_at")
+    .bind(rateKey,rateWindow,rateNow).run();
+   const rateRow=await env.MEMORY_DB.prepare("SELECT request_count FROM jarvis_memory_rate_limits WHERE rate_key=?").bind(rateKey).first();
+   const rateLimit=authRoute?12:180;
+   if(Number(rateRow?.request_count||0)>rateLimit)return json({error:"Too many memory requests. Wait one minute and try again."},429,origin);
+   if(Math.random()<0.01)await env.MEMORY_DB.prepare("DELETE FROM jarvis_memory_rate_limits WHERE updated_at<?").bind(rateNow-3600).run();
    let body; try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
    const b64ok=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{12,200}$/.test(v);
    const hexok=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
@@ -149,7 +160,7 @@ export default {
     await env.MEMORY_DB.prepare("UPDATE jarvis_vaults SET failed_attempts=0,locked_until=0,updated_at=? WHERE vault_id=?").bind(now,body.vault_id).run();
     return json({success:true,token,expires_at:expires},200,origin);
    }
-   if(path==="/memory/items/list"||path==="/memory/items/save"||path==="/memory/items/delete"){
+   if(path==="/memory/items/list"||path==="/memory/items/save"||path==="/memory/items/delete"||path==="/memory/items/version"||path==="/memory/items/import"||path==="/memory/sessions/revoke-all"){
     const auth=String(request.headers.get("Authorization")||"");
     const tokenMatch=auth.match(/^Bearer ([a-f0-9]{64})$/);
     if(!tokenMatch)return json({error:"Memory vault is locked. Enter your PIN."},401,origin);
@@ -157,8 +168,62 @@ export default {
     const session=await env.MEMORY_DB.prepare("SELECT vault_id,expires_at FROM jarvis_sessions WHERE token_hash=?").bind(tokenHash).first();
     if(!session||Number(session.expires_at)<now)return json({error:"Memory session expired. Unlock again."},401,origin);
     if(path==="/memory/items/list"){
-     const result=await env.MEMORY_DB.prepare("SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=? ORDER BY updated_at DESC LIMIT 100").bind(session.vault_id).all();
-     return json({items:result.results||[]},200,origin);
+     const requested=Number(body.limit);
+     const limit=Number.isInteger(requested)?Math.min(100,Math.max(1,requested)):50;
+     let cursor=null;
+     if(body.cursor!==undefined&&body.cursor!==null&&body.cursor!==""){
+      if(typeof body.cursor!=="string"||body.cursor.length>512)return json({error:"Invalid memory pagination cursor"},400,origin);
+      try{
+       let encoded=body.cursor.replace(/-/g,"+").replace(/_/g,"/");
+       encoded+="=".repeat((4-encoded.length%4)%4);
+       const parsed=JSON.parse(atob(encoded));
+       if(!parsed||!Number.isSafeInteger(Number(parsed.updated_at))||typeof parsed.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(parsed.memory_id))throw new Error("invalid");
+       cursor={updated_at:Number(parsed.updated_at),memory_id:parsed.memory_id};
+      }catch(_){return json({error:"Invalid memory pagination cursor"},400,origin);}
+     }
+     const query=cursor
+      ?await env.MEMORY_DB.prepare("SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=? AND (updated_at<? OR (updated_at=? AND memory_id<?)) ORDER BY updated_at DESC,memory_id DESC LIMIT ?").bind(session.vault_id,cursor.updated_at,cursor.updated_at,cursor.memory_id,limit+1).all()
+      :await env.MEMORY_DB.prepare("SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=? ORDER BY updated_at DESC,memory_id DESC LIMIT ?").bind(session.vault_id,limit+1).all();
+     const rows=query.results||[],hasMore=rows.length>limit,items=hasMore?rows.slice(0,limit):rows;
+     let nextCursor=null;
+     if(hasMore&&items.length){
+      const last=items[items.length-1];
+      const raw=btoa(JSON.stringify({updated_at:Number(last.updated_at),memory_id:last.memory_id}));
+      nextCursor=raw.split("+").join("-").split("/").join("_").replace(/=+$/g,"");
+     }
+     return json({items,next_cursor:nextCursor,has_more:hasMore,page_size:limit},200,origin);
+    }
+    if(path==="/memory/sessions/revoke-all"){
+     const deleted=await env.MEMORY_DB.prepare("DELETE FROM jarvis_sessions WHERE vault_id=?").bind(session.vault_id).run();
+     return json({success:true,revoked:Number(deleted.meta?.changes||0)},200,origin);
+    }
+    if(path==="/memory/items/version"){
+     const uuid=value=>typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value);
+     if(!uuid(body.memory_id)||!uuid(body.old_memory_id)||body.memory_id===body.old_memory_id)return json({error:"Invalid memory version identifiers"},400,origin);
+     if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv)||
+        typeof body.historical_encrypted_payload!=="string"||body.historical_encrypted_payload.length<20||body.historical_encrypted_payload.length>100000||!b64ok(body.historical_iv))return json({error:"Invalid encrypted memory version data"},400,origin);
+     const inserted=env.MEMORY_DB.prepare("INSERT INTO jarvis_memories (memory_id,vault_id,encrypted_payload,iv,created_at,updated_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM jarvis_memories WHERE memory_id=? AND vault_id=?)")
+      .bind(body.memory_id,session.vault_id,body.encrypted_payload,body.iv,now,now,body.old_memory_id,session.vault_id);
+     const archived=env.MEMORY_DB.prepare("UPDATE jarvis_memories SET encrypted_payload=?,iv=? WHERE memory_id=? AND vault_id=?")
+      .bind(body.historical_encrypted_payload,body.historical_iv,body.old_memory_id,session.vault_id);
+     const results=await env.MEMORY_DB.batch([inserted,archived]);
+     if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1)return json({error:"Original memory could not be versioned; no history change was committed"},404,origin);
+     return json({success:true,memory_id:body.memory_id,historical_memory_id:body.old_memory_id,created_at:now},200,origin);
+    }
+    if(path==="/memory/items/import"){
+     if(body.vault_id!==session.vault_id)return json({error:"Backup belongs to a different memory vault. Link the original vault before restoring."},403,origin);
+     if(!Array.isArray(body.items)||body.items.length<1||body.items.length>50)return json({error:"Import batch must contain 1 to 50 encrypted records"},400,origin);
+     const statements=[];
+     for(const item of body.items){
+      if(!item||typeof item.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(item.memory_id)||
+         typeof item.encrypted_payload!=="string"||item.encrypted_payload.length<20||item.encrypted_payload.length>100000||!b64ok(item.iv)||
+         !Number.isSafeInteger(Number(item.created_at))||!Number.isSafeInteger(Number(item.updated_at)))return json({error:"Backup contains an invalid encrypted record"},400,origin);
+      statements.push(env.MEMORY_DB.prepare("INSERT OR IGNORE INTO jarvis_memories (memory_id,vault_id,encrypted_payload,iv,created_at,updated_at) VALUES (?,?,?,?,?,?)")
+       .bind(item.memory_id,session.vault_id,item.encrypted_payload,item.iv,Number(item.created_at),Number(item.updated_at)));
+     }
+     const results=await env.MEMORY_DB.batch(statements);
+     const imported=results.reduce((total,result)=>total+Number(result?.meta?.changes||0),0);
+     return json({success:true,imported,skipped:body.items.length-imported},200,origin);
     }
     if(path==="/memory/items/save"){
      if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted memory item"},400,origin);
