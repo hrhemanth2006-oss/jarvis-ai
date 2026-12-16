@@ -3,6 +3,7 @@ const CACHE_LIMIT = 1200;
 let extractorPromise = null;
 let extractor = null;
 let cache = new Map();
+let cacheGeneration = 0;
 
 function setStatus(message) {
   const node = document.getElementById("semanticMemoryStatus");
@@ -110,7 +111,9 @@ function cosineSimilarity(a, b) {
 
 async function rank(query, records) {
   if (!Array.isArray(records) || !records.length) return [];
+  const generation = cacheGeneration;
   const queryVector = await getEmbedding(query);
+  if (generation !== cacheGeneration) return [];
   const scores = new Array(records.length).fill(0);
 
   for (let start = 0; start < records.length; start += 8) {
@@ -134,6 +137,7 @@ async function rank(query, records) {
 
     if (missing.length) {
       const generated = await embedBatch(missing);
+      if (generation !== cacheGeneration) return [];
       for (let i = 0; i < generated.length; i += 1) {
         const { batchIndex, key } = missingIndexes[i];
         const vector = generated[i];
@@ -146,6 +150,7 @@ async function rank(query, records) {
       }
     }
 
+    if (generation !== cacheGeneration) return [];
     for (let i = 0; i < batch.length; i += 1) {
       scores[start + i] = cosineSimilarity(queryVector, vectors[i]);
     }
@@ -159,6 +164,7 @@ async function rank(query, records) {
 }
 
 function clear() {
+  cacheGeneration += 1;
   cache.clear();
 }
 
