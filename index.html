@@ -514,6 +514,21 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <button type="button" id="dismissMemorySuggestion">DISMISS</button>
   </div>
   <input id="memoryNoteTitle" maxlength="100" placeholder="Memory title">
+  <label for="memoryNoteType">MEMORY TYPE</label>
+  <select id="memoryNoteType">
+   <option value="semantic">Semantic · Durable facts and preferences</option>
+   <option value="episodic">Episodic · Events and project history</option>
+   <option value="procedural">Procedural · Approved workflows</option>
+  </select>
+  <label for="memoryNoteCategory">CATEGORY</label>
+  <select id="memoryNoteCategory">
+   <option value="preferences">Preferences</option>
+   <option value="personal_instructions">Personal instructions</option>
+   <option value="projects">Projects</option>
+   <option value="decisions">Decisions</option>
+   <option value="important_facts">Important facts</option>
+   <option value="task_history">Task history</option>
+  </select>
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
   <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
@@ -1717,7 +1732,7 @@ document.getElementById("clear").onclick=()=>{
      const isHistorical=record.status==="historical";
      const heading=document.createElement("strong");heading.textContent=(isHistorical?"[HISTORICAL v"+(Number(record.version)||1)+"] ":"")+(record.title||"Untitled memory");
      const body=document.createElement("p");body.textContent=record.content||"";
-     const meta=document.createElement("small");meta.textContent=(isHistorical?"Historical version · ":"Saved ")+new Date(Number(item.created_at)*1000).toLocaleString();
+     const meta=document.createElement("small");meta.textContent=(record.memory_type||"semantic")+" · "+(record.category||"uncategorized")+" · "+(isHistorical?"Historical version · ":"Saved ")+new Date(Number(item.created_at)*1000).toLocaleString();
      const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
      const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";edit.disabled=isHistorical;if(isHistorical)edit.title="Historical versions are read-only.";
      const del=document.createElement("button");del.type="button";del.textContent="DELETE";
@@ -1851,7 +1866,7 @@ document.getElementById("clear").onclick=()=>{
   const title=$("suggestedMemoryTitle").value.trim(),content=$("suggestedMemoryContent").value.trim();
   if(!content){status.textContent="Review the suggested memory before saving.";return;}
   $("approveMemorySuggestion").disabled=true;status.textContent="Encrypting approved memory…";
-  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
+  try{const encrypted=await encryptRecord({title,content,memory_type:"semantic",category:"important_facts",status:"current",version:1,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Could not save suggestion: "+error.message;}
   finally{$("approveMemorySuggestion").disabled=false;}
  };
@@ -1859,7 +1874,7 @@ document.getElementById("clear").onclick=()=>{
   const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim();
   if(!content){status.textContent="Enter some memory text first.";return;}
   $("saveMemoryNote").disabled=true;status.textContent="Encrypting and saving memory…";
-  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";status.textContent="Memory encrypted and saved.";await loadMemories();}
+  try{const encrypted=await encryptRecord({title,content,memory_type:$("memoryNoteType").value,category:$("memoryNoteCategory").value,status:"current",version:1,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";status.textContent="Memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Save failed: "+error.message;}
   finally{$("saveMemoryNote").disabled=false;}
  };
