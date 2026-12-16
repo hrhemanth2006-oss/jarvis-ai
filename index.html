@@ -1787,6 +1787,15 @@ document.getElementById("clear").onclick=()=>{
   const stopwords=new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]);
   const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!stopwords.has(w)))];
   if(!queryWords.length)return {available:true,memories:[]};
+  const bilingualSynonyms={
+   "memory":["ನೆನಪು","ಸ್ಮರಣೆ","remember"],"ನೆನಪು":["memory","remember","ಸ್ಮರಣೆ"],"ಸ್ಮರಣೆ":["memory","ನೆನಪು"],
+   "project":["ಯೋಜನೆ","ಕೆಲಸ"],"ಯೋಜನೆ":["project","ಕೆಲಸ"],"preference":["ಇಷ್ಟ","ಆದ್ಯತೆ"],"ಇಷ್ಟ":["preference","ಆದ್ಯತೆ"],
+   "call":["ಕರೆ","ಫೋನ್"],"ಕರೆ":["call","phone"],"phone":["ಫೋನ್","ಕರೆ"],"save":["ಉಳಿಸು","ಸಂಗ್ರಹಿಸು"],"ಉಳಿಸು":["save","ಸಂಗ್ರಹಿಸು"],
+   "delete":["ಅಳಿಸು","ತೆಗೆದುಹಾಕು"],"ಅಳಿಸು":["delete","ತೆಗೆದುಹಾಕು"],"workflow":["ವಿಧಾನ","ಹಂತಗಳು"],"ವಿಧಾನ":["workflow","steps"],
+   "decision":["ನಿರ್ಧಾರ"],"ನಿರ್ಧಾರ":["decision"],"task":["ಕೆಲಸ","ಕಾರ್ಯ"],"ಕೆಲಸ":["task","project"],"history":["ಇತಿಹಾಸ","ಹಿಂದಿನ"],"ಇತಿಹಾಸ":["history"]
+  };
+  const expandedWords=new Set(queryWords);
+  for(const word of queryWords)for(const synonym of bilingualSynonyms[word]||[])for(const token of memoryTokens(synonym))expandedWords.add(token);
   try{
    const ranked=[];let cursor=null,pages=0;
    do{
@@ -1795,10 +1804,14 @@ document.getElementById("clear").onclick=()=>{
      try{
       const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
       let score=0;
-      for(const word of queryWords){if(titleWords.includes(word))score+=4;if(bodyWords.includes(word))score+=2;}
+      for(const word of expandedWords){if(titleWords.includes(word))score+=queryWords.includes(word)?4:2;if(bodyWords.includes(word))score+=queryWords.includes(word)?2:1;}
       const haystack=(title+" "+content).toLocaleLowerCase();
       if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
-      if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0,category:record.category||"uncategorized"});
+      const updatedAt=Number(item.updated_at)||0,ageDays=Math.max(0,(Date.now()/1000-updatedAt)/86400);
+      score+=Math.max(0,1-ageDays/365);
+      if(record.status!=="historical")score+=2;
+      if(record.memory_type==="procedural"&&/(how|steps|workflow|ಹೇಗೆ|ಹಂತ)/i.test(queryText))score+=2;
+      if(score>0)ranked.push({title,content,score,updated_at:updatedAt,category:record.category||"uncategorized",memory_type:record.memory_type||"semantic",status:record.status||"current"});
      }catch(error){console.warn("Skipping an unreadable encrypted memory record.",error);}
     }
     cursor=result.next_cursor||null;pages++;
@@ -1808,7 +1821,7 @@ document.getElementById("clear").onclick=()=>{
    for(const item of ranked.slice(0,5)){
     if(remaining<=0)break;
     const title=item.title.slice(0,100),content=item.content.slice(0,Math.min(700,remaining));
-    memories.push({title,content,category:item.category});remaining-=title.length+content.length;
+    memories.push({title,content,category:item.category,memory_type:item.memory_type,status:item.status});remaining-=title.length+content.length;
    }
    return {available:true,memories,partial:!!cursor,scanned_pages:pages};
   }catch(error){
