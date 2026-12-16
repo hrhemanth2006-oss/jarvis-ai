@@ -56,7 +56,7 @@ export default {
 
   if(path.startsWith("/memory/")) {
    if(!env.MEMORY_DB) return json({error:"Memory database is unavailable"},503,origin);
-   const authRoute=/\\/(setup|challenge|recover|unlock-challenge|unlock)$/.test(path);
+   const authRoute=["/memory/setup","/memory/challenge","/memory/recover","/memory/unlock-challenge","/memory/unlock"].includes(path);
    const clientIp=request.headers.get("CF-Connecting-IP")||"unknown";
    const rateNow=Math.floor(Date.now()/1000),rateWindow=Math.floor(rateNow/60)*60;
    const rateDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(clientIp+"|"+(authRoute?"auth":"api"))));
