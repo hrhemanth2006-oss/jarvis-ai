@@ -1800,8 +1800,9 @@ document.getElementById("clear").onclick=()=>{
   const expandedWords=new Set(queryWords);
   for(const word of queryWords)for(const synonym of bilingualSynonyms[word]||[])for(const token of memoryTokens(synonym))expandedWords.add(token);
   try{
-   const ranked=[];let cursor=null,pages=0;
+   const ranked=[];let cursor=null,pages=0;const seenCursors=new Set();
    do{
+    if(cursor){if(seenCursors.has(cursor))throw new Error("Memory pagination cursor repeated; stopping to prevent an infinite scan.");seenCursors.add(cursor);}
     const result=await request("items/list",{limit:100,cursor},sessionToken);
     for(const item of result.items||[]){
      try{
@@ -1818,7 +1819,7 @@ document.getElementById("clear").onclick=()=>{
      }catch(error){console.warn("Skipping an unreadable encrypted memory record.",error);}
     }
     cursor=result.next_cursor||null;pages++;
-   }while(cursor&&pages<200);
+   }while(cursor);
    ranked.sort((a,b)=>b.score-a.score||b.updated_at-a.updated_at);
    const memories=[];let remaining=2600;
    for(const item of ranked.slice(0,5)){
