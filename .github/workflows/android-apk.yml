@@ -6,6 +6,7 @@ on:
     paths:
       - "contacts.js"
       - "index.html"
+      - "memory-semantic.js"
       - ".github/workflows/android-apk.yml"
 
 jobs:
@@ -39,6 +40,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html www/
+          cp memory-semantic.js www/
           sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
 
           cp manifest.json www/ || true
