@@ -1859,7 +1859,18 @@ document.getElementById("clear").onclick=()=>{
   catch(error){status.textContent="Save failed: "+error.message;}
   finally{$("saveMemoryNote").disabled=false;}
  };
- $("refreshMemories").onclick=loadMemories;
+ $("refreshMemories").onclick=()=>loadMemories(false);
+ $("memoryLoadMore").onclick=()=>loadMemories(true);
+ $("revokeMemorySessions").onclick=async()=>{
+  if(!confirm("Revoke every active JARVIS Memory session on all devices? You will need to unlock again."))return;
+  $("revokeMemorySessions").disabled=true;status.textContent="Revoking all memory sessions…";
+  try{
+   const result=await request("sessions/revoke-all",{},sessionToken);
+   lockVault();
+   status.textContent="All active memory sessions revoked ("+Number(result.revoked||0)+"). Unlock again to continue.";
+  }catch(error){status.textContent="Could not revoke sessions: "+error.message;}
+  finally{$("revokeMemorySessions").disabled=false;}
+ };
  $("lockMemoryVault").onclick=lockVault;
  $("showMemoryRecovery").onclick=()=>{recovery.classList.remove("memory-hidden");link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");status.textContent="Use your offline Recovery Code to reset the PIN.";};
  $("cancelMemoryRecovery").onclick=()=>{recovery.classList.add("memory-hidden");if(localStorage.getItem("jarvis_memory_vault_id"))showUnlock();else showLink();};
