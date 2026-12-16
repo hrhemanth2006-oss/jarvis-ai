@@ -1714,11 +1714,12 @@ document.getElementById("clear").onclick=()=>{
    for(const item of result.items){
     try{
      const record=await decryptRecord(item),card=document.createElement("div");card.className="panel corner";
-     const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
+     const isHistorical=record.status==="historical";
+     const heading=document.createElement("strong");heading.textContent=(isHistorical?"[HISTORICAL v"+(Number(record.version)||1)+"] ":"")+(record.title||"Untitled memory");
      const body=document.createElement("p");body.textContent=record.content||"";
-     const meta=document.createElement("small");meta.textContent="Saved "+new Date(Number(item.created_at)*1000).toLocaleString();
+     const meta=document.createElement("small");meta.textContent=(isHistorical?"Historical version · ":"Saved ")+new Date(Number(item.created_at)*1000).toLocaleString();
      const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
-     const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";
+     const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";edit.disabled=isHistorical;if(isHistorical)edit.title="Historical versions are read-only.";
      const del=document.createElement("button");del.type="button";del.textContent="DELETE";
      edit.addEventListener("click",()=>{
       const titleInput=document.createElement("input");titleInput.type="text";titleInput.maxLength=100;titleInput.value=record.title||"";titleInput.setAttribute("aria-label","Memory title");titleInput.style.cssText="width:100%;margin:8px 0;padding:10px";
@@ -1733,9 +1734,12 @@ document.getElementById("clear").onclick=()=>{
        if(!content){status.textContent="Memory content cannot be empty.";return;}
        save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
        try{
-        const encrypted=await encryptRecord({...record,title,content,updated_at:new Date().toISOString()});
-        await request("items/replace",{...encrypted,memory_id:item.memory_id},sessionToken);
-        status.textContent="Memory updated atomically. The previous encrypted record was replaced.";
+        const newMemoryId=crypto.randomUUID(),changedAt=new Date().toISOString();
+        const currentRecord={...record,title,content,status:"current",version:(Number(record.version)||1)+1,supersedes:item.memory_id,updated_at:changedAt};
+        const historicalRecord={...record,status:"historical",superseded_by:newMemoryId,history_saved_at:changedAt};
+        const encrypted=await encryptRecord(currentRecord),historical=await encryptRecord(historicalRecord);
+        await request("items/version",{memory_id:newMemoryId,old_memory_id:item.memory_id,...encrypted,historical_encrypted_payload:historical.encrypted_payload,historical_iv:historical.iv},sessionToken);
+        status.textContent="Memory updated. The previous encrypted version was preserved in history.";
         await loadMemories();
        }catch(error){
         status.textContent="Update failed; original memory was preserved. "+error.message;
