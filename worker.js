@@ -160,7 +160,7 @@ export default {
     await env.MEMORY_DB.prepare("UPDATE jarvis_vaults SET failed_attempts=0,locked_until=0,updated_at=? WHERE vault_id=?").bind(now,body.vault_id).run();
     return json({success:true,token,expires_at:expires},200,origin);
    }
-   if(path==="/memory/items/list"||path==="/memory/items/save"||path==="/memory/items/delete"||path==="/memory/items/version"||path==="/memory/sessions/revoke-all"){
+   if(path==="/memory/items/list"||path==="/memory/items/save"||path==="/memory/items/delete"||path==="/memory/items/version"||path==="/memory/items/import"||path==="/memory/sessions/revoke-all"){
     const auth=String(request.headers.get("Authorization")||"");
     const tokenMatch=auth.match(/^Bearer ([a-f0-9]{64})$/);
     if(!tokenMatch)return json({error:"Memory vault is locked. Enter your PIN."},401,origin);
@@ -209,6 +209,21 @@ export default {
      const results=await env.MEMORY_DB.batch([inserted,archived]);
      if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1)return json({error:"Original memory could not be versioned; no history change was committed"},404,origin);
      return json({success:true,memory_id:body.memory_id,historical_memory_id:body.old_memory_id,created_at:now},200,origin);
+    }
+    if(path==="/memory/items/import"){
+     if(body.vault_id!==session.vault_id)return json({error:"Backup belongs to a different memory vault. Link the original vault before restoring."},403,origin);
+     if(!Array.isArray(body.items)||body.items.length<1||body.items.length>50)return json({error:"Import batch must contain 1 to 50 encrypted records"},400,origin);
+     const statements=[];
+     for(const item of body.items){
+      if(!item||typeof item.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(item.memory_id)||
+         typeof item.encrypted_payload!=="string"||item.encrypted_payload.length<20||item.encrypted_payload.length>100000||!b64ok(item.iv)||
+         !Number.isSafeInteger(Number(item.created_at))||!Number.isSafeInteger(Number(item.updated_at)))return json({error:"Backup contains an invalid encrypted record"},400,origin);
+      statements.push(env.MEMORY_DB.prepare("INSERT OR IGNORE INTO jarvis_memories (memory_id,vault_id,encrypted_payload,iv,created_at,updated_at) VALUES (?,?,?,?,?,?)")
+       .bind(item.memory_id,session.vault_id,item.encrypted_payload,item.iv,Number(item.created_at),Number(item.updated_at)));
+     }
+     const results=await env.MEMORY_DB.batch(statements);
+     const imported=results.reduce((total,result)=>total+Number(result?.meta?.changes||0),0);
+     return json({success:true,imported,skipped:body.items.length-imported},200,origin);
     }
     if(path==="/memory/items/save"){
      if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted memory item"},400,origin);
