@@ -1,6 +1,7 @@
 name: Build JARVIS Android APK
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     paths:
@@ -8,6 +9,7 @@ on:
       - "index.html"
       - "native/JarvisScreenReaderPlugin.java"
       - "native/JarvisScreenCaptureService.java"
+      - "native/JarvisPhonePlugin.java"
       - "native/MainActivity.java"
       - ".github/workflows/android-apk.yml"
 
@@ -77,6 +79,7 @@ jobs:
           cp native/MainActivity.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisScreenReaderPlugin.java android/app/src/main/java/com/hemanth/jarvis/
           cp native/JarvisScreenCaptureService.java android/app/src/main/java/com/hemanth/jarvis/
+          cp native/JarvisPhonePlugin.java android/app/src/main/java/com/hemanth/jarvis/
 
           python3 - <<'PY'
           from pathlib import Path

@@ -1,10 +1,10 @@
-
 import { Contacts } from "@capacitor-community/contacts";
 import { AppLauncher } from "@capacitor/app-launcher";
 import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import { registerPlugin } from "@capacitor/core";
 
 const JarvisScreenReader = registerPlugin("JarvisScreenReader");
+const JarvisPhone = registerPlugin("JarvisPhone");
 
 window.jarvisReadScreen = async function() {
   return await JarvisScreenReader.readScreen();
@@ -68,8 +68,6 @@ window.jarvisOpenWhatsApp = async function(url) {
       typeof url === "string" &&
       url.startsWith("whatsapp://send?");
 
-    // Opening WhatsApp itself uses its Android package name.
-    // Opening a prepared message uses the WhatsApp URL scheme.
     const target = isMessageLink
       ? url
       : WHATSAPP_PACKAGE;
@@ -131,9 +129,9 @@ window.jarvisDialContact = async function(phoneNumber) {
   }
 
   try {
-    const result = await AppLauncher.openUrl({ url: "tel:" + number });
-    if (result && result.completed === false) {
-      throw new Error("Android did not open the phone dialler.");
+    const result = await JarvisPhone.openDialer({ phoneNumber: number });
+    if (!result?.success) {
+      throw new Error("Android did not confirm opening the phone dialler.");
     }
     return { success: true, number };
   } catch (error) {

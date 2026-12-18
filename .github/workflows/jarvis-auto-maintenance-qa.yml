@@ -1,0 +1,180 @@
+name: JARVIS Auto-Maintenance QA
+
+on:
+  push:
+    branches:
+      - jarvis-auto-maintenance-qa
+    paths:
+      - "index.html"
+      - "contacts.js"
+      - "manifest.json"
+      - "native/**"
+      - ".github/workflows/**"
+  pull_request:
+    branches:
+      - jarvis-safe-screen-reader-v3
+  workflow_dispatch:
+  schedule:
+    - cron: "30 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-auto-maintenance-qa
+  cancel-in-progress: true
+
+jobs:
+  primary-validation:
+    name: Primary validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check JavaScript syntax
+        run: |
+          set -euo pipefail
+          node --check contacts.js
+
+      - name: Validate JSON manifest
+        run: |
+          set -euo pipefail
+          python3 -m json.tool manifest.json >/dev/null
+
+      - name: Check whitespace and patch integrity
+        run: |
+          set -euo pipefail
+          git diff --check
+
+      - name: Check required project files
+        run: |
+          set -euo pipefail
+          test -s index.html
+          test -s contacts.js
+          test -s manifest.json
+          test -s .github/workflows/android-apk.yml
+          test -s native/MainActivity.java
+          test -s native/JarvisScreenReaderPlugin.java
+          test -s native/JarvisScreenCaptureService.java
+          test -s native/JarvisPhonePlugin.java
+          grep -q 'registerPlugin(JarvisPhonePlugin.class)' native/MainActivity.java
+          grep -q 'Intent.ACTION_DIAL' native/JarvisPhonePlugin.java
+          echo "Required JARVIS project files and explicit dialler integration are present."
+
+  independent-safety-review:
+    name: Independent safety review
+    runs-on: ubuntu-latest
+    needs: primary-validation
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check for accidentally committed credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git grep -I -n -E 'AIza[0-9A-Za-z_-]{30,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' -- .; then
+            echo "::error::Possible hard-coded credential detected. Review the matching file before proceeding."
+            exit 1
+          fi
+          echo "No matching hard-coded credential patterns found."
+
+      - name: Check native permission and legacy-service safeguards
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -R -n -E 'BIND_ACCESSIBILITY_SERVICE|JarvisAccessibilityService|WhatsAppDiagnosticService' native; then
+            echo "::error::A prohibited legacy accessibility/diagnostic service reference was found."
+            exit 1
+          fi
+          if grep -R -n 'WRITE_CONTACTS' native; then
+            echo "::error::Unexpected write-contacts permission reference found in native sources."
+            exit 1
+          fi
+          if grep -R -n 'android.permission.CALL_PHONE' native; then
+            echo "::error::JARVIS must use the user-confirmed dialler, not place calls directly."
+            exit 1
+          fi
+          echo "Native-source safety checks passed."
+
+      - name: Publish independent review summary
+        if: always()
+        run: |
+          {
+            echo "## JARVIS independent safety review"
+            echo "- Credential-pattern scan executed."
+            echo "- Native permission and legacy-service checks executed."
+            echo "- No direct-call permission is used; opening the dialler requires the user to tap Call."
+            echo "- This is static source review, not a penetration test."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  android-build-validation:
+    name: Android APK build validation
+    needs:
+      - primary-validation
+      - independent-safety-review
+    uses: ./.github/workflows/android-apk.yml
+
+  rollback-dry-run:
+    name: Rollback dry-run
+    runs-on: ubuntu-latest
+    needs: primary-validation
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify non-destructive rollback simulation
+        shell: bash
+        run: |
+          set -euo pipefail
+          before="$(git rev-parse HEAD)"
+          if git rev-parse HEAD^ >/dev/null 2>&1; then
+            git revert --no-commit -m 1 HEAD
+            git reset --hard "$before"
+            after="$(git rev-parse HEAD)"
+            test "$before" = "$after"
+            test -z "$(git status --porcelain)"
+            echo "Rollback dry-run passed; branch history and working tree were restored."
+          else
+            echo "::error::No parent commit exists; rollback dry-run cannot be performed."
+            exit 1
+          fi
+
+  qa-summary:
+    name: Final QA gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - primary-validation
+      - independent-safety-review
+      - android-build-validation
+      - rollback-dry-run
+    steps:
+      - name: Report gate status
+        shell: bash
+        run: |
+          {
+            echo "## JARVIS Auto-Maintenance QA"
+            echo "- Primary validation: ${{ needs.primary-validation.result }}"
+            echo "- Independent safety review: ${{ needs.independent-safety-review.result }}"
+            echo "- Android APK build: ${{ needs.android-build-validation.result }}"
+            echo "- Rollback dry-run: ${{ needs.rollback-dry-run.result }}"
+            echo ""
+            echo "**Release gate:** no automatic merge, production deployment, or APK release is configured."
+            echo "A human must inspect the report and explicitly approve any later merge or release."
+            echo "Physical-device tests on the Samsung Galaxy A05 are not performed by GitHub-hosted CI."
+          } >> "$GITHUB_STEP_SUMMARY"
+          for result in "${{ needs.primary-validation.result }}" "${{ needs.independent-safety-review.result }}" "${{ needs.android-build-validation.result }}" "${{ needs.rollback-dry-run.result }}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::QA gate blocked because at least one required job did not pass."
+              exit 1
+            fi
+          done
