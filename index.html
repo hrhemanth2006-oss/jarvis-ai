@@ -1570,12 +1570,24 @@ async function handleMessage(raw){
     if(context)collaborationMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
    }
   }
-  const response=await fetch(API_URL+"collaborate",{
-   method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({message:collaborationMessage})
-  });
-  const rawResponse=await response.text();
+  const requestController=new AbortController();
+  const requestTimer=window.setTimeout(()=>requestController.abort(),85000);
+  let response;
+  let rawResponse;
+  try{
+   response=await fetch(API_URL+"collaborate",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:collaborationMessage}),
+    signal:requestController.signal
+   });
+   rawResponse=await response.text();
+  }catch(networkError){
+   if(networkError?.name==="AbortError")throw new Error("Collaboration request exceeded the 85-second client limit. Retry once; provider stages may have timed out.");
+   throw new Error("Network connection to the JARVIS Worker failed before a response arrived. Check the internet connection and retry.");
+  }finally{
+   window.clearTimeout(requestTimer);
+  }
   let data={};
   try{data=JSON.parse(rawResponse);}catch{
    throw new Error("Worker returned a non-JSON response (HTTP "+response.status+").");
