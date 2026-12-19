@@ -275,38 +275,42 @@ export default {
     let body; try { body=await request.json(); } catch { return json({error:"Invalid JSON request"},400,origin); }
     const message=String(body?.message||"").trim();
     if(!message||message.length>4000) return json({error:"Message must contain 1 to 4000 characters"},400,origin);
-    const collaborationDeadline=Date.now()+80000;
-    const groqCall=async(messages)=>{
-     if(!env.GROQ_API_KEY) throw new Error("GROQ_API_KEY is not configured");
+    const collaborationDeadline=Date.now()+110000;
+    const stageTimings={};
+    const runStage=async(key,operation)=>{
+     const startedAt=Date.now();
+     stages[key]="running";
+     try{const result=await operation();stages[key]="completed";return result;}
+     catch(error){stages[key]="failed";throw error;}
+     finally{stageTimings[key]=Date.now()-startedAt;}
+    };
+    const groqCall=async(messages,stageName)=>{
+     if(!env.GROQ_API_KEY)throw new Error("GROQ_API_KEY is not configured");
      const remaining=collaborationDeadline-Date.now();
-     if(remaining<1000) throw new Error("Collaboration time budget exhausted before Groq request");
+     if(remaining<1000)throw new Error("Collaboration time budget exhausted before Groq "+stageName);
      const controller=new AbortController();
      const timer=setTimeout(()=>controller.abort(),Math.min(10000,remaining-500));
      try{
       const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:GROQ_MODEL,messages,temperature:0.3,max_tokens:900}),signal:controller.signal});
       const data=await response.json().catch(()=>({}));
-      if(!response.ok) throw new Error("Groq HTTP "+response.status+": "+(data.error?.message||"Provider request failed"));
+      if(!response.ok)throw new Error("Groq "+stageName+" HTTP "+response.status+": "+(data.error?.message||"Provider request failed"));
       const reply=data.choices?.[0]?.message?.content?.trim();
-      if(!reply) throw new Error("Groq returned an empty answer");
+      if(!reply)throw new Error("Groq "+stageName+" returned an empty answer");
       return reply;
-     }catch(error){
-      if(error?.name==="AbortError") throw new Error("Groq request timed out within its 10-second request budget");
-      throw error;
-     }finally{clearTimeout(timer);}
+     }catch(error){if(error?.name==="AbortError")throw new Error("Groq "+stageName+" timed out within its 10-second request budget");throw error;}
+     finally{clearTimeout(timer);}
     };
     let geminiQuotaExhausted=false;
-    const geminiCall=async(prompt,systemText)=>{
-     if(!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
-     let lastError="Gemini request failed";
-     const GEMINI_TIMEOUT_MS=15000;
-     const maxGeminiAttempts=2;
-    for(let attempt=0;attempt<maxGeminiAttempts;attempt++){
+    const geminiCall=async(prompt,systemText,stageName)=>{
+     if(!env.GEMINI_API_KEY)throw new Error("GEMINI_API_KEY is not configured");
+     let lastError="Gemini "+stageName+" failed";
+     const GEMINI_TIMEOUT_MS=20000,maxGeminiAttempts=2;
+     for(let attempt=0;attempt<maxGeminiAttempts;attempt++){
       let responseRetryDelay=0;
       const remaining=collaborationDeadline-Date.now();
-      if(remaining<2500){lastError="Collaboration time budget exhausted before Gemini request";break;}
+      if(remaining<2500){lastError="Collaboration time budget exhausted before Gemini "+stageName;break;}
       const attemptTimeoutMs=Math.min(GEMINI_TIMEOUT_MS,remaining-1500);
-      const controller=new AbortController();
-      const attemptStartedAt=Date.now();
+      const controller=new AbortController(),attemptStartedAt=Date.now();
       let requestPhase="fetch";
       const timer=setTimeout(()=>controller.abort(),attemptTimeoutMs);
       try{
@@ -316,85 +320,71 @@ export default {
        if(response.ok){
         const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
         if(reply)return reply;
-        lastError="Gemini returned an empty answer";
+        lastError="Gemini "+stageName+" returned an empty answer";
        }else{
         const providerMessage=data.error?.message||data.message||JSON.stringify(data).slice(0,1200)||"Provider request failed";
-        const server=response.headers.get("server")||"unknown";
-        const ray=response.headers.get("cf-ray")||"unavailable";
-        const retryAfter=response.headers.get("retry-after")||"none";
-        lastError="Gemini HTTP "+response.status+" on attempt "+(attempt+1)+"/"+maxGeminiAttempts+": "+providerMessage+" [server="+server+"; cf-ray="+ray+"; retry-after="+retryAfter+"]";
+        const server=response.headers.get("server")||"unknown",ray=response.headers.get("cf-ray")||"unavailable",retryAfter=response.headers.get("retry-after")||"none";
+        lastError="Gemini "+stageName+" HTTP "+response.status+" on attempt "+(attempt+1)+"/"+maxGeminiAttempts+": "+providerMessage+" [server="+server+"; cf-ray="+ray+"; retry-after="+retryAfter+"]";
         const quotaEvidence=(providerMessage+" "+JSON.stringify(data.error?.details||[])).toLowerCase();
-        const dailyFreeTierQuota=response.status===429&&(
-         (quotaEvidence.includes("generate_content_free_tier_requests")&&/(per day|requests per day|daily)/.test(quotaEvidence))||
-         quotaEvidence.includes("generaterequestsperdaypermodel-freetier")
-        );
+        const dailyFreeTierQuota=response.status===429&&((quotaEvidence.includes("generate_content_free_tier_requests")&&/(per day|requests per day|daily)/.test(quotaEvidence))||quotaEvidence.includes("generaterequestsperdaypermodel-freetier"));
         if(dailyFreeTierQuota){geminiQuotaExhausted=true;break;}
         if(response.status===524||![429,500,502,503,504].includes(response.status))break;
         const retryHeader=response.headers.get("retry-after");
         let retryAfterMs=0;
-        if(retryHeader){
-         if(/^\d+(?:\.\d+)?$/.test(retryHeader))retryAfterMs=Number(retryHeader)*1000;
-         else{
-          const retryDate=Date.parse(retryHeader);
-          if(Number.isFinite(retryDate))retryAfterMs=Math.max(0,retryDate-Date.now());
-         }
-        }
-        const exponentialBackoff=Math.min(8000,1500*Math.pow(2,attempt));
-        const jitter=Math.floor(Math.random()*501);
+        if(retryHeader){if(/^\d+(?:\.\d+)?$/.test(retryHeader))retryAfterMs=Number(retryHeader)*1000;else{const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryAfterMs=Math.max(0,retryDate-Date.now());}}
+        const exponentialBackoff=Math.min(8000,1500*Math.pow(2,attempt)),jitter=Math.floor(Math.random()*501);
         responseRetryDelay=Math.min(2000,Math.max(500,Math.min(retryAfterMs,1500),exponentialBackoff+jitter));
        }
       }catch(error){
        const elapsedMs=Date.now()-attemptStartedAt;
        if(error?.name==="AbortError"){
-        lastError="Gemini request timed out after "+Math.round(attemptTimeoutMs/1000)+" seconds during "+requestPhase+" (elapsed "+elapsedMs+" ms; prompt_chars="+prompt.length+"; system_chars="+String(systemText||SYSTEM_INSTRUCTION).length+"; attempt="+(attempt+1)+"/"+maxGeminiAttempts+")";
-        if(attempt<maxGeminiAttempts-1&&collaborationDeadline-Date.now()>3500){
-         responseRetryDelay=800+Math.floor(Math.random()*201);
-        }else{
-         break;
-        }
-       }else{
-        lastError="Gemini "+requestPhase+" failed after "+elapsedMs+" ms: "+(error?.message||String(error));
-        responseRetryDelay=Math.min(1500,800*Math.pow(2,attempt)+Math.floor(Math.random()*201));
-       }
-      }finally{
-       clearTimeout(timer);
-      }
+        lastError="Gemini "+stageName+" timed out after "+Math.round(attemptTimeoutMs/1000)+" seconds during "+requestPhase+" (elapsed "+elapsedMs+" ms; prompt_chars="+prompt.length+"; system_chars="+String(systemText||SYSTEM_INSTRUCTION).length+"; attempt="+(attempt+1)+"/"+maxGeminiAttempts+")";
+        if(attempt<maxGeminiAttempts-1&&collaborationDeadline-Date.now()>3500)responseRetryDelay=800+Math.floor(Math.random()*201);
+        else break;
+       }else{lastError="Gemini "+stageName+" "+requestPhase+" failed after "+elapsedMs+" ms: "+(error?.message||String(error));responseRetryDelay=Math.min(1500,800*Math.pow(2,attempt)+Math.floor(Math.random()*201));}
+      }finally{clearTimeout(timer);}
       if(attempt<maxGeminiAttempts-1)await new Promise(resolve=>setTimeout(resolve,responseRetryDelay||1500*Math.pow(2,attempt)+Math.floor(Math.random()*501)));
      }
      throw new Error(lastError);
     };
     let groqDraft="",geminiDraft="",groqError="",geminiError="";
-    const stages={gemini_draft:"running",groq_draft:"running",groq_review:"pending",gemini_review:"pending",final_synthesis:"pending"};
+    const stages={gemini_draft:"pending",groq_draft:"pending",groq_review:"pending",gemini_review:"pending",final_synthesis:"pending"};
     const initial=await Promise.allSettled([
-     groqCall([{role:"system",content:SYSTEM_INSTRUCTION+" You are Groq, the independent first analyst in a two-AI collaboration. Give a clear, technically careful answer. State assumptions and risks. Do not claim Gemini has reviewed your answer."},{role:"user",content:message}]),
-     geminiCall(message,SYSTEM_INSTRUCTION+" You are Gemini, the independent first analyst in a two-AI collaboration. Give your own answer, identify assumptions and risks. Do not claim Groq has reviewed your answer.")
+     runStage("groq_draft",()=>groqCall([{role:"system",content:SYSTEM_INSTRUCTION+" You are Groq, the independent first analyst in a two-AI collaboration. Give a clear, technically careful answer. State assumptions and risks. Do not claim Gemini has reviewed your answer."},{role:"user",content:message}],"independent draft")),
+     runStage("gemini_draft",()=>geminiCall(message,SYSTEM_INSTRUCTION+" You are Gemini, the independent first analyst in a two-AI collaboration. Give your own answer, identify assumptions and risks. Do not claim Groq has reviewed your answer.","independent draft"))
     ]);
-    if(initial[0].status==="fulfilled"){groqDraft=initial[0].value;stages.groq_draft="completed";}else{groqError=initial[0].reason?.message||String(initial[0].reason);stages.groq_draft="failed";}
-    if(initial[1].status==="fulfilled"){geminiDraft=initial[1].value;stages.gemini_draft="completed";}else{geminiError=initial[1].reason?.message||String(initial[1].reason);stages.gemini_draft="failed";}
+    if(initial[0].status==="fulfilled")groqDraft=initial[0].value;else groqError=initial[0].reason?.message||String(initial[0].reason);
+    if(initial[1].status==="fulfilled")geminiDraft=initial[1].value;else geminiError=initial[1].reason?.message||String(initial[1].reason);
     if(groqDraft&&geminiDraft){
      try{
-      stages.groq_review="running";
-      const groqReview=await groqCall([{role:"system",content:SYSTEM_INSTRUCTION+" You are Groq acting as a strict independent reviewer. Critique Gemini's draft against the original request. Find concrete mistakes, omissions, unsafe assumptions and disagreements. Do not merely agree. Do not invent facts."},{role:"user",content:"ORIGINAL REQUEST:\n"+message+"\n\nGEMINI DRAFT:\n"+geminiDraft}]);
-      stages.groq_review="completed";
-      stages.gemini_review="running";
-      const geminiReview=await geminiCall("Review Groq's draft against the original user request. Find concrete mistakes, omissions, unsafe assumptions, and disagreements. Do not merely agree. Return concise actionable review notes.\n\nORIGINAL REQUEST:\n"+message+"\n\nGROQ DRAFT:\n"+groqDraft,SYSTEM_INSTRUCTION+" You are Gemini acting as a strict independent reviewer. Critique the Groq draft accurately and do not invent facts.");
-      stages.gemini_review="completed";
-      stages.final_synthesis="running";
-      const finalReply=await geminiCall("Synthesize the final answer using both independent drafts and both reviews. Correct errors, resolve disagreements explicitly where useful, preserve uncertainty, and do not claim consensus when there is disagreement.\n\nORIGINAL USER REQUEST:\n"+message+"\n\nGROQ INITIAL DRAFT:\n"+groqDraft+"\n\nGEMINI INITIAL DRAFT:\n"+geminiDraft+"\n\nGROQ REVIEW OF GEMINI:\n"+groqReview+"\n\nGEMINI REVIEW OF GROQ:\n"+geminiReview,SYSTEM_INSTRUCTION+" You are Gemini, the final synthesizer in a two-AI collaboration. Produce one accurate, useful and direct answer.");
-      stages.final_synthesis="completed";
-      return json({reply:finalReply,provider:"dual_ai",fallback:false,geminiQuotaExhausted,stages,collaboration:{groq:{model:GROQ_MODEL,stage:"independent_answer_and_cross_review"},gemini:{model:TEXT_MODEL,stage:"independent_answer_review_and_final_synthesis"},cross_review:true,synthesis:true}},200,origin);
+      const reviews=await Promise.allSettled([
+       runStage("groq_review",()=>groqCall([{role:"system",content:SYSTEM_INSTRUCTION+" You are Groq acting as a strict independent reviewer. Critique Gemini's draft against the original request. Find concrete mistakes, omissions, unsafe assumptions and disagreements. Do not merely agree. Do not invent facts."},{role:"user",content:"ORIGINAL REQUEST:\n"+message+"\n\nGEMINI DRAFT:\n"+geminiDraft}],"review of Gemini")),
+       runStage("gemini_review",()=>geminiCall("Review Groq's draft against the original user request. Find concrete mistakes, omissions, unsafe assumptions, and disagreements. Do not merely agree. Return concise actionable review notes.\n\nORIGINAL REQUEST:\n"+message+"\n\nGROQ DRAFT:\n"+groqDraft,SYSTEM_INSTRUCTION+" You are Gemini acting as a strict independent reviewer. Critique the Groq draft accurately and do not invent facts.","review of Groq"))
+      ]);
+      if(reviews.some(r=>r.status!=="fulfilled")){
+       const failures=[];
+       if(reviews[0].status!=="fulfilled")failures.push("Groq review: "+(reviews[0].reason?.message||String(reviews[0].reason)));
+       if(reviews[1].status!=="fulfilled")failures.push("Gemini review: "+(reviews[1].reason?.message||String(reviews[1].reason)));
+       throw new Error(failures.join(" | "));
+      }
+      const groqReview=reviews[0].value,geminiReview=reviews[1].value;
+      const finalReply=await runStage("final_synthesis",()=>geminiCall("Synthesize the final answer using both independent drafts and both reviews. Correct errors, resolve disagreements explicitly where useful, preserve uncertainty, and do not claim consensus when there is disagreement.\n\nORIGINAL USER REQUEST:\n"+message+"\n\nGROQ INITIAL DRAFT:\n"+groqDraft+"\n\nGEMINI INITIAL DRAFT:\n"+geminiDraft+"\n\nGROQ REVIEW OF GEMINI:\n"+groqReview+"\n\nGEMINI REVIEW OF GROQ:\n"+geminiReview,SYSTEM_INSTRUCTION+" You are Gemini, the final synthesizer in a two-AI collaboration. Produce one accurate, useful and direct answer.","final synthesis"));
+      return json({reply:finalReply,provider:"dual_ai",fallback:false,geminiQuotaExhausted,stages,stageTimings,collaboration:{groq:{model:GROQ_MODEL,stage:"independent_answer_and_cross_review"},gemini:{model:TEXT_MODEL,stage:"independent_answer_review_and_final_synthesis"},cross_review:true,synthesis:true}},200,origin);
      }catch(error){
-      for(const key of ["groq_review","gemini_review","final_synthesis"]){if(stages[key]==="running")stages[key]="failed";else if(stages[key]==="pending")stages[key]="skipped";}
-      return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,geminiQuotaExhausted,stages,warning:"Both AIs produced initial drafts, but cross-review or final synthesis failed. Gemini's independent answer is shown; no completed dual-AI synthesis is claimed.",reason:error?.message||String(error)},200,origin);
+      for(const key of ["groq_review","gemini_review","final_synthesis"]){if(stages[key]==="pending")stages[key]="skipped";else if(stages[key]==="running")stages[key]="failed";}
+      return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,geminiQuotaExhausted,stages,stageTimings,warning:"Both AIs produced initial drafts, but one or more cross-review or final synthesis stages failed. Gemini's independent answer is shown; no completed dual-AI synthesis is claimed.",reason:error?.message||String(error)},200,origin);
      }
     }
-    if(geminiDraft){stages.groq_review="skipped";stages.gemini_review="skipped";stages.final_synthesis="skipped";return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,geminiQuotaExhausted,stages,warning:"Gemini answered independently because Groq was unavailable. No dual-AI cross-review or synthesis was completed.",reason:groqError},200,origin);}
+    if(geminiDraft){
+     stages.groq_review="skipped";stages.gemini_review="skipped";stages.final_synthesis="skipped";
+     return json({reply:geminiDraft,provider:"gemini_fallback",fallback:true,geminiQuotaExhausted,stages,stageTimings,warning:"Gemini answered independently because Groq was unavailable. No dual-AI cross-review or synthesis was completed.",reason:groqError},200,origin);
+    }
     if(groqDraft){
      stages.gemini_review="skipped";stages.groq_review="skipped";stages.final_synthesis="skipped";
      const fallbackReply="[GROQ-ONLY FALLBACK: Gemini was unavailable. Only Groq completed an independent draft; no cross-review or dual-AI synthesis was completed.]\n\nThe independent draft is withheld because it may contain unsupported claims about review or collaboration stages. Please retry when Gemini is available.";
-     return json({reply:fallbackReply,provider:"groq_fallback",fallback:true,geminiQuotaExhausted,stages,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);
+     return json({reply:fallbackReply,provider:"groq_fallback",fallback:true,geminiQuotaExhausted,stages,stageTimings,warning:"Groq answered independently because Gemini was unavailable. No dual-AI cross-review or synthesis was completed.",reason:geminiError},200,origin);
     }
-    return json({error:"Both Groq and Gemini failed",groqError,geminiError,geminiQuotaExhausted,stages},502,origin);
+    return json({error:"Both Groq and Gemini failed",groqError,geminiError,geminiQuotaExhausted,stages,stageTimings},502,origin);
    }catch(error){return json({error:"AI collaboration request failed",details:error?.message||String(error)},502,origin);}
   }
 
