@@ -829,7 +829,7 @@ function setStatus(text){
  statusEl.textContent=text;
 }
 
-function renderCollaborationStages(stages,diagnostic){
+function renderCollaborationStages(stages,diagnostic,timings){
   const panel=document.getElementById("collaborationStages");
   if(!panel)return;
   panel.replaceChildren();
@@ -850,6 +850,12 @@ function renderCollaborationStages(stages,diagnostic){
    line.className="trace-"+state;
    line.textContent=label+" · "+state.toUpperCase();
    panel.appendChild(line);
+   if(timings&&Number.isFinite(timings[key])){
+    const timing=document.createElement("div");
+    timing.className="trace-unverified";
+    timing.textContent="   Duration: "+(timings[key]/1000).toFixed(1)+"s";
+    panel.appendChild(timing);
+   }
   }
   if(diagnostic){
    const note=document.createElement("div");
@@ -1280,18 +1286,28 @@ if(msg.toolCall?.functionCalls){
       if(context)collaborationMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
      }
     }
-    const collaborationResponse=await fetch(API_URL+"collaborate",{
-     method:"POST",headers:{"Content-Type":"application/json"},
-     body:JSON.stringify({message:collaborationMessage})
-    });
-    const collaborationData=await collaborationResponse.json().catch(()=>({}));
-    if(!collaborationResponse.ok||!collaborationData.reply){
-     throw new Error(collaborationData.details||collaborationData.error||"Dual-AI collaboration failed.");
+    const voiceRequestController=new AbortController();
+    const voiceRequestTimer=window.setTimeout(()=>voiceRequestController.abort(),120000);
+    let collaborationResponse,collaborationRawResponse;
+    try{
+     collaborationResponse=await fetch(API_URL+"collaborate",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:collaborationMessage}),signal:voiceRequestController.signal
+     });
+     collaborationRawResponse=await collaborationResponse.text();
+    }catch(networkError){
+     if(networkError?.name==="AbortError")throw new Error("Live Voice collaboration exceeded the 120-second client limit. Provider stages may have timed out; retry once.");
+     throw new Error("Live Voice could not reach the JARVIS Worker. Check the internet connection and retry.");
+    }finally{window.clearTimeout(voiceRequestTimer);}
+    let collaborationData={};
+    try{collaborationData=JSON.parse(collaborationRawResponse);}catch{
+     throw new Error("Live Voice Worker returned a non-JSON response (HTTP "+collaborationResponse.status+").");
     }
-    if(collaborationData.provider==="dual_ai") setStatus("DUAL AI · CROSS-REVIEWED");
-    else if(collaborationData.provider==="gemini_fallback") setStatus("GEMINI FALLBACK · ONLINE");
-    else if(collaborationData.provider==="groq_fallback") setStatus("GROQ FALLBACK · ONLINE");
-    else if(collaborationData.provider==="groq_fallback") setStatus("GROQ FALLBACK · ONLINE");
+    if(!collaborationResponse.ok||!collaborationData.reply)throw new Error(collaborationData.details||collaborationData.error||"Dual-AI collaboration failed.");
+    renderCollaborationStages(collaborationData.stages,collaborationData.reason||collaborationData.warning||"",collaborationData.stageTimings);
+    if(collaborationData.provider==="dual_ai")setStatus("DUAL AI · CROSS-REVIEWED");
+    else if(collaborationData.provider==="gemini_fallback")setStatus("GEMINI FALLBACK · ONLINE");
+    else if(collaborationData.provider==="groq_fallback")setStatus("GROQ FALLBACK · ONLINE");
     responses.push({id:fc.id,name:fc.name,response:{success:true,reply:collaborationData.reply,provider:collaborationData.provider||"unknown",fallback:!!collaborationData.fallback,warning:collaborationData.warning||""}});
    }
    else{
@@ -1571,7 +1587,7 @@ async function handleMessage(raw){
    }
   }
   const requestController=new AbortController();
-  const requestTimer=window.setTimeout(()=>requestController.abort(),85000);
+  const requestTimer=window.setTimeout(()=>requestController.abort(),120000);
   let response;
   let rawResponse;
   try{
@@ -1583,7 +1599,7 @@ async function handleMessage(raw){
    });
    rawResponse=await response.text();
   }catch(networkError){
-   if(networkError?.name==="AbortError")throw new Error("Collaboration request exceeded the 85-second client limit. Retry once; provider stages may have timed out.");
+   if(networkError?.name==="AbortError")throw new Error("Collaboration request exceeded the 120-second client limit. Provider stages may have timed out; retry once.");
    throw new Error("Network connection to the JARVIS Worker failed before a response arrived. Check the internet connection and retry.");
   }finally{
    window.clearTimeout(requestTimer);
@@ -1597,7 +1613,7 @@ async function handleMessage(raw){
    throw new Error("HTTP "+response.status+": "+String(detail).slice(0,220));
   }
   if(!data.reply)throw new Error("Worker returned no AI reply.");
-  renderCollaborationStages(data.stages,data.reason||data.warning||data.geminiError||data.error||"");
+  renderCollaborationStages(data.stages,data.reason||data.warning||data.geminiError||data.error||"",data.stageTimings);
   const verifiedDual=data.provider==="dual_ai"&&data.stages&&["gemini_draft","groq_draft","groq_review","gemini_review","final_synthesis"].every(key=>data.stages[key]==="completed");
   setStatus(verifiedDual?"DUAL AI · ALL 5 STAGES VERIFIED":data.provider==="dual_ai"?"DUAL AI · TRACE INCOMPLETE":data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":"AI · ONLINE");
   if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
