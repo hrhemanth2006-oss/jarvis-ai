@@ -275,27 +275,40 @@ export default {
     let body; try { body=await request.json(); } catch { return json({error:"Invalid JSON request"},400,origin); }
     const message=String(body?.message||"").trim();
     if(!message||message.length>4000) return json({error:"Message must contain 1 to 4000 characters"},400,origin);
+    const collaborationDeadline=Date.now()+80000;
     const groqCall=async(messages)=>{
      if(!env.GROQ_API_KEY) throw new Error("GROQ_API_KEY is not configured");
-     const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:GROQ_MODEL,messages,temperature:0.3,max_tokens:900})});
-     const data=await response.json().catch(()=>({}));
-     if(!response.ok) throw new Error("Groq HTTP "+response.status+": "+(data.error?.message||"Provider request failed"));
-     const reply=data.choices?.[0]?.message?.content?.trim();
-     if(!reply) throw new Error("Groq returned an empty answer");
-     return reply;
+     const remaining=collaborationDeadline-Date.now();
+     if(remaining<1000) throw new Error("Collaboration time budget exhausted before Groq request");
+     const controller=new AbortController();
+     const timer=setTimeout(()=>controller.abort(),Math.min(10000,remaining-500));
+     try{
+      const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:GROQ_MODEL,messages,temperature:0.3,max_tokens:900}),signal:controller.signal});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok) throw new Error("Groq HTTP "+response.status+": "+(data.error?.message||"Provider request failed"));
+      const reply=data.choices?.[0]?.message?.content?.trim();
+      if(!reply) throw new Error("Groq returned an empty answer");
+      return reply;
+     }catch(error){
+      if(error?.name==="AbortError") throw new Error("Groq request timed out within its 10-second request budget");
+      throw error;
+     }finally{clearTimeout(timer);}
     };
     let geminiQuotaExhausted=false;
     const geminiCall=async(prompt,systemText)=>{
      if(!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
      let lastError="Gemini request failed";
-     const GEMINI_TIMEOUT_MS=45000;
-     const maxGeminiAttempts=3;
+     const GEMINI_TIMEOUT_MS=15000;
+     const maxGeminiAttempts=2;
     for(let attempt=0;attempt<maxGeminiAttempts;attempt++){
       let responseRetryDelay=0;
+      const remaining=collaborationDeadline-Date.now();
+      if(remaining<2500){lastError="Collaboration time budget exhausted before Gemini request";break;}
+      const attemptTimeoutMs=Math.min(GEMINI_TIMEOUT_MS,remaining-1500);
       const controller=new AbortController();
       const attemptStartedAt=Date.now();
       let requestPhase="fetch";
-      const timer=setTimeout(()=>controller.abort(),GEMINI_TIMEOUT_MS);
+      const timer=setTimeout(()=>controller.abort(),attemptTimeoutMs);
       try{
        const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:systemText||SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:900}}),signal:controller.signal});
        requestPhase="read_response_body";
@@ -328,20 +341,21 @@ export default {
         }
         const exponentialBackoff=Math.min(8000,1500*Math.pow(2,attempt));
         const jitter=Math.floor(Math.random()*501);
-        responseRetryDelay=Math.min(10000,Math.max(1000,retryAfterMs,exponentialBackoff+jitter));
+        responseRetryDelay=Math.min(2000,Math.max(500,Math.min(retryAfterMs,1500),exponentialBackoff+jitter));
        }
       }catch(error){
        const elapsedMs=Date.now()-attemptStartedAt;
        if(error?.name==="AbortError"){
-        lastError="Gemini request timed out after "+Math.round(GEMINI_TIMEOUT_MS/1000)+" seconds during "+requestPhase+" (elapsed "+elapsedMs+" ms; prompt_chars="+prompt.length+"; system_chars="+String(systemText||SYSTEM_INSTRUCTION).length+"; attempt="+(attempt+1)+"/"+maxGeminiAttempts+")";
-        if(attempt<maxGeminiAttempts-1){
-         responseRetryDelay=2000+Math.floor(Math.random()*501);
+        lastError="Gemini request timed out after "+Math.round(attemptTimeoutMs/1000)+" seconds during "+requestPhase+" (elapsed "+elapsedMs+" ms; prompt_chars="+prompt.length+"; system_chars="+String(systemText||SYSTEM_INSTRUCTION).length+"; attempt="+(attempt+1)+"/"+maxGeminiAttempts+")";
+        if(attempt<maxGeminiAttempts-1&&collaborationDeadline-Date.now()>3500){
+         responseRetryDelay=800+Math.floor(Math.random()*201);
         }else{
          break;
         }
+       }else{
+        lastError="Gemini "+requestPhase+" failed after "+elapsedMs+" ms: "+(error?.message||String(error));
+        responseRetryDelay=Math.min(1500,800*Math.pow(2,attempt)+Math.floor(Math.random()*201));
        }
-       lastError="Gemini "+requestPhase+" failed after "+elapsedMs+" ms: "+(error?.message||String(error));
-       responseRetryDelay=Math.min(8000,1500*Math.pow(2,attempt)+Math.floor(Math.random()*501));
       }finally{
        clearTimeout(timer);
       }
