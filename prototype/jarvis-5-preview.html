@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050b18">
+<title>JARVIS 5.0 — Interface Preview</title>
+<style>
+:root{color-scheme:dark;--bg:#050b18;--panel:#0a1729;--panel2:#0d2036;--cyan:#65efff;--blue:#4d9dff;--muted:#8ca8c5;--line:#1b4567;--green:#72f5bb;--amber:#ffd27b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 20%,#123453 0,transparent 45%),radial-gradient(ellipse at 50% 100%,#0a2340 0,transparent 55%),var(--bg);color:#eaf8ff;font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.16;background-image:linear-gradient(#4bbce31c 1px,transparent 1px),linear-gradient(90deg,#4bbce31c 1px,transparent 1px);background-size:32px 32px;mask-image:linear-gradient(#000,transparent 85%)}
+button{font:inherit;color:inherit}
+.shell{width:min(100%,720px);margin:auto;padding:env(safe-area-inset-top) 16px calc(26px + env(safe-area-inset-bottom));position:relative}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 2px;border-bottom:1px solid #2c6b8c66}
+.brand{font-size:12px;letter-spacing:.24em;font-weight:800;color:var(--cyan)}
+.online{font-size:10px;letter-spacing:.12em;color:var(--green);display:flex;align-items:center;gap:8px}
+.online:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)}
+.hero{text-align:center;padding:24px 0 10px}
+.kicker{font-size:9px;letter-spacing:.34em;color:var(--cyan);text-transform:uppercase}
+h1{margin:6px 0 0;font-size:clamp(32px,9vw,48px);letter-spacing:.18em;text-shadow:0 0 24px #38cfff70}
+.sub{color:var(--muted);font-size:10px;letter-spacing:.2em;margin-top:5px}
+.core-wrap{width:min(78vw,330px);aspect-ratio:1;margin:4px auto 0;position:relative;display:grid;place-items:center}
+.orbit{position:absolute;inset:4%;border:1px solid #4bdcff55;border-radius:50%;box-shadow:0 0 35px #009dff22,inset 0 0 35px #009dff18}
+.orbit:before,.orbit:after{content:"";position:absolute;border:1px dashed #62eaff55;border-radius:50%;inset:9%;transform:rotateX(68deg) rotate(18deg)}
+.orbit:after{inset:17%;transform:rotateY(67deg) rotate(-22deg);border-style:solid;border-color:#3b9eff66}
+.core{width:65%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 50% 42%,#163f62 0,#0b213a 48%,#06101f 72%);border:1px solid #6ceaff9c;box-shadow:0 0 22px #16bfff66,0 0 70px #087dff36,inset 0 0 34px #42caff28;overflow:hidden}
+.face{width:82%;height:82%;filter:drop-shadow(0 0 9px #53eaff99)}
+.core.listening{box-shadow:0 0 28px #55f1ffbb,0 0 90px #087dff75,inset 0 0 45px #42caff55}
+.core.speaking{box-shadow:0 0 32px #70aaffcc,0 0 100px #087dff88,inset 0 0 45px #42caff66}
+.core.listening .face,.core.speaking .face{animation:facePulse 1.4s ease-in-out infinite alternate}
+.orbit.active{animation:spin 12s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes facePulse{to{transform:scale(1.045);filter:brightness(1.35) drop-shadow(0 0 14px #53eaff)}}
+.voice-state{height:20px;color:var(--cyan);font-size:10px;letter-spacing:.2em;text-transform:uppercase}
+.wave{height:34px;display:flex;align-items:center;justify-content:center;gap:4px;margin:2px auto 12px}
+.wave i{display:block;width:3px;height:8px;border-radius:4px;background:linear-gradient(var(--cyan),var(--blue));opacity:.8}
+.wave.active i{animation:wave .72s ease-in-out infinite alternate}
+.wave i:nth-child(3n){animation-delay:.16s}.wave i:nth-child(3n + 1){animation-delay:.32s}
+@keyframes wave{to{height:28px;opacity:1}}
+.controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin:0 auto 18px;max-width:460px}
+.control{min-height:46px;border:1px solid #2a6688;background:linear-gradient(145deg,#102b46,#09182a);border-radius:12px;font-weight:700;font-size:11px;letter-spacing:.08em;cursor:pointer;transition:transform .15s,border-color .15s}
+.control:active{transform:scale(.97)}
+.control.primary{background:linear-gradient(130deg,#0d6581,#164e8d);border-color:#70edff;box-shadow:0 0 22px #00bfff30}
+.control[aria-pressed="true"]{border-color:var(--green);color:var(--green)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.panel{border:1px solid #245477a8;background:linear-gradient(145deg,#0c2035ed,#071321f2);border-radius:14px;padding:14px;box-shadow:inset 0 0 24px #168ac00d}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.panel-title{font-size:10px;letter-spacing:.16em;color:var(--cyan);font-weight:800;text-transform:uppercase}
+.tag{font-size:9px;color:var(--muted);border:1px solid #31516c;border-radius:99px;padding:3px 7px}
+.transcript{min-height:60px;color:#bcd3e8;font-size:12px}
+.answer{color:#effaff}
+.agent-list{display:grid;gap:8px}
+.agent{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#d6eaff}
+.agent small{font-size:9px;color:var(--muted)}
+.dot{width:6px;height:6px;display:inline-block;border-radius:50%;background:#68849b;margin-right:7px}
+.notice{margin:14px 0 0;padding:10px 12px;border:1px solid #82612a88;border-radius:10px;color:#f5d99d;background:#30230e66;font-size:10px;text-align:center}
+.footer{text-align:center;color:#6886a4;font-size:9px;letter-spacing:.12em;margin-top:18px}
+button:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+@media(max-width:420px){.shell{padding-left:12px;padding-right:12px}.panel{padding:11px}.core-wrap{width:min(76vw,290px)}.control{font-size:10px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <nav class="topbar" aria-label="System status">
+    <div class="brand">STARK / AI INTERFACE</div>
+    <div class="online">PREVIEW MODE</div>
+  </nav>
+  <header class="hero">
+    <div class="kicker">Advanced personal intelligence</div>
+    <h1>JARVIS</h1>
+    <div class="sub">HOLOGRAPHIC INTERFACE · VERSION 5.0</div>
+  </header>
+
+  <section class="core-wrap" aria-label="AI visualizer">
+    <div class="orbit" id="orbit"></div>
+    <div class="core" id="core">
+      <svg class="face" viewBox="0 0 240 240" role="img" aria-label="Stylized holographic AI face">
+        <defs>
+          <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b9fbff"/><stop offset=".45" stop-color="#4bd7ff"/><stop offset="1" stop-color="#3688ff"/></linearGradient>
+          <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#153e60"/><stop offset="1" stop-color="#07182c"/></linearGradient>
+          <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <path d="M120 20 C69 20 45 55 48 111 L55 174 Q61 207 120 222 Q179 207 185 174 L192 111 C195 55 171 20 120 20Z" fill="url(#shade)" stroke="url(#skin)" stroke-width="3"/>
+        <path d="M69 88 Q94 65 115 86 L110 103 Q88 95 68 108Z M171 88 Q146 65 125 86 L130 103 Q152 95 172 108Z" fill="#06182b" stroke="#62eaff" stroke-width="2"/>
+        <path d="M75 100 Q94 86 108 98 M165 100 Q146 86 132 98" fill="none" stroke="#c4fbff" stroke-width="3" stroke-linecap="round" filter="url(#glow)"/>
+        <path d="M120 104 L111 145 L120 151 L129 145Z" fill="#1a5b83" stroke="#60dfff" stroke-width="2"/>
+        <path d="M91 174 Q120 188 149 174" fill="none" stroke="#82efff" stroke-width="3" stroke-linecap="round"/>
+        <path d="M62 59 L78 43 M178 59 L162 43 M51 133 L39 145 M189 133 L201 145" stroke="#5deaff" stroke-width="2" opacity=".75"/>
+        <path d="M84 206 L92 220 M156 206 L148 220" stroke="#4dbbff" stroke-width="2"/>
+        <circle cx="120" cy="120" r="105" fill="none" stroke="#5beaff" stroke-width="1" stroke-dasharray="3 8" opacity=".55"/>
+      </svg>
+    </div>
+  </section>
+  <div class="voice-state" id="voiceState" aria-live="polite">SYSTEM STANDBY</div>
+  <div class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <section class="controls" aria-label="Demo voice controls">
+    <button class="control primary" id="listen" type="button" aria-pressed="false">◉ &nbsp; LISTEN</button>
+    <button class="control" id="speak" type="button" aria-pressed="false">◖ &nbsp; SPEAK</button>
+    <button class="control" id="reset" type="button">↺ &nbsp; RESET</button>
+  </section>
+  <section class="grid">
+    <article class="panel">
+      <div class="panel-head"><div class="panel-title">Conversation</div><span class="tag">DEMO</span></div>
+      <div class="transcript" id="transcript">Awaiting a preview interaction…</div>
+      <div class="transcript answer" id="answer">JARVIS interface preview is ready.</div>
+    </article>
+    <article class="panel">
+      <div class="panel-head"><div class="panel-title">Agent Center</div><span class="tag">LOCKED</span></div>
+      <div class="agent-list">
+        <div class="agent"><span><i class="dot"></i>Research</span><small>DESIGN ONLY</small></div>
+        <div class="agent"><span><i class="dot"></i>Code Agent</span><small>DESIGN ONLY</small></div>
+        <div class="agent"><span><i class="dot"></i>Review Agent</span><small>DESIGN ONLY</small></div>
+        <div class="agent"><span><i class="dot"></i>Media Studio</span><small>DESIGN ONLY</small></div>
+      </div>
+    </article>
+    <article class="panel">
+      <div class="panel-head"><div class="panel-title">Memory Vault</div><span class="tag">PROTECTED</span></div>
+      <div class="transcript">Existing memory system integration is intentionally disabled in this visual prototype.</div>
+    </article>
+    <article class="panel">
+      <div class="panel-head"><div class="panel-title">Device Status</div><span class="tag">LOCAL MOCK</span></div>
+      <div class="agent-list">
+        <div class="agent"><span>Interface</span><small style="color:var(--green)">ONLINE</small></div>
+        <div class="agent"><span>Voice engine</span><small>NOT CONNECTED</small></div>
+        <div class="agent"><span>Cloud agents</span><small>NOT CONNECTED</small></div>
+      </div>
+    </article>
+  </section>
+  <div class="notice">UI-ONLY PREVIEW · Buttons animate this mockup only. No microphone, Gemini, memory, contacts, messaging, agents or publishing actions are connected.</div>
+  <footer class="footer">JARVIS 5.0 · DESIGN PROTOTYPE · NOT A PRODUCTION BUILD</footer>
+</main>
+<script>
+(() => {
+  const core = document.getElementById("core");
+  const orbit = document.getElementById("orbit");
+  const wave = document.getElementById("wave");
+  const state = document.getElementById("voiceState");
+  const transcript = document.getElementById("transcript");
+  const answer = document.getElementById("answer");
+  const listen = document.getElementById("listen");
+  const speak = document.getElementById("speak");
+  const reset = document.getElementById("reset");
+
+  function setMode(mode) {
+    const listening = mode === "listening";
+    const speaking = mode === "speaking";
+    core.classList.toggle("listening", listening);
+    core.classList.toggle("speaking", speaking);
+    orbit.classList.toggle("active", listening || speaking);
+    wave.classList.toggle("active", listening || speaking);
+    listen.setAttribute("aria-pressed", String(listening));
+    speak.setAttribute("aria-pressed", String(speaking));
+    state.textContent = listening ? "LISTENING · DEMO" : speaking ? "SPEAKING · DEMO" : "SYSTEM STANDBY";
+  }
+
+  listen.addEventListener("click", () => {
+    const active = listen.getAttribute("aria-pressed") === "true";
+    setMode(active ? "idle" : "listening");
+    transcript.textContent = active ? "Preview listening stopped." : "Listening animation is active (no microphone access).";
+    answer.textContent = active ? "JARVIS preview is standing by." : "Visual state only — no audio is captured.";
+  });
+
+  speak.addEventListener("click", () => {
+    const active = speak.getAttribute("aria-pressed") === "true";
+    setMode(active ? "idle" : "speaking");
+    transcript.textContent = active ? "Preview speaking stopped." : "Speaking animation is active.";
+    answer.textContent = active ? "JARVIS preview is standing by." : "Visual state only — no speech is generated.";
+  });
+
+  reset.addEventListener("click", () => {
+    setMode("idle");
+    transcript.textContent = "Awaiting a preview interaction…";
+    answer.textContent = "JARVIS interface preview is ready.";
+  });
+})();
+</script>
+</body>
+</html>
