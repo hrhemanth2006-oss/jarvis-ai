@@ -3,176 +3,154 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#050b18">
-<title>JARVIS 5.0 — Interface Preview</title>
+<meta name="theme-color" content="#050914">
+<title>JARVIS 5.0 — Holographic Command Interface</title>
 <style>
-:root{color-scheme:dark;--bg:#050b18;--panel:#0a1729;--panel2:#0d2036;--cyan:#65efff;--blue:#4d9dff;--muted:#8ca8c5;--line:#1b4567;--green:#72f5bb;--amber:#ffd27b}
+:root{color-scheme:dark;--bg:#050914;--panel:#0b1424;--panel2:#101e32;--cyan:#69e9ff;--blue:#639cff;--violet:#9b8cff;--muted:#8194ae;--line:#233b58;--green:#75efc0;--gold:#f5cc83}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 20%,#123453 0,transparent 45%),radial-gradient(ellipse at 50% 100%,#0a2340 0,transparent 55%),var(--bg);color:#eaf8ff;font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:hidden}
-body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.16;background-image:linear-gradient(#4bbce31c 1px,transparent 1px),linear-gradient(90deg,#4bbce31c 1px,transparent 1px);background-size:32px 32px;mask-image:linear-gradient(#000,transparent 85%)}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 18%,#17365a 0,transparent 38%),radial-gradient(ellipse at 95% 70%,#151b46 0,transparent 34%),#050914;color:#eef7ff;font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(#75dfff0a 1px,transparent 1px),linear-gradient(90deg,#75dfff0a 1px,transparent 1px);background-size:36px 36px;mask-image:linear-gradient(#000,transparent 80%)}
 button{font:inherit;color:inherit}
-.shell{width:min(100%,720px);margin:auto;padding:env(safe-area-inset-top) 16px calc(26px + env(safe-area-inset-bottom));position:relative}
-.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 2px;border-bottom:1px solid #2c6b8c66}
-.brand{font-size:12px;letter-spacing:.24em;font-weight:800;color:var(--cyan)}
-.online{font-size:10px;letter-spacing:.12em;color:var(--green);display:flex;align-items:center;gap:8px}
-.online:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)}
-.hero{text-align:center;padding:24px 0 10px}
-.kicker{font-size:9px;letter-spacing:.34em;color:var(--cyan);text-transform:uppercase}
-h1{margin:6px 0 0;font-size:clamp(32px,9vw,48px);letter-spacing:.18em;text-shadow:0 0 24px #38cfff70}
-.sub{color:var(--muted);font-size:10px;letter-spacing:.2em;margin-top:5px}
-.core-wrap{width:min(78vw,330px);aspect-ratio:1;margin:4px auto 0;position:relative;display:grid;place-items:center}
-.orbit{position:absolute;inset:4%;border:1px solid #4bdcff55;border-radius:50%;box-shadow:0 0 35px #009dff22,inset 0 0 35px #009dff18}
-.orbit:before,.orbit:after{content:"";position:absolute;border:1px dashed #62eaff55;border-radius:50%;inset:9%;transform:rotateX(68deg) rotate(18deg)}
-.orbit:after{inset:17%;transform:rotateY(67deg) rotate(-22deg);border-style:solid;border-color:#3b9eff66}
-.core{width:65%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 50% 42%,#163f62 0,#0b213a 48%,#06101f 72%);border:1px solid #6ceaff9c;box-shadow:0 0 22px #16bfff66,0 0 70px #087dff36,inset 0 0 34px #42caff28;overflow:hidden}
-.face{width:82%;height:82%;filter:drop-shadow(0 0 9px #53eaff99)}
-.core.listening{box-shadow:0 0 28px #55f1ffbb,0 0 90px #087dff75,inset 0 0 45px #42caff55}
-.core.speaking{box-shadow:0 0 32px #70aaffcc,0 0 100px #087dff88,inset 0 0 45px #42caff66}
-.core.listening .face,.core.speaking .face{animation:facePulse 1.4s ease-in-out infinite alternate}
-.orbit.active{animation:spin 12s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@keyframes facePulse{to{transform:scale(1.045);filter:brightness(1.35) drop-shadow(0 0 14px #53eaff)}}
-.voice-state{height:20px;color:var(--cyan);font-size:10px;letter-spacing:.2em;text-transform:uppercase}
-.wave{height:34px;display:flex;align-items:center;justify-content:center;gap:4px;margin:2px auto 12px}
-.wave i{display:block;width:3px;height:8px;border-radius:4px;background:linear-gradient(var(--cyan),var(--blue));opacity:.8}
-.wave.active i{animation:wave .72s ease-in-out infinite alternate}
-.wave i:nth-child(3n){animation-delay:.16s}.wave i:nth-child(3n + 1){animation-delay:.32s}
-@keyframes wave{to{height:28px;opacity:1}}
-.controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin:0 auto 18px;max-width:460px}
-.control{min-height:46px;border:1px solid #2a6688;background:linear-gradient(145deg,#102b46,#09182a);border-radius:12px;font-weight:700;font-size:11px;letter-spacing:.08em;cursor:pointer;transition:transform .15s,border-color .15s}
-.control:active{transform:scale(.97)}
-.control.primary{background:linear-gradient(130deg,#0d6581,#164e8d);border-color:#70edff;box-shadow:0 0 22px #00bfff30}
-.control[aria-pressed="true"]{border-color:var(--green);color:var(--green)}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.panel{border:1px solid #245477a8;background:linear-gradient(145deg,#0c2035ed,#071321f2);border-radius:14px;padding:14px;box-shadow:inset 0 0 24px #168ac00d}
-.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-.panel-title{font-size:10px;letter-spacing:.16em;color:var(--cyan);font-weight:800;text-transform:uppercase}
-.tag{font-size:9px;color:var(--muted);border:1px solid #31516c;border-radius:99px;padding:3px 7px}
-.transcript{min-height:60px;color:#bcd3e8;font-size:12px}
-.answer{color:#effaff}
-.agent-list{display:grid;gap:8px}
-.agent{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#d6eaff}
-.agent small{font-size:9px;color:var(--muted)}
-.dot{width:6px;height:6px;display:inline-block;border-radius:50%;background:#68849b;margin-right:7px}
-.notice{margin:14px 0 0;padding:10px 12px;border:1px solid #82612a88;border-radius:10px;color:#f5d99d;background:#30230e66;font-size:10px;text-align:center}
-.footer{text-align:center;color:#6886a4;font-size:9px;letter-spacing:.12em;margin-top:18px}
 button:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
-@media(max-width:420px){.shell{padding-left:12px;padding-right:12px}.panel{padding:11px}.core-wrap{width:min(76vw,290px)}.control{font-size:10px}}
+.app{width:min(100%,760px);margin:auto;min-height:100vh;padding:env(safe-area-inset-top) 16px calc(26px + env(safe-area-inset-bottom));position:relative}
+.top{height:62px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #35506a66}
+.brand{display:flex;align-items:center;gap:10px}.brand-mark{width:31px;height:31px;border:1px solid #69e9ff99;border-radius:10px;display:grid;place-items:center;color:var(--cyan);font-size:17px;box-shadow:0 0 18px #36cfff25}
+.brand-name{font-size:12px;font-weight:800;letter-spacing:.22em}.brand-sub{font-size:8px;letter-spacing:.18em;color:var(--muted);margin-top:2px}
+.status{display:flex;align-items:center;gap:7px;color:var(--green);font-size:9px;letter-spacing:.14em;border:1px solid #75efc033;border-radius:30px;padding:7px 10px;background:#75efc00a}.status i{width:6px;height:6px;background:var(--green);border-radius:50%;box-shadow:0 0 10px var(--green)}
+.hero{text-align:center;padding:25px 0 0}.eyebrow{font-size:9px;letter-spacing:.34em;color:var(--cyan);text-transform:uppercase}.hero h1{font-size:clamp(35px,9vw,52px);letter-spacing:.25em;margin:7px 0 0;padding-left:.25em;font-weight:650;text-shadow:0 0 26px #50cfff70}.hero p{margin:5px 0 0;font-size:9px;letter-spacing:.2em;color:#8da7c5}
+.stage{width:min(84vw,350px);aspect-ratio:1;margin:2px auto 0;position:relative;display:grid;place-items:center}
+.ring{position:absolute;inset:4%;border-radius:50%;border:1px solid #6aeaff38;box-shadow:0 0 32px #2a9fff15,inset 0 0 30px #2a9fff12}
+.ring:before,.ring:after{content:"";position:absolute;inset:8%;border-radius:50%;border:1px dashed #70eaff55;transform:rotateX(68deg) rotate(22deg)}
+.ring:after{inset:17%;border-style:solid;border-color:#819aff66;transform:rotateY(68deg) rotate(-28deg)}
+.ring-two{inset:13%;border-color:#8b8dff4d;transform:rotate(25deg)}
+.ring-two:before{inset:-12%;transform:rotateX(72deg) rotate(-30deg);border-color:#8c9aff55}
+.ring-two:after{display:none}
+.arc{position:absolute;width:94%;height:94%;border-radius:50%;border:2px solid transparent;border-top-color:#6deeff;border-right-color:#638fff77;filter:drop-shadow(0 0 7px #4adfff);transform:rotate(-34deg)}
+.core{width:61%;aspect-ratio:1;border-radius:50%;position:relative;display:grid;place-items:center;background:radial-gradient(circle at 50% 42%,#244d78 0,#102743 44%,#081323 72%);border:1px solid #a1f5ff99;box-shadow:0 0 24px #39cfff77,0 0 75px #216dff35,inset 0 0 42px #54dfff24;overflow:hidden}
+.core:before{content:"";position:absolute;inset:8%;border-radius:50%;border:1px solid #b0f8ff55;box-shadow:inset 0 0 25px #56dfff22}
+.core:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 48%,#71eaff17 50%,transparent 52%);background-size:100% 8px;opacity:.45;pointer-events:none}
+.face{width:84%;height:84%;filter:drop-shadow(0 0 10px #6deaffaa);position:relative;z-index:1}
+.stage.active .arc{animation:spin 8s linear infinite}.stage.active .ring{animation:spin 18s linear infinite}.stage.active .core{box-shadow:0 0 34px #59efffbb,0 0 105px #2a76ff70,inset 0 0 48px #65eaff50}
+.stage.active .face{animation:breathe 1.2s ease-in-out infinite alternate}
+@keyframes spin{to{transform:rotate(326deg)}}@keyframes breathe{to{transform:scale(1.045);filter:brightness(1.3) drop-shadow(0 0 16px #6deaff)}}
+.core-label{position:absolute;bottom:8%;font-size:8px;letter-spacing:.25em;color:#b7efff;text-shadow:0 0 8px #4bdfff}
+.voice-status{text-align:center;font-size:10px;letter-spacing:.22em;color:var(--cyan);min-height:18px;margin-top:-1px}
+.wave{height:35px;display:flex;align-items:center;justify-content:center;gap:4px;margin:0 auto 11px}.wave i{width:3px;height:5px;border-radius:4px;background:linear-gradient(var(--cyan),var(--blue));opacity:.75}.wave.active i{animation:pulse .7s ease-in-out infinite alternate}.wave i:nth-child(3n){animation-delay:.15s}.wave i:nth-child(3n+1){animation-delay:.3s}@keyframes pulse{to{height:27px;opacity:1}}
+.actions{display:grid;grid-template-columns:1fr 1fr 46px;gap:9px;max-width:440px;margin:0 auto 21px}
+.action{height:46px;border-radius:13px;border:1px solid #355879;background:linear-gradient(145deg,#132a44,#0b1728);font-size:10px;font-weight:800;letter-spacing:.12em;cursor:pointer;transition:.18s}
+.action.primary{border-color:#72eaff;background:linear-gradient(120deg,#0d607b,#24539a);box-shadow:0 0 22px #31cfff26}.action:active{transform:scale(.97)}.action[aria-pressed=true]{border-color:var(--green);color:var(--green)}.action.icon{font-size:17px;color:#a9c4df}
+.section-head{display:flex;justify-content:space-between;align-items:center;margin:0 2px 10px}.section-head strong{font-size:10px;letter-spacing:.19em;text-transform:uppercase}.section-head span{font-size:9px;color:var(--muted)}
+.cards{display:grid;grid-template-columns:1.12fr .88fr;gap:10px}
+.card{min-width:0;border:1px solid #29415f;background:linear-gradient(145deg,#111f33ed,#091321f5);border-radius:16px;padding:14px;box-shadow:0 12px 35px #0003,inset 0 1px #ffffff08}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.card-title{font-size:9px;font-weight:800;letter-spacing:.17em;color:#b9eaff;text-transform:uppercase;display:flex;align-items:center;gap:7px}.card-title b{font-size:13px;color:var(--cyan);font-weight:500}
+.pill{font-size:8px;letter-spacing:.1em;border:1px solid #53678277;color:#91a8c3;border-radius:20px;padding:4px 7px;white-space:nowrap}
+.chat-line{font-size:11px;color:#9fb4cc;min-height:37px}.chat-line.answer{color:#edf8ff;border-top:1px solid #ffffff0d;padding-top:9px;margin-top:8px}
+.agent-stack{display:grid;gap:9px}.agent{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:10px;color:#dcecff}.agent-label{display:flex;align-items:center;gap:7px}.agent-icon{width:23px;height:23px;border-radius:8px;background:#17314a;border:1px solid #3c7190;color:var(--cyan);display:grid;place-items:center;font-size:11px}.agent small{font-size:8px;color:#8298b2;letter-spacing:.07em}
+.memory-card,.device-card{margin-top:10px}.memory-row{display:flex;align-items:center;gap:11px}.vault-icon{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:var(--violet);font-size:19px;background:#6d60cb18;border:1px solid #8c83ff55}.memory-copy{font-size:10px;color:#a8bad0}.memory-copy strong{display:block;color:#edf6ff;font-size:11px;margin-bottom:2px}
+.device-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.device{padding:9px 5px;border-radius:10px;background:#ffffff05;text-align:center;border:1px solid #ffffff0b}.device b{display:block;font-size:9px;color:#d9e9f9}.device span{display:block;font-size:8px;color:#8399b4;margin-top:4px}
+.notice{margin:15px 0 0;padding:10px 12px;border:1px solid #7d643a66;border-radius:11px;background:#32271355;color:#e8ca91;text-align:center;font-size:9px;line-height:1.55}
+.bottom{display:flex;justify-content:center;gap:22px;margin-top:17px;color:#617b98;font-size:8px;letter-spacing:.16em}.bottom span:first-child{color:var(--cyan)}
+@media(min-width:600px){.app{padding-left:24px;padding-right:24px}.stage{width:350px}.cards{grid-template-columns:1.1fr .9fr}.hero{padding-top:30px}}
+@media(max-width:390px){.app{padding-left:11px;padding-right:11px}.stage{width:min(82vw,310px)}.card{padding:11px}.cards{gap:8px}.agent{font-size:9px}.agent small{font-size:7px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition:none!important}}
 </style>
 </head>
 <body>
-<main class="shell">
-  <nav class="topbar" aria-label="System status">
-    <div class="brand">STARK / AI INTERFACE</div>
-    <div class="online">PREVIEW MODE</div>
-  </nav>
-  <header class="hero">
-    <div class="kicker">Advanced personal intelligence</div>
-    <h1>JARVIS</h1>
-    <div class="sub">HOLOGRAPHIC INTERFACE · VERSION 5.0</div>
-  </header>
-
-  <section class="core-wrap" aria-label="AI visualizer">
-    <div class="orbit" id="orbit"></div>
-    <div class="core" id="core">
-      <svg class="face" viewBox="0 0 240 240" role="img" aria-label="Stylized holographic AI face">
-        <defs>
-          <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b9fbff"/><stop offset=".45" stop-color="#4bd7ff"/><stop offset="1" stop-color="#3688ff"/></linearGradient>
-          <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#153e60"/><stop offset="1" stop-color="#07182c"/></linearGradient>
-          <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        </defs>
-        <path d="M120 20 C69 20 45 55 48 111 L55 174 Q61 207 120 222 Q179 207 185 174 L192 111 C195 55 171 20 120 20Z" fill="url(#shade)" stroke="url(#skin)" stroke-width="3"/>
-        <path d="M69 88 Q94 65 115 86 L110 103 Q88 95 68 108Z M171 88 Q146 65 125 86 L130 103 Q152 95 172 108Z" fill="#06182b" stroke="#62eaff" stroke-width="2"/>
-        <path d="M75 100 Q94 86 108 98 M165 100 Q146 86 132 98" fill="none" stroke="#c4fbff" stroke-width="3" stroke-linecap="round" filter="url(#glow)"/>
-        <path d="M120 104 L111 145 L120 151 L129 145Z" fill="#1a5b83" stroke="#60dfff" stroke-width="2"/>
-        <path d="M91 174 Q120 188 149 174" fill="none" stroke="#82efff" stroke-width="3" stroke-linecap="round"/>
-        <path d="M62 59 L78 43 M178 59 L162 43 M51 133 L39 145 M189 133 L201 145" stroke="#5deaff" stroke-width="2" opacity=".75"/>
-        <path d="M84 206 L92 220 M156 206 L148 220" stroke="#4dbbff" stroke-width="2"/>
-        <circle cx="120" cy="120" r="105" fill="none" stroke="#5beaff" stroke-width="1" stroke-dasharray="3 8" opacity=".55"/>
-      </svg>
+<main class="app">
+<header class="top">
+  <div class="brand"><div class="brand-mark">✧</div><div><div class="brand-name">STARK INDUSTRIES</div><div class="brand-sub">PERSONAL INTELLIGENCE SYSTEM</div></div></div>
+  <div class="status"><i></i> PREVIEW ONLINE</div>
+</header>
+<section class="hero"><div class="eyebrow">Next-generation interface</div><h1>JARVIS</h1><p>HOLOGRAPHIC COMMAND · VERSION 5.0</p></section>
+<section class="stage" id="stage" aria-label="JARVIS holographic visualizer">
+  <div class="ring"></div><div class="ring ring-two"></div><div class="arc"></div>
+  <div class="core" id="core">
+    <svg class="face" viewBox="0 0 240 240" role="img" aria-label="Abstract holographic AI face">
+      <defs><linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d4fcff"/><stop offset=".48" stop-color="#5be1ff"/><stop offset="1" stop-color="#658fff"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1c4d70"/><stop offset="1" stop-color="#091a30"/></linearGradient><filter id="soft"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <path d="M120 18 C76 18 48 49 48 103 L54 164 Q60 204 120 222 Q180 204 186 164 L192 103 C192 49 164 18 120 18Z" fill="url(#dark)" stroke="url(#metal)" stroke-width="2.5"/>
+      <path d="M68 88 Q91 66 113 83 L109 105 Q88 94 68 111Z M172 88 Q149 66 127 83 L131 105 Q152 94 172 111Z" fill="#06172b" stroke="#5edfff" stroke-width="1.8"/>
+      <path d="M75 99 Q93 87 108 98 M165 99 Q147 87 132 98" fill="none" stroke="#d0fbff" stroke-width="3.2" stroke-linecap="round" filter="url(#soft)"/>
+      <path d="M120 103 L110 146 L120 154 L130 146Z" fill="#164d73" stroke="#70eaff" stroke-width="1.6"/>
+      <path d="M92 174 Q120 187 148 174" fill="none" stroke="#8af4ff" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M60 64 L76 47 M180 64 L164 47 M54 132 L40 145 M186 132 L200 145" fill="none" stroke="#6ceaff" stroke-width="2" opacity=".8"/>
+      <path d="M82 207 L94 220 M158 207 L146 220" stroke="#6ceaff" stroke-width="2"/>
+      <circle cx="120" cy="120" r="105" fill="none" stroke="#74eaff" stroke-width="1" stroke-dasharray="2 8" opacity=".55"/>
+      <path d="M34 120 H48 M192 120 H206 M120 7 V20 M120 220 V233" stroke="#8ceeff" stroke-width="1.5" opacity=".8"/>
+    </svg>
+    <div class="core-label">NEURAL CORE</div>
+  </div>
+</section>
+<div class="voice-status" id="voiceStatus" aria-live="polite">SYSTEM STANDBY</div>
+<div class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<section class="actions" aria-label="Preview controls">
+  <button class="action primary" id="listen" type="button" aria-pressed="false">◉ &nbsp; ACTIVATE</button>
+  <button class="action" id="speak" type="button" aria-pressed="false">◖ &nbsp; RESPONSE</button>
+  <button class="action icon" id="reset" type="button" aria-label="Reset preview" title="Reset">↺</button>
+</section>
+<div class="section-head"><strong>Command overview</strong><span>LOCAL INTERFACE PREVIEW</span></div>
+<section class="cards">
+  <article class="card">
+    <div class="card-head"><div class="card-title"><b>⌁</b> Live session</div><span class="pill">DEMO</span></div>
+    <div class="chat-line" id="transcript">Awaiting command simulation…</div>
+    <div class="chat-line answer" id="answer">Your JARVIS interface is standing by.</div>
+  </article>
+  <article class="card">
+    <div class="card-head"><div class="card-title"><b>◈</b> Agent network</div><span class="pill">LOCKED</span></div>
+    <div class="agent-stack">
+      <div class="agent"><span class="agent-label"><i class="agent-icon">⌕</i>Research</span><small>STAGED</small></div>
+      <div class="agent"><span class="agent-label"><i class="agent-icon">⌘</i>Code Agent</span><small>STAGED</small></div>
+      <div class="agent"><span class="agent-label"><i class="agent-icon">✓</i>Review</span><small>STAGED</small></div>
+      <div class="agent"><span class="agent-label"><i class="agent-icon">▶</i>Media Studio</span><small>STAGED</small></div>
     </div>
-  </section>
-  <div class="voice-state" id="voiceState" aria-live="polite">SYSTEM STANDBY</div>
-  <div class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <section class="controls" aria-label="Demo voice controls">
-    <button class="control primary" id="listen" type="button" aria-pressed="false">◉ &nbsp; LISTEN</button>
-    <button class="control" id="speak" type="button" aria-pressed="false">◖ &nbsp; SPEAK</button>
-    <button class="control" id="reset" type="button">↺ &nbsp; RESET</button>
-  </section>
-  <section class="grid">
-    <article class="panel">
-      <div class="panel-head"><div class="panel-title">Conversation</div><span class="tag">DEMO</span></div>
-      <div class="transcript" id="transcript">Awaiting a preview interaction…</div>
-      <div class="transcript answer" id="answer">JARVIS interface preview is ready.</div>
-    </article>
-    <article class="panel">
-      <div class="panel-head"><div class="panel-title">Agent Center</div><span class="tag">LOCKED</span></div>
-      <div class="agent-list">
-        <div class="agent"><span><i class="dot"></i>Research</span><small>DESIGN ONLY</small></div>
-        <div class="agent"><span><i class="dot"></i>Code Agent</span><small>DESIGN ONLY</small></div>
-        <div class="agent"><span><i class="dot"></i>Review Agent</span><small>DESIGN ONLY</small></div>
-        <div class="agent"><span><i class="dot"></i>Media Studio</span><small>DESIGN ONLY</small></div>
-      </div>
-    </article>
-    <article class="panel">
-      <div class="panel-head"><div class="panel-title">Memory Vault</div><span class="tag">PROTECTED</span></div>
-      <div class="transcript">Existing memory system integration is intentionally disabled in this visual prototype.</div>
-    </article>
-    <article class="panel">
-      <div class="panel-head"><div class="panel-title">Device Status</div><span class="tag">LOCAL MOCK</span></div>
-      <div class="agent-list">
-        <div class="agent"><span>Interface</span><small style="color:var(--green)">ONLINE</small></div>
-        <div class="agent"><span>Voice engine</span><small>NOT CONNECTED</small></div>
-        <div class="agent"><span>Cloud agents</span><small>NOT CONNECTED</small></div>
-      </div>
-    </article>
-  </section>
-  <div class="notice">UI-ONLY PREVIEW · Buttons animate this mockup only. No microphone, Gemini, memory, contacts, messaging, agents or publishing actions are connected.</div>
-  <footer class="footer">JARVIS 5.0 · DESIGN PROTOTYPE · NOT A PRODUCTION BUILD</footer>
+  </article>
+</section>
+<article class="card memory-card">
+  <div class="card-head"><div class="card-title"><b>⬡</b> Memory vault</div><span class="pill">PROTECTED</span></div>
+  <div class="memory-row"><div class="vault-icon">⌑</div><div class="memory-copy"><strong>Personal memory layer</strong>Existing encrypted memory connection is not touched in this preview.</div></div>
+</article>
+<article class="card device-card">
+  <div class="card-head"><div class="card-title"><b>◉</b> System diagnostics</div><span class="pill">MOCK STATUS</span></div>
+  <div class="device-grid"><div class="device"><b>Interface</b><span style="color:var(--green)">READY</span></div><div class="device"><b>Voice engine</b><span>OFFLINE</span></div><div class="device"><b>Agent link</b><span>LOCKED</span></div></div>
+</article>
+<div class="notice">DESIGN PREVIEW ONLY · Controls animate this screen. Microphone, Gemini, existing memory, contacts, WhatsApp, agents and social publishing are not connected or modified.</div>
+<footer class="bottom"><span>JARVIS 5.0</span><span>STARK HUD</span><span>CONCEPT BUILD</span></footer>
 </main>
 <script>
 (() => {
-  const core = document.getElementById("core");
-  const orbit = document.getElementById("orbit");
+  const stage = document.getElementById("stage");
   const wave = document.getElementById("wave");
-  const state = document.getElementById("voiceState");
+  const voiceStatus = document.getElementById("voiceStatus");
   const transcript = document.getElementById("transcript");
   const answer = document.getElementById("answer");
   const listen = document.getElementById("listen");
   const speak = document.getElementById("speak");
   const reset = document.getElementById("reset");
-
   function setMode(mode) {
+    const active = mode !== "idle";
     const listening = mode === "listening";
-    const speaking = mode === "speaking";
-    core.classList.toggle("listening", listening);
-    core.classList.toggle("speaking", speaking);
-    orbit.classList.toggle("active", listening || speaking);
-    wave.classList.toggle("active", listening || speaking);
+    stage.classList.toggle("active", active);
+    wave.classList.toggle("active", active);
     listen.setAttribute("aria-pressed", String(listening));
-    speak.setAttribute("aria-pressed", String(speaking));
-    state.textContent = listening ? "LISTENING · DEMO" : speaking ? "SPEAKING · DEMO" : "SYSTEM STANDBY";
+    speak.setAttribute("aria-pressed", String(mode === "speaking"));
+    voiceStatus.textContent = listening ? "VOICE CHANNEL · ACTIVE (DEMO)" : mode === "speaking" ? "JARVIS RESPONSE · DEMO" : "SYSTEM STANDBY";
   }
-
   listen.addEventListener("click", () => {
     const active = listen.getAttribute("aria-pressed") === "true";
     setMode(active ? "idle" : "listening");
-    transcript.textContent = active ? "Preview listening stopped." : "Listening animation is active (no microphone access).";
-    answer.textContent = active ? "JARVIS preview is standing by." : "Visual state only — no audio is captured.";
+    transcript.textContent = active ? "Voice channel simulation stopped." : "Voice channel visualizer is active.";
+    answer.textContent = active ? "JARVIS is standing by." : "Demo only — no microphone is accessed.";
   });
-
   speak.addEventListener("click", () => {
     const active = speak.getAttribute("aria-pressed") === "true";
     setMode(active ? "idle" : "speaking");
-    transcript.textContent = active ? "Preview speaking stopped." : "Speaking animation is active.";
-    answer.textContent = active ? "JARVIS preview is standing by." : "Visual state only — no speech is generated.";
+    transcript.textContent = active ? "Response simulation stopped." : "JARVIS response animation started.";
+    answer.textContent = active ? "JARVIS is standing by." : "Demo only — no audio is generated.";
   });
-
   reset.addEventListener("click", () => {
     setMode("idle");
-    transcript.textContent = "Awaiting a preview interaction…";
-    answer.textContent = "JARVIS interface preview is ready.";
+    transcript.textContent = "Awaiting command simulation…";
+    answer.textContent = "Your JARVIS interface is standing by.";
   });
 })();
 </script>
