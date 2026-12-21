@@ -1,477 +1,112 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#020914">
-<title>J.A.R.V.I.S. | Stark HUD</title>
-
+<meta name="theme-color" content="#050914">
+<title>JARVIS | Human Interface</title>
 <style>
-:root{
- --cyan:#42eaff;
- --blue:#128bff;
- --dark:#020914;
- --panel:#061a2b;
- --line:#12618a;
- --muted:#7ca9c4;
-}
-*{box-sizing:border-box}
-body{
- margin:0;
- min-height:100vh;
- color:#e4faff;
- font-family:Arial,sans-serif;
- background:
- radial-gradient(ellipse at 50% 25%,#103e61 0%,transparent 50%),
- radial-gradient(ellipse at 50% 100%,#062c48,transparent 60%),
- #020914;
- overflow-x:hidden;
-}
-body:before{
- content:"";
- position:fixed;
- inset:0;
- pointer-events:none;
- opacity:.18;
- background-image:
- linear-gradient(#1c8eb522 1px,transparent 1px),
- linear-gradient(90deg,#1c8eb522 1px,transparent 1px);
- background-size:28px 28px;
- mask-image:linear-gradient(to bottom,black,transparent);
-}
-main{
- width:min(100%,650px);
- margin:auto;
- padding:18px 14px 35px;
- position:relative;
-}
-.topbar{
- display:flex;
- justify-content:space-between;
- align-items:center;
- border-bottom:1px solid #167ca355;
- padding:9px 3px 15px;
-}
-.logo{
- color:var(--cyan);
- font-size:12px;
- letter-spacing:3px;
- font-weight:bold;
-}
-.online{
- font-size:10px;
- color:#7dffbd;
- letter-spacing:1px;
-}
-.online:before{
- content:"";
- display:inline-block;
- width:7px;height:7px;
- background:#53ffb0;
- border-radius:50%;
- margin-right:7px;
- box-shadow:0 0 10px #53ffb0;
-}
-header{text-align:center;padding:24px 0 10px}
-.eyebrow{
- color:var(--cyan);
- font-size:9px;
- letter-spacing:5px;
-}
-h1{
- margin:9px 0 4px;
- font-size:39px;
- letter-spacing:8px;
- color:white;
- text-shadow:0 0 10px var(--cyan),0 0 30px #008dff;
-}
-.subtitle{
- color:var(--muted);
- font-size:9px;
- letter-spacing:2px;
-}
-.dashboard{
- display:grid;
- grid-template-columns:1fr 1fr;
- gap:9px;
- margin:18px 0;
-}
-.metric{
- border:1px solid #12618a88;
- background:linear-gradient(130deg,#092b43cc,#041322dd);
- border-radius:8px;
- padding:12px;
- text-align:left;
- box-shadow:inset 0 0 15px #0879a51a;
-}
-.metric span{
- display:block;
- color:var(--muted);
- font-size:9px;
- letter-spacing:1.5px;
-}
-.metric strong{
- display:block;
- color:var(--cyan);
- font-size:13px;
- margin-top:6px;
- letter-spacing:1px;
-}
-.reactor-area{
- text-align:center;
- position:relative;
- padding:5px 0 12px;
-}
-.reactor{
- width:250px;
- height:250px;
- max-width:75vw;
- max-height:75vw;
- margin:10px auto 16px;
- border-radius:50%;
- position:relative;
- display:grid;
- place-items:center;
-}
-.ring{
- position:absolute;
- border-radius:50%;
- border:1px solid var(--cyan);
- box-shadow:0 0 12px #00bfff55;
-}
-.ring.one{
- inset:0;
- border-style:dashed;
- animation:rotate 22s linear infinite;
-}
-.ring.two{
- inset:13px;
- border-width:2px;
- border-color:#148dff;
- border-left-color:transparent;
- border-right-color:transparent;
- animation:rotateBack 9s linear infinite;
-}
-.ring.three{
- inset:29px;
- border-style:dotted;
- animation:rotate 15s linear infinite;
-}
-.ring.four{
- inset:46px;
- border-color:#43dfff88;
-}
-.ring:before,.ring:after{
- content:"";
- position:absolute;
- width:9px;height:9px;
- background:var(--cyan);
- border-radius:50%;
- box-shadow:0 0 15px var(--cyan);
-}
-.ring.one:before{top:18%;left:9%}
-.ring.two:after{bottom:15%;right:8%}
-.core{
- width:94px;height:94px;
- border-radius:50%;
- background:
- radial-gradient(circle,#fff 0%,#a9f8ff 12%,#20baff 35%,#07508d 65%,#03172d 100%);
- box-shadow:
- 0 0 18px #31dfff,
- 0 0 45px #008cff,
- inset 0 0 20px white;
- animation:corePulse 3s ease-in-out infinite;
- z-index:2;
-}
-.core:after{
- content:"";
- display:block;
- width:36px;height:36px;
- border:2px solid white;
- border-radius:50%;
- margin:29px;
- box-shadow:0 0 15px white;
-}
-@keyframes rotate{to{transform:rotate(360deg)}}
-@keyframes rotateBack{to{transform:rotate(-360deg)}}
-@keyframes corePulse{
- 50%{transform:scale(1.12);filter:brightness(1.3)}
-}
-.scanline{
- position:absolute;
- width:100%;
- height:2px;
- top:50%;
- background:linear-gradient(90deg,transparent,var(--cyan),transparent);
- opacity:.55;
- animation:scan 4s linear infinite;
-}
-@keyframes scan{
- 0%{transform:translateY(-105px);opacity:0}
- 20%{opacity:.8}
- 80%{opacity:.8}
- 100%{transform:translateY(105px);opacity:0}
-}
-.listening .core{
- animation:corePulse .8s infinite;
- box-shadow:0 0 35px #00ffff,0 0 75px #008cff;
-}
-.talking .core{
- animation:corePulse .4s infinite;
-}
-.reactor-label{
- color:var(--cyan);
- font-size:10px;
- letter-spacing:3px;
-}
-.status{
- color:#8deeff;
- font-size:12px;
- letter-spacing:2px;
- margin:12px 0 5px;
- min-height:20px;
-}
-.collaboration-stages{
-  width:min(100%,420px);
-  margin:8px auto 4px;
-  padding:9px 11px;
-  border:1px solid #087da866;
-  border-radius:7px;
-  background:#041a29cc;
-  color:#9bc8d8;
-  text-align:left;
-  font-size:10px;
-  line-height:1.7;
-  letter-spacing:.5px;
-}
-.collaboration-stages[hidden]{display:none}
-.collaboration-stages .trace-title{color:#63eaff;font-weight:bold;letter-spacing:1.5px;margin-bottom:3px}
-.collaboration-stages .trace-completed{color:#72ffba}
-.collaboration-stages .trace-failed{color:#ff8888}
-.collaboration-stages .trace-skipped,.collaboration-stages .trace-unverified{color:#ffce79}
-.wave{
- height:36px;
- display:flex;
- justify-content:center;
- align-items:center;
- gap:4px;
-}
-.wave i{
- width:3px;height:5px;
- background:var(--cyan);
- border-radius:5px;
-}
-.listening .wave i,.talking .wave i{
- animation:wave .6s ease-in-out infinite alternate;
-}
-.wave i:nth-child(2n){animation-delay:.15s}
-.wave i:nth-child(3n){animation-delay:.3s}
-@keyframes wave{to{height:28px}}
-.controls{
- display:flex;
- flex-wrap:wrap;
- justify-content:center;
- gap:9px;
- margin:15px 0;
-}
-button{
- border:1px solid #168fc4;
- color:#e9fbff;
- background:linear-gradient(145deg,#0b3553,#06182b);
- border-radius:7px;
- padding:13px 15px;
- font-weight:bold;
- font-size:11px;
- letter-spacing:.7px;
- box-shadow:0 0 13px #0076a533;
- cursor:pointer;
-}
-button:active{transform:scale(.96)}
-button.primary{
- background:linear-gradient(120deg,#087cb8,#06466f);
- border-color:var(--cyan);
- box-shadow:0 0 18px #008dff66;
-}
-button.stop{border-color:#ed5275;color:#ffb4c5}
-button:disabled{opacity:.35}
-.panel{
- background:linear-gradient(145deg,#08243add,#031322ed);
- border:1px solid #12618a99;
- border-radius:10px;
- padding:15px;
- margin-top:12px;
- box-shadow:0 5px 20px #0005,inset 0 0 15px #0879a51a;
-}
-.panel-title{
- color:var(--cyan);
- font-size:10px;
- letter-spacing:2px;
- margin-bottom:12px;
-}
-.panel-title:before{
- content:"◆ ";
- font-size:8px;
-}
-#answer{
- white-space:pre-wrap;
- overflow-wrap:anywhere;
- line-height:1.6;
- font-size:13px;
- min-height:45px;
-}
-#transcript{
- color:#9bc8dd;
- font-size:12px;
- min-height:20px;
- line-height:1.6;
-}
-input{
- width:100%;
- padding:14px;
- border:1px solid #1677a1;
- border-radius:7px;
- background:#020e1d;
- color:white;
- font-size:15px;
- outline:none;
-}
-input:focus{border-color:var(--cyan)}
-input::placeholder{color:#6389a2}
-.footer{
- text-align:center;
- color:#648ba5;
- font-size:9px;
- line-height:1.8;
- letter-spacing:1px;
- margin-top:22px;
-}
-.corner{
- position:relative;
-}
-.corner:before,.corner:after{
- content:"";
- position:absolute;
- width:12px;height:12px;
- border-color:var(--cyan);
- border-style:solid;
- pointer-events:none;
-}
-.corner:before{
- top:0;left:0;
- border-width:1px 0 0 1px;
-}
-.corner:after{
- bottom:0;right:0;
- border-width:0 1px 1px 0;
-}
-@media(max-width:380px){
- h1{font-size:32px;letter-spacing:6px}
- .reactor{width:220px;height:220px}
- button{padding:12px 11px;font-size:10px}
-}
-
-#memoryPower{margin:18px 0;border:1px solid rgba(0,220,255,.32);background:rgba(3,18,34,.88);padding:18px;border-radius:14px;box-shadow:0 0 22px rgba(0,190,255,.08)}
-#memoryPower .memory-title{color:#54eaff;font-weight:700;letter-spacing:2px;margin-bottom:8px}
-#memoryPower p{color:#a9c9d5;font-size:13px;line-height:1.5}
-#memoryPower input{width:100%;box-sizing:border-box;margin:7px 0;padding:13px;background:#061321;color:#e8fbff;border:1px solid rgba(65,210,255,.35);border-radius:8px}
-#memoryPower button{margin:6px 5px 6px 0;padding:11px 14px;border:1px solid #27c9ed;border-radius:8px;background:#06283a;color:#dffaff;font-weight:700}
-#memoryPower .memory-hidden{display:none}
-#memorySuggestion{border:1px solid #42eaff88;background:#031b2b;padding:12px;border-radius:9px;margin:10px 0}
-#memorySuggestion strong{color:#54eaff;font-size:12px;letter-spacing:1px}
-#memorySuggestion p{margin:6px 0;color:#b8dce8;font-size:12px}
-#memoryStatus{color:#75eaff;font-size:13px;min-height:20px}
-#recoveryCodeView{display:block;overflow-wrap:anywhere;padding:12px;background:#020b13;border:1px dashed #37d9ff;color:#fff;border-radius:8px}
-
+:root{color-scheme:dark;--bg:#050914;--panel:#0b1424;--panel2:#101d31;--line:#1c3855;--cyan:#54d9ff;--ice:#d8f6ff;--muted:#8da5bd;--violet:#9b78ff;--green:#52e5bd}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:#edf7ff;font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}body{min-height:100svh;background:radial-gradient(ellipse at 50% 34%,#102c49 0,transparent 42%),radial-gradient(ellipse at 50% 0,#101a38 0,transparent 48%),#050914}
+button,input,textarea{font:inherit}button{cursor:pointer;color:inherit}
+#app{width:min(100%,480px);min-height:100svh;margin:auto;padding:12px 14px calc(18px + env(safe-area-inset-bottom));position:relative;overflow:hidden}
+.top{height:48px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #27415b88;padding:0 2px 10px}
+.brand{display:flex;align-items:center;gap:10px}.brand-mark{width:29px;height:29px;border:1px solid #3dbce9;border-radius:9px;display:grid;place-items:center;color:#7de5ff;box-shadow:0 0 18px #24b8ff25;font-size:15px}.brand-name{font-size:16px;font-weight:800;letter-spacing:2.6px}.brand-sub{font-size:8px;color:#91a9c2;letter-spacing:1.4px;margin-top:1px}
+.top-actions{display:flex;gap:7px}.icon-btn{width:35px;height:35px;border:1px solid #274663;background:#0a1728;border-radius:11px;color:#bfeeff;font-size:16px}
+.core-status{display:flex;align-items:center;gap:7px;font-size:9px;letter-spacing:1.2px;color:#9cb5ca}.dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 9px #52e5bd66}
+.hero{position:relative;margin:10px -2px 0;padding:0 0 5px;text-align:center;min-height:365px}
+.hero-kicker{font-size:8px;letter-spacing:2.8px;color:#8db9d4;padding-top:9px}
+.face-wrap{height:300px;max-width:340px;margin:0 auto;position:relative;display:grid;place-items:center}
+.face-glow{position:absolute;width:255px;height:255px;border-radius:50%;background:radial-gradient(circle,#28bfff22 0,transparent 68%);filter:blur(8px)}
+.face-ring{position:absolute;width:262px;height:262px;border:1px solid #4acfff3c;border-radius:50%;box-shadow:0 0 38px #21baff16,inset 0 0 25px #21baff10}
+.face-ring:before,.face-ring:after{content:"";position:absolute;border-radius:50%;inset:12px;border:1px dashed #65dfff38}.face-ring:after{inset:-8px;border:1px solid #4bcaff18}
+.face-svg{position:relative;width:250px;height:290px;filter:drop-shadow(0 0 17px #28bfff28);z-index:2}
+.face-caption{font-size:9px;letter-spacing:2px;color:#a4cce0;margin-top:-2px}
+.voice-card{position:relative;margin:-2px 0 11px;padding:12px;border:1px solid #255174;background:linear-gradient(120deg,#0b1b30ee,#10142bee);border-radius:16px;box-shadow:0 10px 30px #0006,inset 0 1px #ffffff0a}
+.voice-top{display:flex;align-items:center;gap:10px}.mic-orb{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:#123651;color:#7ce5ff;font-size:17px;border:1px solid #27678b}
+.voice-copy{flex:1;text-align:left}.voice-title{font-size:12px;font-weight:700}.voice-sub{font-size:9px;color:#91a8be;margin-top:2px}.wave{height:21px;display:flex;align-items:center;justify-content:center;gap:3px;margin-top:8px}.wave i{width:3px;height:5px;border-radius:4px;background:#48cfff55}.listening .wave i,.talking .wave i{background:#62dcff;animation:wave .7s ease-in-out infinite alternate}.wave i:nth-child(2n){animation-delay:.15s}@keyframes wave{to{height:17px}}
+.controls{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:9px 0 13px}.control{border:1px solid #274763;background:#0b1728;border-radius:12px;padding:10px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:62px}.control .ico{font-size:17px;color:#8ee7ff}.control span:last-child{font-size:8px;letter-spacing:.7px;color:#c4d7e6}.control.primary{background:linear-gradient(145deg,#124a67,#102c45);border-color:#3183a8}.control.stop{border-color:#70404e}.control:disabled{opacity:.4}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:8px}.quick button{border:1px solid #203c58;background:#0a1423;border-radius:12px;padding:10px 3px 9px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px}.quick .qico{font-size:17px;color:#88ddff}.quick .qlabel{font-size:8px;color:#b5c8d8;letter-spacing:.4px}
+.response{margin-top:10px;padding:10px 12px;border:1px solid #1e3852;border-radius:12px;background:#091321;display:flex;gap:8px;align-items:flex-start}.response .spark{color:#7bdfff;font-size:13px}.response-text{font-size:10px;color:#c2d4e2;line-height:1.55;flex:1;min-height:16px;text-align:left}
+.command-row{display:flex;gap:7px;margin-top:9px}.command-row input{min-width:0;flex:1;border:1px solid #25425d;border-radius:10px;background:#081321;color:white;padding:11px 12px;font-size:11px;outline:none}.command-row button{border:1px solid #317fa4;border-radius:10px;background:#12435d;padding:0 14px;font-size:9px;font-weight:800;letter-spacing:.7px}
+.bottom{display:flex;justify-content:space-between;align-items:center;margin-top:13px;padding:9px 3px 0;border-top:1px solid #1b3148;color:#8198ae;font-size:8px;letter-spacing:1px}.bottom strong{color:#70d8ed;font-weight:700}
+.overlay{position:fixed;inset:0;background:#020611d9;backdrop-filter:blur(14px);z-index:20;display:none;align-items:flex-end;justify-content:center;padding:14px}.overlay.open{display:flex}.sheet{width:min(100%,480px);max-height:84svh;overflow:auto;border:1px solid #2a5474;border-radius:20px 20px 14px 14px;background:linear-gradient(160deg,#11243a,#08111f);padding:15px;box-shadow:0 -12px 50px #0009}.sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.sheet-title{font-size:12px;letter-spacing:1.4px;font-weight:800;color:#c9efff}.close{width:30px;height:30px;border:1px solid #34536c;border-radius:9px;background:#0a1727;color:#c8e7f5}.agent-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.agent{padding:11px;border:1px solid #29445d;background:#0b1929;border-radius:11px}.agent b{display:block;font-size:10px}.agent small{font-size:8px;color:#839bb0;letter-spacing:.7px}
+.tool-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tool{padding:12px;border:1px solid #29445d;background:#0b1929;border-radius:11px;text-align:left}.tool b{display:block;font-size:10px}.tool small{font-size:8px;color:#8da4b9}
+#memoryPower{margin:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important}
+#memoryPower .memory-title{font-size:11px;color:#c8edff}#memoryPower p{font-size:10px}#memoryPower input,#memoryPower textarea{width:100%;margin:5px 0;padding:10px;border:1px solid #2b4c68;border-radius:8px;background:#071321;color:white;font-size:11px}
+#memoryPower button{margin:4px 3px 4px 0;padding:8px 10px;border:1px solid #2b5a78;border-radius:8px;background:#10334a;color:#dff6ff;font-size:8px}
+#memoryPower .memory-hidden{display:none}#memorySuggestion{padding:9px;border:1px solid #38536b;border-radius:9px}#memoryStatus{font-size:10px;color:#a6d6e8}#recoveryCodeView{display:block;overflow-wrap:anywhere}
+#memoryList{font-size:10px}#memoryPower .memory-title{margin-bottom:6px}
+[hidden]{display:none!important}
+@media(max-width:360px){#app{padding-left:11px;padding-right:11px}.hero{min-height:330px}.face-wrap{height:270px}.face-svg{height:260px;width:225px}.face-ring{width:235px;height:235px}.controls{gap:5px}.control{min-height:58px}.quick{gap:5px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
-
 <body>
 <main id="app">
-
-<div class="topbar">
- <div class="logo">STARK INDUSTRIES</div>
- <div class="online">SYSTEM ONLINE</div>
-</div>
-
-<header>
- <div class="eyebrow">ADVANCED AI INTERFACE</div>
- <h1>J.A.R.V.I.S.</h1>
- <div class="subtitle">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
-</header>
-
-<div class="dashboard">
- <div class="metric">
-  <span>AI CORE</span>
-  <strong>GEMINI LIVE</strong>
+ <div class="top">
+  <div class="brand"><div class="brand-mark">✦</div><div><div class="brand-name">JARVIS</div><div class="brand-sub">PERSONAL AI SYSTEM</div></div></div>
+  <div class="top-actions"><div class="core-status"><i class="dot"></i> PREVIEW</div><button class="icon-btn" id="menuBtn" aria-label="Open menu">☰</button></div>
  </div>
- <div class="metric">
-  <span>NETWORK</span>
-  <strong>READY</strong>
- </div>
- <div class="metric">
-  <span>VOICE ENGINE</span>
-  <strong>STANDBY</strong>
- </div>
- <div class="metric">
-  <span>INTERFACE</span>
-  <strong>HUD 4.0</strong>
- </div>
-</div>
-
-<section class="reactor-area">
- <div class="reactor">
-  <div class="ring one"></div>
-  <div class="ring two"></div>
-  <div class="ring three"></div>
-  <div class="ring four"></div>
-  <div class="core"></div>
-  <div class="scanline"></div>
- </div>
- <div class="reactor-label">ARC REACTOR · POWER CORE</div>
- <div class="status" id="status">SYSTEM ONLINE · READY</div>
- <div class="collaboration-stages" id="collaborationStages" aria-live="polite" hidden></div>
- <div class="wave">
-  <i></i><i></i><i></i><i></i><i></i>
-  <i></i><i></i><i></i><i></i><i></i>
-  <i></i><i></i><i></i>
- </div>
-</section>
-
-<div class="controls">
- <button class="primary" id="start">🎙 START LIVE VOICE</button>
- <button class="stop" id="stop" disabled>■ STOP</button>
-</div>
-
-<div class="controls">
- <button id="mute" disabled>🎤 MUTE MIC</button>
- <button id="wake">👂 ENABLE HEY JARVIS</button>
-</div>
-
-<div class="panel corner">
- <div class="panel-title">LIVE CONVERSATION</div>
- <div id="transcript">Waiting for voice input...</div>
-</div>
-
-<div class="panel corner">
- <div class="panel-title">JARVIS INTELLIGENCE RESPONSE</div>
- <div id="answer">
-Good evening. JARVIS systems are ready. How may I assist you?
- </div>
-</div>
-
-<div class="panel corner">
- <div class="panel-title">COMMAND CENTER</div>
- <input id="command" placeholder="Enter a command for JARVIS...">
+ <section class="hero">
+  <div class="hero-kicker">STARK INDUSTRIES · ADVANCED AI</div>
+  <div class="face-wrap">
+   <div class="face-glow"></div><div class="face-ring"></div>
+   <svg class="face-svg" viewBox="0 0 260 300" role="img" aria-label="Human holographic AI face">
+    <defs>
+     <radialGradient id="skin" cx="48%" cy="35%" r="70%"><stop stop-color="#f0c9b8"/><stop offset=".38" stop-color="#b77f78"/><stop offset=".72" stop-color="#465c79"/><stop offset="1" stop-color="#142d48"/></radialGradient>
+     <linearGradient id="light" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d6faff"/><stop offset=".35" stop-color="#48cfff"/><stop offset=".7" stop-color="#2563a2"/><stop offset="1" stop-color="#111c39"/></linearGradient>
+     <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17243b"/><stop offset=".45" stop-color="#718ca8"/><stop offset="1" stop-color="#101b30"/></linearGradient>
+     <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <path d="M46 287Q53 236 83 222L101 211H159L179 222Q211 238 216 287Z" fill="#122b43" stroke="#43c9ff" stroke-width="1.4"/>
+    <path d="M89 229L105 263L130 281L155 263L171 229L157 216H103Z" fill="#213e5b" stroke="#4abfff" stroke-width="1.5"/>
+    <path d="M96 221L130 252L164 221L151 210H109Z" fill="#d3efff" opacity=".16"/>
+    <path d="M77 101Q71 45 128 34Q187 29 194 100L186 174Q181 219 130 235Q79 216 74 174Z" fill="url(#skin)" stroke="#7de0ff" stroke-width="1.5"/>
+    <path d="M75 104Q58 50 107 28Q154 6 188 47Q207 67 190 111L180 82Q165 72 153 59Q130 84 92 86L84 123Z" fill="url(#hair)" stroke="#7cb6df" stroke-width="1.4"/>
+    <path d="M80 114Q67 109 65 128Q64 150 83 156M181 114Q194 108 196 128Q196 150 178 156" fill="url(#skin)" stroke="#65cfff" stroke-width="1.1"/>
+    <path d="M92 124Q107 112 121 123M139 123Q154 112 169 124" fill="none" stroke="#18273a" stroke-width="5" stroke-linecap="round"/>
+    <path d="M94 139Q107 131 121 139M140 139Q154 131 168 139" fill="none" stroke="#e6f7ff" stroke-width="2.5" stroke-linecap="round"/>
+    <ellipse cx="108" cy="140" rx="4.8" ry="3.6" fill="#17243a"/><ellipse cx="154" cy="140" rx="4.8" ry="3.6" fill="#17243a"/>
+    <circle cx="109" cy="139" r="1.3" fill="#8deaff"/><circle cx="155" cy="139" r="1.3" fill="#8deaff"/>
+    <path d="M130 143L123 171Q130 178 139 172" fill="none" stroke="#704f54" stroke-width="2" stroke-linecap="round"/>
+    <path d="M113 191Q130 198 148 190Q132 207 113 191Z" fill="#442d3b" stroke="#d5a3a1" stroke-width="1.1"/>
+    <path d="M97 203Q130 222 163 203" fill="none" stroke="#263e56" stroke-width="7" opacity=".6"/>
+    <path d="M85 108Q94 90 119 96M141 96Q164 90 177 109" fill="none" stroke="#a9eaff" stroke-width="1.1" opacity=".8" filter="url(#glow)"/>
+    <path d="M164 80L185 98L185 167L165 188" fill="none" stroke="#50d9ff" stroke-width="1.2" opacity=".9"/>
+    <path d="M171 95L185 105M172 104L188 114M173 113L187 123" stroke="#9aeaff" stroke-width="1" opacity=".75"/>
+    <path d="M91 166L105 176M93 174L108 184M151 179L166 169" stroke="#b9f4ff" stroke-width=".9" opacity=".45"/>
+    <path d="M130 18V31M40 149H62M198 149H220" stroke="#57d9ff" stroke-width="1" opacity=".8"/>
+    <circle cx="130" cy="18" r="2" fill="#9beeff"/><circle cx="40" cy="149" r="2" fill="#9beeff"/><circle cx="220" cy="149" r="2" fill="#9beeff"/>
+   </svg>
+  </div>
+  <div class="face-caption">HOLOGRAPHIC AVATAR · JARVIS CORE</div>
+ </section>
+ <section class="voice-card">
+  <div class="voice-top"><div class="mic-orb">◉</div><div class="voice-copy"><div class="voice-title">Hey JARVIS, I'm listening.</div><div class="voice-sub" id="status">VOICE SYSTEM · PREVIEW MODE</div></div><div style="color:#62dfff;font-size:19px">⌁</div></div>
+  <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+ </section>
  <div class="controls">
-  <button class="primary" id="friendMode" type="button" aria-pressed="true">FRIEND MODE: ON</button>
-  <button class="primary" id="send">SEND MESSAGE ➤</button>
-  <button id="clear">CLEAR</button>
+  <button class="control primary" id="start"><span class="ico">🎙</span><span>LISTEN</span></button>
+  <button class="control stop" id="stop" disabled><span class="ico">■</span><span>STOP</span></button>
+  <button class="control" id="mute" disabled><span class="ico">◌</span><span>MUTE</span></button>
+  <button class="control" id="wake"><span class="ico">◉</span><span>WAKE</span></button>
  </div>
-</div>
-
-
-<section class="panel corner" id="memoryPower">
+ <div class="quick">
+  <button data-open="agents"><span class="qico">⌘</span><span class="qlabel">AGENTS</span></button>
+  <button data-open="memory"><span class="qico">◈</span><span class="qlabel">MEMORY</span></button>
+  <button data-open="tools"><span class="qico">▦</span><span class="qlabel">TOOLS</span></button>
+  <button data-open="settings"><span class="qico">⚙</span><span class="qlabel">SETTINGS</span></button>
+ </div>
+ <div class="response"><span class="spark">✦</span><div class="response-text" id="answer">Good evening. JARVIS interface preview is ready.</div></div>
+ <div class="command-row"><input id="command" placeholder="Ask JARVIS anything..." aria-label="Command"><button id="send">SEND</button></div>
+ <div id="transcript" hidden>Waiting for voice input...</div>
+ <div id="collaborationStages" hidden></div>
+ <button id="friendMode" hidden type="button" aria-pressed="true">FRIEND MODE: ON</button><button id="clear" hidden>CLEAR</button>
+ <div class="bottom"><span>STARK INDUSTRIES</span><strong>JARVIS 5.0 · PREVIEW</strong><span>LOCAL UI DEMO</span></div>
+</main>
+<div class="overlay" id="agents"><section class="sheet"><div class="sheet-head"><div class="sheet-title">AGENT CONTROL CENTER</div><button class="close" data-close>✕</button></div><div class="agent-grid"><div class="agent"><b>Research Agent</b><small>NOT CONNECTED</small></div><div class="agent"><b>Claude Code</b><small>NOT CONNECTED</small></div><div class="agent"><b>Codex Agent</b><small>NOT CONNECTED</small></div><div class="agent"><b>Review Agent</b><small>NOT CONNECTED</small></div><div class="agent"><b>YouTube Agent</b><small>NOT CONNECTED</small></div><div class="agent"><b>Instagram Agent</b><small>NOT CONNECTED</small></div></div></section></div>
+<div class="overlay" id="memory"><section class="sheet"><div class="sheet-head"><div class="sheet-title">PRIVATE MEMORY VAULT</div><button class="close" data-close>✕</button></div><section class="panel corner" id="memoryPower">
  <div class="memory-title">JARVIS MEMORY POWER</div>
  <p>Cloud-synced vault. Memory text is encrypted on this device before it is sent to Cloudflare.</p>
  <div id="memoryLink">
@@ -523,18 +158,11 @@ Good evening. JARVIS systems are ready. How may I assist you?
  </div>
  <button type="button" id="showMemoryRecovery">FORGOT PIN? · RECOVER</button>
  <div id="memoryStatus" role="status">Link your existing vault to continue. Your saved Recovery Code stays private.</div>
-</section>
-
-<div class="footer">
- STARK TECHNOLOGY · JARVIS HUD 4.0<br>
- GEMINI LIVE AI SYSTEM<br>
- MICROPHONE ACCESS REQUIRES YOUR PERMISSION<br>
- ANDROID PHONE CONTROLS ARE SUBJECT TO PERMISSIONS
-</div>
-
-</main>
-
+</section></section></div>
+<div class="overlay" id="tools"><section class="sheet"><div class="sheet-head"><div class="sheet-title">JARVIS TOOLS</div><button class="close" data-close>✕</button></div><div class="tool-grid"><button class="tool"><b>WhatsApp</b><small>MESSAGE REVIEW · APPROVAL REQUIRED</small></button><button class="tool"><b>Contacts & Calls</b><small>PHONE PERMISSION REQUIRED</small></button><button class="tool"><b>YouTube Studio</b><small>CHANNEL WORKFLOW · NOT CONNECTED</small></button><button class="tool"><b>Instagram</b><small>@opstar25_ · NOT CONNECTED</small></button></div></section></div>
+<div class="overlay" id="settings"><section class="sheet"><div class="sheet-head"><div class="sheet-title">INTERFACE SETTINGS</div><button class="close" data-close>✕</button></div><p style="font-size:10px;color:#9bb2c6">This is a visual preview. Existing voice, Gemini configuration, permissions and memory backend are not connected or modified.</p><div class="agent"><b>AI Brain</b><small>GEMINI LIVE · EXISTING CONFIGURATION UNCHANGED</small></div><div class="agent" style="margin-top:7px"><b>Voice</b><small>SINGLE VOICE · EXISTING CONFIGURATION UNCHANGED</small></div></section></div>
 <script>
+
 "use strict";
 
 const API_URL =
@@ -1918,6 +1546,7 @@ document.getElementById("clear").onclick=()=>{
  if(existing){showUnlock();status.textContent="Existing vault link found on this device. Enter your PIN.";}else{showLink();}
 })();;
 updateButtons();
+
 </script>
 </body>
 </html>
