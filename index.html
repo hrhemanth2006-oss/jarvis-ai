@@ -464,6 +464,7 @@ Good evening. JARVIS systems are ready. How may I assist you?
  <div class="panel-title">COMMAND CENTER</div>
  <input id="command" placeholder="Enter a command for JARVIS...">
  <div class="controls">
+  <button class="primary" id="friendMode" type="button" aria-pressed="true">FRIEND MODE: ON</button>
   <button class="primary" id="send">SEND MESSAGE ➤</button>
   <button id="clear">CLEAR</button>
  </div>
@@ -564,6 +565,11 @@ let wakeEnabled = false;
 let wakePending = false;
 
 let lastVoiceCommand = "";
+
+let friendModeEnabled = true;
+let friendConversation = [];
+const FRIEND_HISTORY_LIMIT = 12;
+const friendModeButton = document.getElementById("friendMode");
 
 let waStage = "idle";
 let waLocalTurn = false;
@@ -1066,7 +1072,7 @@ updateButtons();
      },
      systemInstruction:{
       parts:[{
-       text:"You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions. When the user asks about prior preferences, project decisions, or facts they asked you to remember, use recall_memory to retrieve relevant saved memories before answering. If the memory vault is locked or unavailable, say so rather than pretending to remember. When the user explicitly asks you to remember something, or clearly states a durable preference or project decision for future use, call suggest_memory to prepare a reviewable suggestion. This tool never saves anything. Do not suggest transient details, secrets, credentials, health details, or sensitive personal information."
+       text:(friendModeEnabled ? "You are JARVIS in FRIEND MODE: be a warm, natural, respectful conversational companion, like a trusted friend. Speak Kannada or English matching the user's language. Be relaxed and personable without pretending to be human or claiming feelings, memories, or real-world actions you do not have. Keep responses clear and concise. You are assisting on an Android phone. Never claim phone actions unless confirmed by the app. Ask permission before sensitive actions. For prior preferences or project decisions, call recall_memory before answering. If Memory Power is locked or unavailable, say so. For durable preferences explicitly offered for saving, call suggest_memory for user review; never save directly. Do not suggest secrets, credentials, or sensitive details." : "You are JARVIS, an intelligent, polite personal AI assistant inspired by Iron Man. Speak naturally and conversationally. Understand and respond in Kannada or English according to the user's language. Keep spoken responses clear and concise. You are assisting on an Android phone. Never claim to have performed phone actions unless they actually happened. Ask permission before sensitive actions. When the user asks about prior preferences, project decisions, or facts they asked you to remember, use recall_memory to retrieve relevant saved memories before answering. If the memory vault is locked or unavailable, say so rather than pretending to remember. When the user explicitly asks you to remember something, or clearly states a durable preference or project decision for future use, call suggest_memory to prepare a reviewable suggestion. This tool never saves anything. Do not suggest transient details, secrets, credentials, health details, or sensitive personal information.")
       }]
      },
      tools:[{
@@ -1549,6 +1555,19 @@ function toggleMute(){
  }
 }
 
+function toggleFriendMode(){
+ friendModeEnabled=!friendModeEnabled;
+ friendModeButton.textContent=friendModeEnabled?"FRIEND MODE: ON":"FRIEND MODE: OFF";
+ friendModeButton.setAttribute("aria-pressed",String(friendModeEnabled));
+ friendConversation=[];
+ setStatus(friendModeEnabled?"FRIEND MODE · GEMINI BRAIN":"DUAL-AI COLLABORATION MODE");
+ if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
+  const instruction=friendModeEnabled?"For all following voice turns, use Friend Mode: speak naturally and warmly like a trusted conversational companion, in the user's language, without pretending to be human. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.":"Return to your standard concise JARVIS assistant style. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.";
+  socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:instruction}]}],turnComplete:true}}));
+ }
+}
+friendModeButton.addEventListener("click",toggleFriendMode);
+
 async function handleMessage(raw){
  const message=raw.trim();
  if(!message)return;
@@ -1576,54 +1595,52 @@ async function handleMessage(raw){
   return;
  }
 
- setStatus("JARVIS DUAL AI · THINKING...");
+ setStatus(friendModeEnabled?"JARVIS FRIEND MODE · THINKING...":"JARVIS DUAL AI · THINKING...");
  try{
-  let collaborationMessage=message;
+  let requestMessage=message;
   if(window.jarvisRecallMemories){
    const recalled=await window.jarvisRecallMemories(message);
    if(recalled.available&&recalled.memories.length){
-    const context=recalled.memories.map(m=>"- "+m.title+": "+m.content).join("\n").slice(0,Math.max(0,3900-message.length));
-    if(context)collaborationMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
+    const context=recalled.memories.map(m=>"- "+m.title+": "+m.content).join("\n").slice(0,Math.max(0,3000-message.length));
+    if(context)requestMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
    }
   }
+  const friendRequest=friendModeEnabled;
   const requestController=new AbortController();
-  const requestTimer=window.setTimeout(()=>requestController.abort(),120000);
-  let response;
-  let rawResponse;
+  const requestLimit=friendRequest?45000:120000;
+  const requestTimer=window.setTimeout(()=>requestController.abort(),requestLimit);
+  let response,rawResponse;
   try{
-   response=await fetch(API_URL+"collaborate",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({message:collaborationMessage}),
+   response=await fetch(API_URL+(friendRequest?"friend-chat":"collaborate"),{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(friendRequest?{message:requestMessage,history:friendConversation}:{message:requestMessage}),
     signal:requestController.signal
    });
    rawResponse=await response.text();
   }catch(networkError){
-   if(networkError?.name==="AbortError")throw new Error("Collaboration request exceeded the 120-second client limit. Provider stages may have timed out; retry once.");
+   if(networkError?.name==="AbortError")throw new Error((friendRequest?"Friend chat":"Collaboration")+" request exceeded the "+(requestLimit/1000)+"-second client limit.");
    throw new Error("Network connection to the JARVIS Worker failed before a response arrived. Check the internet connection and retry.");
-  }finally{
-   window.clearTimeout(requestTimer);
-  }
+  }finally{window.clearTimeout(requestTimer);}
   let data={};
-  try{data=JSON.parse(rawResponse);}catch{
-   throw new Error("Worker returned a non-JSON response (HTTP "+response.status+").");
-  }
-  if(!response.ok){
-   const detail=data.details||data.error||"AI request failed";
-   throw new Error("HTTP "+response.status+": "+String(detail).slice(0,220));
-  }
+  try{data=JSON.parse(rawResponse);}catch{throw new Error("Worker returned a non-JSON response (HTTP "+response.status+").");}
+  if(!response.ok)throw new Error("HTTP "+response.status+": "+String(data.details||data.error||"AI request failed").slice(0,220));
   if(!data.reply)throw new Error("Worker returned no AI reply.");
-  renderCollaborationStages(data.stages,data.reason||data.warning||data.geminiError||data.error||"",data.stageTimings);
-  const verifiedDual=data.provider==="dual_ai"&&data.stages&&["gemini_draft","groq_draft","groq_review","gemini_review","final_synthesis"].every(key=>data.stages[key]==="completed");
-  setStatus(verifiedDual?"DUAL AI · ALL 5 STAGES VERIFIED":data.provider==="dual_ai"?"DUAL AI · TRACE INCOMPLETE":data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":"AI · ONLINE");
-  if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
-   socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"The Groq and Gemini collaboration system has completed this request. Read the following final answer to the user faithfully. Do not add claims or change technical instructions:\n\n"+data.reply}]}],turnComplete:true}}));
-   setStatus("JARVIS DUAL AI · SPEAKING");
+  if(friendRequest){
+   friendConversation.push({role:"user",content:message},{role:"assistant",content:data.reply});
+   friendConversation=friendConversation.slice(-FRIEND_HISTORY_LIMIT);
+   setStatus(data.provider==="gemini"?"FRIEND MODE · GEMINI BRAIN":"FRIEND MODE · GROQ FALLBACK");
   }else{
-   say(data.reply);
+   renderCollaborationStages(data.stages,data.reason||data.warning||data.geminiError||data.error||"",data.stageTimings);
+   const verifiedDual=data.provider==="dual_ai"&&data.stages&&["gemini_draft","groq_draft","groq_review","gemini_review","final_synthesis"].every(key=>data.stages[key]==="completed");
+   setStatus(verifiedDual?"DUAL AI · ALL 5 STAGES VERIFIED":data.provider==="dual_ai"?"DUAL AI · TRACE INCOMPLETE":data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":"AI · ONLINE");
   }
+  if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
+   const voiceIntro=friendRequest?"JARVIS Friend Mode has prepared this reply. Speak it faithfully using your existing Orus voice. Do not add or change factual claims:\n\n":"The Groq and Gemini collaboration system has completed this request. Read the following final answer to the user faithfully. Do not add claims or change technical instructions:\n\n";
+   socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:voiceIntro+data.reply}]}],turnComplete:true}}));
+   setStatus(friendRequest?"FRIEND MODE · SPEAKING":"JARVIS DUAL AI · SPEAKING");
+  }else{say(data.reply);}
  }catch(error){
-  console.error("JARVIS dual-AI chat failed:",error);
+  console.error("JARVIS chat failed:",error);
   const detail=String(error?.message||error||"Unknown connection error").slice(0,260);
   setStatus("AI ERROR · "+detail.slice(0,90));
   say("AI connection failed. "+detail);
@@ -1650,9 +1667,11 @@ if (testButton) {
 }
 document.getElementById("clear").onclick=()=>{
  command.value="";
+ friendConversation=[];
  answer.textContent="Ready.";
  transcript.textContent="Conversation cleared.";
- setStatus(liveActive?"JARVIS LIVE · LISTENING":"SYSTEM ONLINE · READY");
+ friendConversation=[];
+ setStatus(liveActive?(friendModeEnabled?"FRIEND MODE · LISTENING":"JARVIS LIVE · LISTENING"):"SYSTEM ONLINE · READY");
 };
 
 /* JARVIS Memory Power: client-side encryption, vault linking and encrypted records */
