@@ -1547,6 +1547,78 @@ document.getElementById("clear").onclick=()=>{
 })();;
 updateButtons();
 
+// V3 quick-panel controls: open, close, backdrop click and Escape.
+(()=>{
+ const triggers=[...document.querySelectorAll("[data-open]")];
+ const overlays=[...document.querySelectorAll(".overlay")];
+ let activeOverlay=null;
+
+ function closeOverlay(overlay,restoreFocus=true){
+  if(!overlay)return;
+  overlay.classList.remove("open");
+  overlay.setAttribute("aria-hidden","true");
+  const trigger=overlay._jarvisTrigger;
+  if(trigger)trigger.setAttribute("aria-expanded","false");
+  overlay._jarvisTrigger=null;
+  if(activeOverlay===overlay)activeOverlay=null;
+  if(restoreFocus&&trigger&&trigger.isConnected)trigger.focus();
+ }
+
+ function openOverlay(overlay,trigger){
+  if(!overlay)return;
+  if(activeOverlay&&activeOverlay!==overlay)closeOverlay(activeOverlay,false);
+  activeOverlay=overlay;
+  overlay._jarvisTrigger=trigger;
+  overlay.setAttribute("aria-hidden","false");
+  overlay.classList.add("open");
+  if(trigger)trigger.setAttribute("aria-expanded","true");
+  const sheet=overlay.querySelector(".sheet");
+  if(sheet){
+   sheet.setAttribute("role","dialog");
+   sheet.setAttribute("aria-modal","true");
+   const heading=sheet.querySelector(".sheet-title");
+   if(heading&&heading.textContent.trim())sheet.setAttribute("aria-label",heading.textContent.trim());
+  }
+  const closeButton=overlay.querySelector("[data-close]");
+  if(closeButton)closeButton.focus();
+ }
+
+ overlays.forEach(overlay=>{
+  overlay.setAttribute("aria-hidden","true");
+  overlay.addEventListener("click",event=>{
+   if(event.target===overlay)closeOverlay(overlay);
+  });
+  const sheet=overlay.querySelector(".sheet");
+  if(sheet)sheet.addEventListener("click",event=>event.stopPropagation());
+ });
+
+ triggers.forEach(trigger=>{
+  trigger.setAttribute("aria-expanded","false");
+  const targetId=trigger.getAttribute("data-open");
+  if(targetId)trigger.setAttribute("aria-controls",targetId);
+  trigger.addEventListener("click",()=>{
+   const overlay=document.getElementById(targetId);
+   if(!overlay||!overlay.classList.contains("overlay"))return;
+   if(activeOverlay===overlay){closeOverlay(overlay);return;}
+   openOverlay(overlay,trigger);
+  });
+ });
+
+ document.querySelectorAll("[data-close]").forEach(button=>{
+  button.addEventListener("click",event=>{
+   event.preventDefault();
+   closeOverlay(button.closest(".overlay"));
+  });
+ });
+
+ document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&activeOverlay){
+   event.preventDefault();
+   closeOverlay(activeOverlay);
+  }
+ });
+})();
+
 </script>
 </body>
 </html>
