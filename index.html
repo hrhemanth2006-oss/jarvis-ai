@@ -1960,12 +1960,13 @@ document.getElementById("clear").onclick=()=>{
  const status=$("approvalStatus"),details=$("gatewayIdentityDetails"),actions=$("gatewayIdentityActions");
  const authButton=$("authenticateGateway"),loadButton=$("loadAgentApprovals");
  let identity=null,accessToken=null,busy=false;
+ $("createGatewayIdentity").disabled=true;
  const b64u=bytes=>{let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");};
  const openDb=()=>new Promise((resolve,reject)=>{const request=indexedDB.open(DB_NAME,1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE);};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error("Could not open secure device-key storage."));});
  const storeRecord=async record=>{const db=await openDb();try{await new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).put(record,RECORD_KEY);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("Device-key storage was interrupted."));});}finally{db.close();}};
  const readRecord=async()=>{const db=await openDb();try{return await new Promise((resolve,reject)=>{const request=db.transaction(STORE,"readonly").objectStore(STORE).get(RECORD_KEY);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error);});}finally{db.close();}};
  const api=async(path,{method="GET",body,token}={})=>{const headers={Accept:"application/json"};if(body!==undefined)headers["Content-Type"]="application/json";if(token)headers.Authorization="Bearer "+token;const response=await fetch(GATEWAY+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{throw new Error("Gateway returned invalid JSON (HTTP "+response.status+").");}if(!response.ok){const error=new Error(data.error||"Gateway request failed (HTTP "+response.status+").");error.status=response.status;error.data=data;throw error;}return data;};
- const setBusy=value=>{busy=value;$("createGatewayIdentity").disabled=value;authButton.disabled=value||!identity;loadButton.disabled=value||!accessToken;};
+ const setBusy=value=>{busy=value;$("createGatewayIdentity").disabled=value||!!identity;authButton.disabled=value||!identity;loadButton.disabled=value||!accessToken;};
  const showIdentity=()=>{if(!identity)return;details.classList.remove("approval-hidden");actions.classList.remove("approval-hidden");authButton.disabled=false;details.textContent="Device ID: "+identity.deviceId+"\nPublic key (Base64URL): "+identity.publicKey+"\nPublic-key SHA-256 fingerprint: "+identity.fingerprint+"\nPrivate key: stored locally as a non-extractable key; never copy or share it.";};
  const createIdentity=async()=>{
   if(identity){showIdentity();status.textContent="Existing secure device identity loaded. Enroll its Device ID and public key in Test Admin if it is not already enrolled.";return;}
@@ -2040,6 +2041,7 @@ document.getElementById("clear").onclick=()=>{
  const restore=async()=>{
   try{const saved=await readRecord();if(saved&&saved.deviceId&&saved.publicKey&&saved.privateKey){identity=saved;showIdentity();status.textContent="Saved device identity restored. Authenticate to load approvals.";}}
   catch(error){status.textContent="Secure key storage unavailable: "+(error.message||String(error));}
+  finally{$("createGatewayIdentity").disabled=!!identity;}
  };
  $("createGatewayIdentity").addEventListener("click",createIdentity);
  authButton.addEventListener("click",authenticate);
