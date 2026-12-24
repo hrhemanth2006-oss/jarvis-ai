@@ -21,6 +21,25 @@ jobs:
         with:
           node-version: 22
 
+      - name: Validate inline JavaScript
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          source = Path("index.html").read_text()
+          scripts = re.findall(r"<script(?:\\s[^>]*)?>([\\s\\S]*?)</script>", source, re.IGNORECASE)
+          inline = [script for script in scripts if script.strip()]
+          if not inline:
+              raise SystemExit("No inline JavaScript found to validate.")
+          for index, script in enumerate(inline):
+              Path(f"/tmp/jarvis-inline-{index}.js").write_text(script)
+          print(f"Extracted {len(inline)} inline JavaScript block(s).")
+          PY
+          for script in /tmp/jarvis-inline-*.js; do
+            node --check "$script"
+          done
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
