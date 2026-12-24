@@ -487,6 +487,32 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <button type="button" id="authenticateDevice">RECONNECT / AUTHENTICATE</button>
    <button type="button" id="checkProtectedAgents" disabled>CHECK PROTECTED AGENTS (READ-ONLY)</button>
    <div id="protectedAgentsResult" role="status" aria-live="polite">Authenticate first to check protected access.</div>
+   <div class="panel" id="preExecutionApprovalTest" style="margin-top:14px;padding:12px">
+    <h3>PRE-EXECUTION APPROVAL TEST</h3>
+    <p>Test only. A request is staged without dispatch. Review the exact agent, action and payload before deciding. All agents are currently disabled; approval must remain blocked until an agent is separately enabled.</p>
+    <label for="taskAgent">Agent</label>
+    <select id="taskAgent">
+     <option value="research">Research</option>
+     <option value="claude-code">Claude Code</option>
+     <option value="codex">Codex</option>
+     <option value="review">Review</option>
+     <option value="video-editing">Video Editing</option>
+     <option value="youtube">YouTube</option>
+     <option value="instagram">Instagram</option>
+    </select>
+    <label for="taskAction">Action ID</label>
+    <input id="taskAction" value="summarize" maxlength="80" autocomplete="off">
+    <label for="taskPayload">Request payload · JSON</label>
+    <textarea id="taskPayload" rows="4" spellcheck="false">{"query":"Summarize the JARVIS test approval flow. Do not perform external actions."}</textarea>
+    <button type="button" id="createTaskApprovalRequest" disabled>CREATE PENDING REQUEST</button>
+    <div id="taskApprovalCard" hidden>
+     <h4>REVIEW BEFORE EXECUTION</h4>
+     <pre id="taskApprovalDetails" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+     <button type="button" id="approveTaskExecution" disabled>APPROVE EXECUTION</button>
+     <button type="button" id="rejectTaskExecution" disabled>REJECT REQUEST</button>
+    </div>
+    <div id="taskApprovalStatus" role="status" aria-live="polite">Authenticate first. No task has been created.</div>
+   </div>
   </div>
   <div id="deviceEnrollmentStatus" role="status">Not enrolled. No request has been sent.</div>
 </section>
@@ -2044,6 +2070,8 @@ updateButtons();
         if (!verified.accessToken || verified.tokenType !== "Bearer") throw new Error("Gateway did not issue a valid bearer token response.");
         accessToken = verified.accessToken;
         $e("checkProtectedAgents").disabled = false;
+        $e("createTaskApprovalRequest").disabled = false;
+        $e("taskApprovalStatus").textContent = "Authenticated. You can create a pending Test request.";
         $e("protectedAgentsResult").textContent = "Authenticated. Protected read-only check is ready.";
         status.textContent = "Test device authenticated. Session is held in memory only and will need reconnect after app restart.";
       } catch (error) {
@@ -2102,6 +2130,103 @@ updateButtons();
         button.disabled = !accessToken;
       }
     });
+    let pendingExecutionApproval = null;
+    async function authorizedApi(path, method, body) {
+      if (!accessToken) throw new Error("No in-memory session. Authenticate again.");
+      let response;
+      try {
+        response = await fetch(TEST_GATEWAY + path, {
+          method, mode: "cors", cache: "no-store",
+          headers: {
+            Authorization: "Bearer " + accessToken,
+            Accept: "application/json",
+            ...(body === undefined ? {} : { "Content-Type": "application/json" })
+          },
+          body: body === undefined ? undefined : JSON.stringify(body)
+        });
+      } catch (error) {
+        throw new Error("fetch_blocked (" + (error?.name || "NetworkError") + "); origin=" +
+          window.location.origin + "; endpoint=" + TEST_GATEWAY + path);
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const failure = new Error(data.error || "Test Gateway HTTP " + response.status);
+        failure.status = response.status;
+        failure.data = data;
+        throw failure;
+      }
+      return data;
+    }
+    function renderExecutionApproval(data) {
+      pendingExecutionApproval = data;
+      $e("taskApprovalCard").hidden = false;
+      $e("taskApprovalDetails").textContent =
+        "Agent: " + data.agent + "\nAction: " + data.action +
+        "\nPayload:\n" + JSON.stringify(data.payload, null, 2) +
+        "\nRequest hash: " + data.requestHash +
+        "\nExpires: " + new Date(data.expiresAt * 1000).toLocaleString();
+      $e("approveTaskExecution").disabled = false;
+      $e("rejectTaskExecution").disabled = false;
+    }
+    $e("createTaskApprovalRequest").addEventListener("click", async () => {
+      const button = $e("createTaskApprovalRequest");
+      const statusNode = $e("taskApprovalStatus");
+      button.disabled = true;
+      try {
+        const agent = $e("taskAgent").value;
+        const action = $e("taskAction").value.trim();
+        if (!/^[a-z][a-z0-9._-]{0,79}$/.test(action)) throw new Error("Action ID must use lowercase letters, numbers, dots, underscores or hyphens.");
+        let payload;
+        try { payload = JSON.parse($e("taskPayload").value); } catch { throw new Error("Payload must be valid JSON."); }
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Payload must be a JSON object.");
+        statusNode.textContent = "Creating a pending approval request. No agent dispatch is allowed at this stage…";
+        const created = await authorizedApi("/v1/tasks", "POST", { agent, action, payload });
+        if (!created.taskId) throw new Error("Gateway response did not include a task ID.");
+        const approval = await authorizedApi("/v1/tasks/" + encodeURIComponent(created.taskId) + "/execution-approval", "GET");
+        renderExecutionApproval(approval);
+        statusNode.textContent = "Pending approval created. No workflow was dispatched. Review the details above.";
+      } catch (error) {
+        statusNode.textContent = "Request creation failed: " + error.message;
+      } finally {
+        button.disabled = !accessToken;
+      }
+    });
+    $e("approveTaskExecution").addEventListener("click", async () => {
+      const approval = pendingExecutionApproval;
+      if (!approval || !accessToken) return;
+      $e("approveTaskExecution").disabled = true;
+      $e("rejectTaskExecution").disabled = true;
+      try {
+        const result = await authorizedApi("/v1/tasks/" + encodeURIComponent(approval.taskId) + "/execution-approval", "POST", {
+          decision: "approved", approvalId: approval.approvalId, requestHash: approval.requestHash
+        });
+        pendingExecutionApproval = null;
+        $e("taskApprovalStatus").textContent = "Approval accepted. Gateway status: " + result.status + ".";
+      } catch (error) {
+        $e("taskApprovalStatus").textContent = "Execution approval blocked: " + error.message +
+          (error.status === 403 && error.data?.error === "agent_disabled" ? ". No dispatch occurred because this agent is disabled." : "");
+        $e("approveTaskExecution").disabled = false;
+        $e("rejectTaskExecution").disabled = false;
+      }
+    });
+    $e("rejectTaskExecution").addEventListener("click", async () => {
+      const approval = pendingExecutionApproval;
+      if (!approval || !accessToken) return;
+      $e("approveTaskExecution").disabled = true;
+      $e("rejectTaskExecution").disabled = true;
+      try {
+        const result = await authorizedApi("/v1/tasks/" + encodeURIComponent(approval.taskId) + "/execution-approval", "POST", {
+          decision: "rejected", approvalId: approval.approvalId, requestHash: approval.requestHash
+        });
+        pendingExecutionApproval = null;
+        $e("taskApprovalCard").hidden = true;
+        $e("taskApprovalStatus").textContent = "Request rejected. Status: " + result.status + ". No dispatch occurred.";
+      } catch (error) {
+        $e("taskApprovalStatus").textContent = "Rejection failed: " + error.message;
+        $e("rejectTaskExecution").disabled = false;
+      }
+    });
+
   })();
 
 </script>
