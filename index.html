@@ -538,7 +538,7 @@ Good evening. JARVIS systems are ready. How may I assist you?
 </section>
 
 
-<section class="panel corner" id="agentApprovals">
+<section class="panel corner" id="agentApprovals" hidden>
  <div class="panel-title">AGENT EXECUTION APPROVAL</div>
  <p>Requests remain staged until you review them. The gateway checks the agent policy again before dispatch. Your private device key stays on this device.</p>
  <div class="approval-actions">
@@ -1954,6 +1954,9 @@ document.getElementById("clear").onclick=()=>{
  const ADMIN="https://jarvis-agent-admin-test.hrhemanth2507.workers.dev/auth/login";
  const DB_NAME="jarvis-gateway-device-v1",STORE="device-keys",RECORD_KEY="active";
  const $=id=>document.getElementById(id);
+ const panel=$("agentApprovals");
+ if(!window.Capacitor?.isNativePlatform?.()&&location.hostname!=="localhost"){panel.remove();return;}
+ panel.hidden=false;
  const status=$("approvalStatus"),details=$("gatewayIdentityDetails"),actions=$("gatewayIdentityActions");
  const authButton=$("authenticateGateway"),loadButton=$("loadAgentApprovals");
  let identity=null,accessToken=null,busy=false;
