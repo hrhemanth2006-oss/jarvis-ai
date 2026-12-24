@@ -504,6 +504,7 @@ Good evening. JARVIS systems are ready. How may I assist you?
     <input id="taskAction" value="summarize" maxlength="80" autocomplete="off">
     <label for="taskPayload">Request payload · JSON</label>
     <textarea id="taskPayload" rows="4" spellcheck="false">{"query":"Summarize the JARVIS test approval flow. Do not perform external actions."}</textarea>
+    <button type="button" id="loadPendingTaskApprovals" disabled>LOAD PENDING APPROVALS</button>
     <button type="button" id="createTaskApprovalRequest" disabled>CREATE PENDING REQUEST</button>
     <div id="taskApprovalCard" hidden>
      <h4>REVIEW BEFORE EXECUTION</h4>
@@ -2071,6 +2072,8 @@ updateButtons();
         accessToken = verified.accessToken;
         $e("checkProtectedAgents").disabled = false;
         $e("createTaskApprovalRequest").disabled = false;
+        $e("loadPendingTaskApprovals").disabled = false;
+        loadPendingExecutionApprovals();
         $e("taskApprovalStatus").textContent = "Authenticated. You can create a pending Test request.";
         $e("protectedAgentsResult").textContent = "Authenticated. Protected read-only check is ready.";
         status.textContent = "Test device authenticated. Session is held in memory only and will need reconnect after app restart.";
@@ -2157,6 +2160,26 @@ updateButtons();
       }
       return data;
     }
+    async function loadPendingExecutionApprovals() {
+      const statusNode = $e("taskApprovalStatus");
+      const button = $e("loadPendingTaskApprovals");
+      button.disabled = true;
+      try {
+        const data = await authorizedApi("/v1/tasks/pending-approvals", "GET");
+        if (!Array.isArray(data.approvals) || data.approvals.length === 0) {
+          pendingExecutionApproval = null;
+          $e("taskApprovalCard").hidden = true;
+          statusNode.textContent = "No pending execution approvals for this device.";
+          return;
+        }
+        renderExecutionApproval(data.approvals[0]);
+        statusNode.textContent = data.approvals.length + " pending request(s) found. Showing the newest request.";
+      } catch (error) {
+        statusNode.textContent = "Could not load pending approvals: " + error.message;
+      } finally {
+        button.disabled = !accessToken;
+      }
+    }
     function renderExecutionApproval(data) {
       pendingExecutionApproval = data;
       $e("taskApprovalCard").hidden = false;
@@ -2168,6 +2191,7 @@ updateButtons();
       $e("approveTaskExecution").disabled = false;
       $e("rejectTaskExecution").disabled = false;
     }
+    $e("loadPendingTaskApprovals").addEventListener("click", loadPendingExecutionApprovals);
     $e("createTaskApprovalRequest").addEventListener("click", async () => {
       const button = $e("createTaskApprovalRequest");
       const statusNode = $e("taskApprovalStatus");
