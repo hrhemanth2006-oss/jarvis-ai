@@ -383,6 +383,18 @@ input::placeholder{color:#6389a2}
 #memoryStatus{color:#75eaff;font-size:13px;min-height:20px}
 #recoveryCodeView{display:block;overflow-wrap:anywhere;padding:12px;background:#020b13;border:1px dashed #37d9ff;color:#fff;border-radius:8px}
 
+
+#agentApprovals{margin:18px 0;background:rgba(3,18,34,.92)}
+#agentApprovals p{color:#a9c9d5;font-size:12px;line-height:1.55}
+#agentApprovals .approval-hidden{display:none!important}
+#agentApprovals .approval-meta{overflow-wrap:anywhere;background:#020b13;border:1px solid #12618a;border-radius:7px;padding:10px;margin:8px 0;color:#bdefff;font-size:11px;line-height:1.6}
+#agentApprovals .approval-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#agentApprovals button{padding:11px 13px;border:1px solid #27c9ed;border-radius:8px;background:#06283a;color:#dffaff;font-weight:700;font-size:11px}
+#agentApprovals button:disabled{opacity:.45}
+#agentApprovals .approval-item{border:1px solid #12618a;border-radius:8px;padding:11px;margin:9px 0;background:#041524}
+#agentApprovals .approval-item strong{color:#54eaff;font-size:12px}
+#agentApprovals .approval-item pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#b7d7e4;font-size:10px;max-height:140px;overflow:auto}
+#approvalStatus{color:#75eaff;font-size:12px;min-height:20px;line-height:1.5}
 </style>
 </head>
 
@@ -525,6 +537,23 @@ Good evening. JARVIS systems are ready. How may I assist you?
  <div id="memoryStatus" role="status">Link your existing vault to continue. Your saved Recovery Code stays private.</div>
 </section>
 
+
+<section class="panel corner" id="agentApprovals">
+ <div class="panel-title">AGENT EXECUTION APPROVAL</div>
+ <p>Requests remain staged until you review them. The gateway checks the agent policy again before dispatch. Your private device key stays on this device.</p>
+ <div class="approval-actions">
+  <button type="button" id="createGatewayIdentity">CREATE SECURE DEVICE ID</button>
+  <button type="button" id="authenticateGateway" disabled>AUTHENTICATE</button>
+  <button type="button" id="loadAgentApprovals" disabled>LOAD PENDING</button>
+ </div>
+ <div id="gatewayIdentityDetails" class="approval-meta approval-hidden" aria-live="polite"></div>
+ <div class="approval-actions approval-hidden" id="gatewayIdentityActions">
+  <button type="button" id="copyGatewayEnrollment">COPY ENROLLMENT DETAILS</button>
+  <button type="button" id="openGatewayAdmin">OPEN TEST ADMIN</button>
+ </div>
+ <div id="approvalStatus" role="status">Device identity not created. Create one to begin secure enrollment.</div>
+ <div id="pendingAgentApprovals" aria-live="polite"></div>
+</section>
 <div class="footer">
  STARK TECHNOLOGY · JARVIS HUD 4.0<br>
  GEMINI LIVE AI SYSTEM<br>
@@ -1917,6 +1946,110 @@ document.getElementById("clear").onclick=()=>{
  const existing=localStorage.getItem("jarvis_memory_vault_id");
  if(existing){showUnlock();status.textContent="Existing vault link found on this device. Enter your PIN.";}else{showLink();}
 })();;
+
+/* Test Gateway approval client: private key is non-extractable at rest; bearer tokens are memory-only. */
+(()=>{
+ "use strict";
+ const GATEWAY="https://jarvis-agent-gateway-test.hrhemanth2507.workers.dev";
+ const ADMIN="https://jarvis-agent-admin-test.hrhemanth2507.workers.dev/auth/login";
+ const DB_NAME="jarvis-gateway-device-v1",STORE="device-keys",RECORD_KEY="active";
+ const $=id=>document.getElementById(id);
+ const status=$("approvalStatus"),details=$("gatewayIdentityDetails"),actions=$("gatewayIdentityActions");
+ const authButton=$("authenticateGateway"),loadButton=$("loadAgentApprovals");
+ let identity=null,accessToken=null,busy=false;
+ const b64u=bytes=>{let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");};
+ const openDb=()=>new Promise((resolve,reject)=>{const request=indexedDB.open(DB_NAME,1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE);};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error("Could not open secure device-key storage."));});
+ const storeRecord=async record=>{const db=await openDb();try{await new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).put(record,RECORD_KEY);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("Device-key storage was interrupted."));});}finally{db.close();}};
+ const readRecord=async()=>{const db=await openDb();try{return await new Promise((resolve,reject)=>{const request=db.transaction(STORE,"readonly").objectStore(STORE).get(RECORD_KEY);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error);});}finally{db.close();}};
+ const api=async(path,{method="GET",body,token}={})=>{const headers={Accept:"application/json"};if(body!==undefined)headers["Content-Type"]="application/json";if(token)headers.Authorization="Bearer "+token;const response=await fetch(GATEWAY+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{throw new Error("Gateway returned invalid JSON (HTTP "+response.status+").");}if(!response.ok){const error=new Error(data.error||"Gateway request failed (HTTP "+response.status+").");error.status=response.status;error.data=data;throw error;}return data;};
+ const setBusy=value=>{busy=value;$("createGatewayIdentity").disabled=value;authButton.disabled=value||!identity;loadButton.disabled=value||!accessToken;};
+ const showIdentity=()=>{if(!identity)return;details.classList.remove("approval-hidden");actions.classList.remove("approval-hidden");authButton.disabled=false;details.textContent="Device ID: "+identity.deviceId+"\nPublic key (Base64URL): "+identity.publicKey+"\nPublic-key SHA-256 fingerprint: "+identity.fingerprint+"\nPrivate key: stored locally as a non-extractable key; never copy or share it.";};
+ const createIdentity=async()=>{
+  if(identity){showIdentity();status.textContent="Existing secure device identity loaded. Enroll its Device ID and public key in Test Admin if it is not already enrolled.";return;}
+  setBusy(true);status.textContent="Generating P-256 device key…";
+  try{
+   const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+   const publicBytes=new Uint8Array(await crypto.subtle.exportKey("raw",pair.publicKey));
+   const privateBytes=await crypto.subtle.exportKey("pkcs8",pair.privateKey);
+   const privateKey=await crypto.subtle.importKey("pkcs8",privateBytes,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+   privateBytes.fill(0);
+   const deviceId="jarvis-"+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+   const fingerprint=b64u(new Uint8Array(await crypto.subtle.digest("SHA-256",publicBytes)));
+   identity={deviceId,publicKey:b64u(publicBytes),fingerprint,privateKey};
+   await storeRecord(identity);showIdentity();
+   status.textContent="Identity created. Enroll this Device ID and public key in Test Admin. Do not share the private key.";
+  }catch(error){identity=null;status.textContent="Device identity creation failed: "+(error.message||String(error));}
+  finally{setBusy(false);if(identity)authButton.disabled=false;}
+ };
+ const renderApprovals=items=>{
+  const root=$("pendingAgentApprovals");root.replaceChildren();
+  if(!items.length){root.textContent="No pending approvals.";return;}
+  for(const item of items){
+   const card=document.createElement("article");card.className="approval-item";
+   const heading=document.createElement("strong");heading.textContent=String(item.agent||"agent")+" · "+String(item.action||"action");
+   const meta=document.createElement("div");meta.className="approval-meta";meta.textContent="Task: "+String(item.taskId||"")+"\nExpires: "+new Date(Number(item.expiresAt)*1000).toLocaleString();
+   const payload=document.createElement("pre");payload.textContent=JSON.stringify(item.payload??{},null,2);
+   const controls=document.createElement("div");controls.className="approval-actions";
+   const approve=document.createElement("button");approve.type="button";approve.textContent="APPROVE";
+   const reject=document.createElement("button");reject.type="button";reject.textContent="REJECT";
+   const decide=async decision=>{
+    const prompt=decision==="approved"?"Approve this request? If its agent policy is enabled, the gateway may dispatch it.":"Reject this request permanently.";
+    if(!window.confirm(prompt))return;
+    approve.disabled=true;reject.disabled=true;status.textContent=decision==="approved"?"Submitting approval…":"Submitting rejection…";
+    try{
+     const result=await api("/v1/tasks/"+encodeURIComponent(item.taskId)+"/execution-approval",{method:"POST",token:accessToken,body:{decision,approvalId:item.approvalId,requestHash:item.requestHash}});
+     status.textContent="Task "+String(result.status||decision)+". Execution: "+String(result.execution||"not_dispatched")+".";
+    }catch(error){
+     if(error.status===403&&error.data?.error==="agent_disabled")status.textContent="BLOCKED: this agent is disabled. No dispatch occurred.";
+     else status.textContent="Approval request failed: "+(error.message||String(error));
+    }
+    await loadApprovals();
+   };
+   approve.addEventListener("click",()=>decide("approved"));reject.addEventListener("click",()=>decide("rejected"));
+   controls.append(approve,reject);card.append(heading,meta,payload,controls);root.append(card);
+  }
+ };
+ const loadApprovals=async()=>{
+  if(!accessToken)throw new Error("Authenticate the device first.");
+  setBusy(true);status.textContent="Loading device-bound pending approvals…";
+  try{const data=await api("/v1/tasks/pending-approvals",{token:accessToken});renderApprovals(Array.isArray(data.approvals)?data.approvals:[]);status.textContent="Pending approvals loaded for this authenticated device.";}
+  catch(error){status.textContent="Could not load approvals: "+(error.message||String(error));if(error.status===401){accessToken=null;loadButton.disabled=true;}}
+  finally{setBusy(false);authButton.disabled=!identity;loadButton.disabled=!accessToken;}
+ };
+ const authenticate=async()=>{
+  if(!identity)throw new Error("Create or restore a device identity first.");
+  setBusy(true);status.textContent="Requesting one-time authentication challenge…";accessToken=null;loadButton.disabled=true;
+  try{
+   const challenge=await api("/v1/auth/challenge",{method:"POST",body:{deviceId:identity.deviceId}});
+   const message=new TextEncoder().encode(challenge.signingMessage||identity.deviceId+"."+challenge.nonce);
+   const signature=new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},identity.privateKey,message));
+   const verified=await api("/v1/auth/verify",{method:"POST",body:{deviceId:identity.deviceId,nonce:challenge.nonce,signature:b64u(signature)}});
+   if(verified.status!=="authenticated"||!verified.accessToken)throw new Error("Gateway did not issue an authenticated session.");
+   accessToken=verified.accessToken;status.textContent="Device authenticated. Session is memory-only; authenticate again after app restart.";
+   await loadApprovals();
+  }catch(error){accessToken=null;loadButton.disabled=true;status.textContent="Authentication failed: "+(error.message||String(error))+(error.status===401?" — verify that this public key was enrolled in Test Admin.":"");}
+  finally{setBusy(false);authButton.disabled=!identity;loadButton.disabled=!accessToken;}
+ };
+ const copyEnrollment=async()=>{
+  if(!identity)return;
+  const value="Device ID: "+identity.deviceId+"\nPublic key (Base64URL): "+identity.publicKey+"\nPublic-key SHA-256 fingerprint: "+identity.fingerprint;
+  try{await navigator.clipboard.writeText(value);status.textContent="Public enrollment details copied. Private key was not copied.";}
+  catch{status.textContent="Clipboard unavailable. Select and copy the public enrollment details above; never copy a private key.";}
+ };
+ const restore=async()=>{
+  try{const saved=await readRecord();if(saved&&saved.deviceId&&saved.publicKey&&saved.privateKey){identity=saved;showIdentity();status.textContent="Saved device identity restored. Authenticate to load approvals.";}}
+  catch(error){status.textContent="Secure key storage unavailable: "+(error.message||String(error));}
+ };
+ $("createGatewayIdentity").addEventListener("click",createIdentity);
+ authButton.addEventListener("click",authenticate);
+ loadButton.addEventListener("click",()=>loadApprovals());
+ $("copyGatewayEnrollment").addEventListener("click",copyEnrollment);
+ $("openGatewayAdmin").addEventListener("click",()=>window.open(ADMIN,"_blank","noopener"));
+ restore();
+})();
+
+updateButtons();
+</script>
 updateButtons();
 </script>
 </body>
