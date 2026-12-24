@@ -61,6 +61,43 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
+          package_dir = Path("android/app/src/main/java/com/hemanth/jarvis/next")
+          package_dir.mkdir(parents=True, exist_ok=True)
+          plugin_source = Path("android-native/DeviceEnrollmentPlugin.java")
+          if not plugin_source.is_file():
+              raise SystemExit("DeviceEnrollmentPlugin.java is missing.")
+          (package_dir / "DeviceEnrollmentPlugin.java").write_text(plugin_source.read_text())
+
+          main_files = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if len(main_files) != 1:
+              raise SystemExit(f"Expected exactly one MainActivity.java; found {len(main_files)}.")
+          main = main_files[0]
+          source = main.read_text()
+          import_line = "import com.hemanth.jarvis.next.DeviceEnrollmentPlugin;"
+          if import_line not in source:
+              package_end = source.find("\\n", source.find("package "))
+              if package_end < 0:
+                  raise SystemExit("Could not locate MainActivity package declaration.")
+              source = source[:package_end + 1] + "\\n" + import_line + source[package_end + 1:]
+          if "registerPlugin(DeviceEnrollmentPlugin.class);" not in source:
+              close = source.rfind("}")
+              if close < 0:
+                  raise SystemExit("Could not locate MainActivity class closing brace.")
+              method = """
+              @Override
+              public void onCreate(android.os.Bundle savedInstanceState) {
+                  registerPlugin(DeviceEnrollmentPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          """
+              source = source[:close] + method + source[close:]
+          main.write_text(source)
+          print("Android Keystore DeviceEnrollment plugin registered.")
+          PY
+
+          python3 - <<'PY'
+          from pathlib import Path
+
           path = Path("android/app/src/main/AndroidManifest.xml")
           content = path.read_text()
 
