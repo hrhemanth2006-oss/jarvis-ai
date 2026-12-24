@@ -471,6 +471,24 @@ Good evening. JARVIS systems are ready. How may I assist you?
 </div>
 
 
+<section class="panel corner" id="deviceEnrollment">
+  <div class="panel-title">TEST DEVICE ENROLLMENT</div>
+  <p>Test Gateway only. The private key stays inside Android Keystore. Enrollment requires a one-time grant generated for this device.</p>
+  <button type="button" id="loadDeviceIdentity">GENERATE / SHOW DEVICE IDENTITY</button>
+  <div id="deviceIdentityDetails" class="memory-hidden">
+   <p><strong>Device ID</strong></p>
+   <code id="enrollmentDeviceId"></code>
+   <p><strong>Public key · Base64URL</strong></p>
+   <textarea id="enrollmentPublicKey" rows="3" readonly></textarea>
+   <button type="button" id="copyDeviceIdentity">COPY DEVICE ID + PUBLIC KEY</button>
+   <label for="enrollmentGrant">One-time Test Enrollment Grant</label>
+   <input id="enrollmentGrant" type="password" autocomplete="off" maxlength="43" placeholder="Paste grant privately in JARVIS">
+   <button type="button" id="submitDeviceEnrollment">ENROLL THIS DEVICE</button>
+   <button type="button" id="authenticateDevice">RECONNECT / AUTHENTICATE</button>
+  </div>
+  <div id="deviceEnrollmentStatus" role="status">Not enrolled. No request has been sent.</div>
+</section>
+
 <section class="panel corner" id="memoryPower">
  <div class="memory-title">JARVIS MEMORY POWER</div>
  <p>Cloud-synced vault. Memory text is encrypted on this device before it is sent to Cloudflare.</p>
@@ -1918,6 +1936,108 @@ document.getElementById("clear").onclick=()=>{
  if(existing){showUnlock();status.textContent="Existing vault link found on this device. Enter your PIN.";}else{showLink();}
 })();;
 updateButtons();
+
+  // Test-only device enrollment. Never persist enrollment grants or bearer tokens.
+  (() => {
+    const TEST_GATEWAY = "https://jarvis-agent-gateway-test.hrhemanth2507.workers.dev";
+    const $e = (id) => document.getElementById(id);
+    const status = $e("deviceEnrollmentStatus");
+    let identity = null;
+    let accessToken = null;
+
+    async function plugin() {
+      const native = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DeviceEnrollment;
+      if (!native) throw new Error("Android DeviceEnrollment module is unavailable. Install the updated test APK.");
+      return native;
+    }
+
+    async function api(path, body) {
+      const response = await fetch(TEST_GATEWAY + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Test Gateway HTTP " + response.status);
+      return data;
+    }
+
+    $e("loadDeviceIdentity").addEventListener("click", async () => {
+      status.textContent = "Creating or loading Android Keystore identity…";
+      try {
+        identity = await (await plugin()).getIdentity();
+        if (!identity.deviceId || !identity.publicKey) throw new Error("Android returned an incomplete device identity.");
+        $e("enrollmentDeviceId").textContent = identity.deviceId;
+        $e("enrollmentPublicKey").value = identity.publicKey;
+        $e("deviceIdentityDetails").classList.remove("memory-hidden");
+        status.textContent = "Device identity ready. Share the Device ID and public key with Test Enrollment Admin to generate a matching one-time grant.";
+      } catch (error) {
+        status.textContent = "Identity error: " + error.message;
+      }
+    });
+
+    $e("copyDeviceIdentity").addEventListener("click", async () => {
+      if (!identity) return;
+      const value = "Device ID: " + identity.deviceId + "\nPublic key: " + identity.publicKey;
+      try {
+        await navigator.clipboard.writeText(value);
+        status.textContent = "Public device identity copied. It contains no private key.";
+      } catch (_) {
+        status.textContent = "Copy unavailable. Select the Device ID and public key manually.";
+      }
+    });
+
+    $e("submitDeviceEnrollment").addEventListener("click", async () => {
+      const grant = $e("enrollmentGrant").value.trim();
+      if (!identity) { status.textContent = "Load the device identity first."; return; }
+      if (!/^[A-Za-z0-9_-]{43}$/.test(grant)) { status.textContent = "Grant must be exactly 43 Base64URL characters."; return; }
+      $e("submitDeviceEnrollment").disabled = true;
+      status.textContent = "Redeeming one-time grant on the Test Gateway…";
+      try {
+        const result = await api("/v1/auth/enroll", {
+          deviceId: identity.deviceId,
+          publicKey: identity.publicKey,
+          grant
+        });
+        $e("enrollmentGrant").value = "";
+        status.textContent = "Test enrollment " + result.status + ". Device ID: " + result.deviceId + ". Now authenticate.";
+      } catch (error) {
+        status.textContent = "Enrollment failed: " + error.message + ". The grant was not retained.";
+      } finally {
+        $e("submitDeviceEnrollment").disabled = false;
+      }
+    });
+
+    $e("authenticateDevice").addEventListener("click", async () => {
+      if (!identity) {
+        try { identity = await (await plugin()).getIdentity(); }
+        catch (error) { status.textContent = "Identity error: " + error.message; return; }
+      }
+      $e("authenticateDevice").disabled = true;
+      status.textContent = "Requesting Test Gateway challenge…";
+      try {
+        const challenge = await api("/v1/auth/challenge", { deviceId: identity.deviceId });
+        if (typeof challenge.signingMessage !== "string" || typeof challenge.nonce !== "string") {
+          throw new Error("Gateway challenge response is incomplete.");
+        }
+        const signed = await (await plugin()).sign({ message: challenge.signingMessage });
+        const verified = await api("/v1/auth/verify", {
+          deviceId: identity.deviceId,
+          nonce: challenge.nonce,
+          signature: signed.signature
+        });
+        if (!verified.accessToken || verified.tokenType !== "Bearer") throw new Error("Gateway did not issue a valid bearer token response.");
+        accessToken = verified.accessToken;
+        status.textContent = "Test device authenticated. Session is held in memory only and will need reconnect after app restart.";
+      } catch (error) {
+        accessToken = null;
+        status.textContent = "Authentication failed: " + error.message;
+      } finally {
+        $e("authenticateDevice").disabled = false;
+      }
+    });
+  })();
+
 </script>
 </body>
 </html>
