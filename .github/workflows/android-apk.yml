@@ -195,6 +195,14 @@ jobs:
           done
           echo "All four signing secrets are present."
 
+          # GitHub secrets may contain an accidental trailing newline/space when copied.
+          JARVIS_KEY_ALIAS="$(python3 -c 'import os; print(os.environ["JARVIS_KEY_ALIAS"].strip())')"
+          if [ -z "$JARVIS_KEY_ALIAS" ]; then
+            echo "ERROR: JARVIS_KEY_ALIAS is empty after whitespace normalization."
+            exit 1
+          fi
+          export JARVIS_KEY_ALIAS
+
           if ! printf '%s' "$JARVIS_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/jarvis-signing.jks"; then
             echo "ERROR: JARVIS_KEYSTORE_BASE64 is not valid Base64. Re-check the saved keystore encoding; do not change passwords."
             exit 1
