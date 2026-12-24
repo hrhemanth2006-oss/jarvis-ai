@@ -75,10 +75,10 @@ jobs:
           source = main.read_text()
           import_line = "import com.hemanth.jarvis.next.DeviceEnrollmentPlugin;"
           if import_line not in source:
-              package_end = source.find("\\n", source.find("package "))
+              package_end = source.find("\n", source.find("package "))
               if package_end < 0:
                   raise SystemExit("Could not locate MainActivity package declaration.")
-              source = source[:package_end + 1] + "\\n" + import_line + source[package_end + 1:]
+              source = source[:package_end + 1] + "\n" + import_line + source[package_end + 1:]
           if "registerPlugin(DeviceEnrollmentPlugin.class);" not in source:
               close = source.rfind("}")
               if close < 0:
