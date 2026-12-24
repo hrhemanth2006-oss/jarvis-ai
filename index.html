@@ -1952,11 +1952,23 @@ updateButtons();
     }
 
     async function api(path, body) {
-      const response = await fetch(TEST_GATEWAY + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
+      const endpoint = TEST_GATEWAY + path;
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          method: "POST",
+          mode: "cors",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+      } catch (error) {
+        const detail = error && error.name ? error.name : "NetworkError";
+        throw new Error("fetch_blocked (" + detail + "); origin=" +
+          window.location.origin + "; online=" + String(navigator.onLine) +
+          "; endpoint=" + endpoint +
+          ". Check Test Gateway CORS allowlist and Android network connectivity.");
+      }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Test Gateway HTTP " + response.status);
       return data;
@@ -2002,7 +2014,8 @@ updateButtons();
         $e("enrollmentGrant").value = "";
         status.textContent = "Test enrollment " + result.status + ". Device ID: " + result.deviceId + ". Now authenticate.";
       } catch (error) {
-        status.textContent = "Enrollment failed: " + error.message + ". The grant was not retained.";
+        $e("enrollmentGrant").value = "";
+        status.textContent = "Enrollment failed: " + error.message + ". Grant field cleared; inspect the origin/network diagnostic before issuing another grant.";
       } finally {
         $e("submitDeviceEnrollment").disabled = false;
       }
