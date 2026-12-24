@@ -1971,11 +1971,9 @@ document.getElementById("clear").onclick=()=>{
   if(identity){showIdentity();status.textContent="Existing secure device identity loaded. Enroll its Device ID and public key in Test Admin if it is not already enrolled.";return;}
   setBusy(true);status.textContent="Generating P-256 device key…";
   try{
-   const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+   const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
    const publicBytes=new Uint8Array(await crypto.subtle.exportKey("raw",pair.publicKey));
-   const privateBytes=await crypto.subtle.exportKey("pkcs8",pair.privateKey);
-   const privateKey=await crypto.subtle.importKey("pkcs8",privateBytes,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
-   privateBytes.fill(0);
+   const privateKey=pair.privateKey;
    const deviceId="jarvis-"+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
    const fingerprint=b64u(new Uint8Array(await crypto.subtle.digest("SHA-256",publicBytes)));
    identity={deviceId,publicKey:b64u(publicBytes),fingerprint,privateKey};
