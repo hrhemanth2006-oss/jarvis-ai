@@ -485,6 +485,8 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <input id="enrollmentGrant" type="password" autocomplete="off" maxlength="43" placeholder="Paste grant privately in JARVIS">
    <button type="button" id="submitDeviceEnrollment">ENROLL THIS DEVICE</button>
    <button type="button" id="authenticateDevice">RECONNECT / AUTHENTICATE</button>
+   <button type="button" id="checkProtectedAgents" disabled>CHECK PROTECTED AGENTS (READ-ONLY)</button>
+   <div id="protectedAgentsResult" role="status" aria-live="polite">Authenticate first to check protected access.</div>
   </div>
   <div id="deviceEnrollmentStatus" role="status">Not enrolled. No request has been sent.</div>
 </section>
@@ -2041,12 +2043,63 @@ updateButtons();
         });
         if (!verified.accessToken || verified.tokenType !== "Bearer") throw new Error("Gateway did not issue a valid bearer token response.");
         accessToken = verified.accessToken;
+        $e("checkProtectedAgents").disabled = false;
+        $e("protectedAgentsResult").textContent = "Authenticated. Protected read-only check is ready.";
         status.textContent = "Test device authenticated. Session is held in memory only and will need reconnect after app restart.";
       } catch (error) {
         accessToken = null;
         status.textContent = "Authentication failed: " + error.message;
       } finally {
         $e("authenticateDevice").disabled = false;
+      }
+    });
+
+    $e("checkProtectedAgents").addEventListener("click", async () => {
+      const output = $e("protectedAgentsResult");
+      if (!accessToken) {
+        output.textContent = "No in-memory session. Press RECONNECT / AUTHENTICATE first.";
+        $e("checkProtectedAgents").disabled = true;
+        return;
+      }
+      const button = $e("checkProtectedAgents");
+      button.disabled = true;
+      output.textContent = "Checking protected GET /v1/agents…";
+      try {
+        const endpoint = TEST_GATEWAY + "/v1/agents";
+        let response;
+        try {
+          response = await fetch(endpoint, {
+            method: "GET",
+            mode: "cors",
+            cache: "no-store",
+            headers: { Authorization: "Bearer " + accessToken, Accept: "application/json" }
+          });
+        } catch (error) {
+          const detail = error && error.name ? error.name : "NetworkError";
+          throw new Error("fetch_blocked (" + detail + "); origin=" +
+            window.location.origin + "; online=" + String(navigator.onLine) +
+            "; endpoint=" + endpoint);
+        }
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          accessToken = null;
+          output.textContent = "Protected endpoint rejected the session (401). Reconnect / Authenticate and retry.";
+          return;
+        }
+        if (!response.ok) throw new Error(data.error || "Test Gateway HTTP " + response.status);
+        if (!Array.isArray(data.agents)) throw new Error("Protected endpoint response did not contain an agents list.");
+        const summary = data.agents.map(agent =>
+          String(agent.id) + ": " + String(agent.status) +
+          " (retries " + String(agent.maxRetries) +
+          ", timeout " + String(agent.timeoutSeconds) + "s)"
+        );
+        output.textContent = "PROTECTED ACCESS VERIFIED · HTTP 200 · " +
+          data.agents.length + " agent policy record(s) returned.\n" +
+          (summary.length ? summary.join("\n") : "No agent policies configured.");
+      } catch (error) {
+        output.textContent = "Protected access check failed: " + error.message;
+      } finally {
+        button.disabled = !accessToken;
       }
     });
   })();
