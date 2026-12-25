@@ -1,4 +1,4 @@
-name: Memory Pagination and Security Tests
+name: Memory Pagination, Security and Client Crypto Tests
 
 on:
   pull_request:
