@@ -519,7 +519,7 @@ Good evening. JARVIS systems are ready. How may I assist you?
   <input id="memoryNoteTitle" maxlength="100" placeholder="Memory title">
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
   <label for="memoryNoteCategory">MEMORY TYPE</label>
-  <select id="memoryNoteCategory"><option value="working">Working · active tasks</option><option value="episodic">Episodic · events and history</option><option value="semantic" selected>Semantic · facts and preferences</option><option value="procedural">Procedural · instructions and workflows</option></select>
+  <select id="memoryNoteCategory"><option value="auto" selected>Auto classify</option><option value="working">Working · active tasks</option><option value="episodic">Episodic · events and history</option><option value="semantic">Semantic · facts and preferences</option><option value="procedural">Procedural · instructions and workflows</option></select>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
   <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
   <button type="button" id="lockMemoryVault">LOCK MEMORY VAULT</button>
@@ -1934,10 +1934,10 @@ document.getElementById("clear").onclick=()=>{
   finally{$("approveMemorySuggestion").disabled=false;}
  };
  $("saveMemoryNote").onclick=async()=>{
-  const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim(),category=normalizeMemoryCategory($("memoryNoteCategory").value);
+  const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim(),selectedCategory=$("memoryNoteCategory").value,category=selectedCategory==="auto"?inferMemoryCategory(title,content):normalizeMemoryCategory(selectedCategory);
   if(!content){status.textContent="Enter some memory text first.";return;}
   $("saveMemoryNote").disabled=true;status.textContent="Encrypting and saving memory…";
-  try{const encrypted=await encryptRecord({title,content,category,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";$("memoryNoteCategory").value="semantic";status.textContent="Memory encrypted and saved.";await loadMemories();}
+  try{const encrypted=await encryptRecord({title,content,category,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";$("memoryNoteCategory").value="auto";status.textContent="Memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Save failed: "+error.message;}
   finally{$("saveMemoryNote").disabled=false;}
  };
