@@ -157,8 +157,8 @@ export default {
     const session=await env.MEMORY_DB.prepare("SELECT vault_id,expires_at FROM jarvis_sessions WHERE token_hash=?").bind(tokenHash).first();
     if(!session||Number(session.expires_at)<now)return json({error:"Memory session expired. Unlock again."},401,origin);
     if(path==="/memory/items/list"){
-     const pageSize=Number(body.page_size??100);
-     if(!Number.isInteger(pageSize)||pageSize<1||pageSize>100)return json({error:"page_size must be an integer from 1 to 100"},400,origin);
+     const pageSize=body.page_size===undefined||body.page_size===null?100:body.page_size;
+     if(typeof pageSize!=="number"||!Number.isInteger(pageSize)||pageSize<1||pageSize>100)return json({error:"page_size must be an integer from 1 to 100"},400,origin);
      let query="SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=?";
      const binds=[session.vault_id];
      if(body.cursor!==undefined&&body.cursor!==null){const cursor=body.cursor;if(!cursor||!Number.isSafeInteger(cursor.updated_at)||cursor.updated_at<0||typeof cursor.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(cursor.memory_id))return json({error:"Invalid memory pagination cursor"},400,origin);query+=" AND (updated_at<? OR (updated_at=? AND memory_id<?))";binds.push(cursor.updated_at,cursor.updated_at,cursor.memory_id);}
