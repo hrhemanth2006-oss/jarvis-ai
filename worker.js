@@ -129,7 +129,7 @@ export default {
     if(!row)return json({error:"Memory vault not found"},404,origin);
     if(Number(row.locked_until||0)>now)return json({error:"Memory vault is temporarily locked. Try again later."},429,origin);
     const ch=await env.MEMORY_DB.prepare("SELECT challenge,expires_at,used FROM jarvis_auth_challenges WHERE challenge_id=? AND vault_id=?").bind(body.challenge_id,body.vault_id).first();
-    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<now)return json({error:"Unlock challenge expired. Try again."},400,origin);
+    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<=now)return json({error:"Unlock challenge expired. Try again."},400,origin);
     let valid=false;
     try{
      const decodeB64u=s=>{let v=s.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
