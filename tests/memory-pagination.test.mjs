@@ -29,7 +29,7 @@ function makeRows(count, vaultId = VAULT_A) {
   }));
 }
 
-function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600 } = {}) {
+function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH] } = {}) {
   const statements = [];
   const db = {
     prepare(sql) {
@@ -40,7 +40,7 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600 } = {}) {
         async first() {
           if (this.sql.includes("FROM jarvis_sessions")) {
             const [hash] = this.values;
-            return hash === TOKEN_HASH ? { vault_id: VAULT_A, expires_at: expiresAt } : null;
+            return validTokenHashes.includes(hash) ? { vault_id: vaultId, expires_at: expiresAt } : null;
           }
           if (this.sql.includes("FROM jarvis_memory_counters")) {
             const [vaultId] = this.values;
@@ -271,4 +271,70 @@ test("28 rejects a tampered snapshot cursor", async () => {
   const cursor = { ...first.next_cursor, snapshot_token: (token[0] === "A" ? "B" : "A") + token.slice(1) };
   const response = await call(env, { page_size: 100, cursor });
   assert.equal(response.status, 400);
+});
+
+test("29 rejects a snapshot cursor reused with another authenticated session", async () => {
+  const alternateToken = "d".repeat(64);
+  const env = makeEnv({ rows: makeRows(150), validTokenHashes: [TOKEN_HASH, await sha256(alternateToken)] });
+  const first = await json(await call(env, { page_size: 100 }));
+  const response = await call(env, { page_size: 100, cursor: first.next_cursor }, "Bearer " + alternateToken);
+  assert.equal(response.status, 400);
+});
+
+test("30 rejects a snapshot cursor presented from a different vault session", async () => {
+  const alternateToken = "e".repeat(64);
+  const env = makeEnv({ rows: makeRows(150), validTokenHashes: [TOKEN_HASH, await sha256(alternateToken)] });
+  const first = await json(await call(env, { page_size: 100 }));
+  const response = await call(env, { page_size: 100, cursor: first.next_cursor }, "Bearer " + alternateToken);
+  assert.equal(response.status, 400);
+});
+
+test("31 rejects an oversized signed snapshot token before decoding", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const cursor = { ...first.next_cursor, snapshot_token: "A".repeat(2049) };
+  const response = await call(env, { page_size: 100, cursor });
+  assert.equal(response.status, 400);
+});
+
+test("32 rejects a cursor whose outer memory ID differs from its signed payload", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const cursor = { ...first.next_cursor, memory_id: "00000000-0000-4000-8000-000000000099" };
+  const response = await call(env, { page_size: 100, cursor });
+  assert.equal(response.status, 400);
+});
+
+test("33 keeps snapshot pages strictly below the last sequence", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const response = await json(await call(env, { page_size: 100, cursor: first.next_cursor }));
+  assert.ok(response.items.every((row) => row.memory_seq < 50));
+});
+
+test("34 preserves an empty snapshot when the vault counter is zero", async () => {
+  const env = makeEnv({ rows: [] });
+  const payload = await json(await call(env, { page_size: 10 }));
+  assert.deepEqual(payload.items, []);
+  assert.equal(payload.next_cursor, null);
+  assert.equal(payload.consistency, "snapshot");
+});
+
+test("35 excludes rows with a sequence above the captured watermark", async () => {
+  const env = makeEnv({ rows: makeRows(3) });
+  const first = await json(await call(env, { page_size: 1 }));
+  const afterWatermark = { ...makeRows(1)[0], memory_id: "ffffffff-ffff-4fff-8fff-ffffffffffff", memory_seq: 4 };
+  env.__rows.push(afterWatermark);
+  const cursor = first.next_cursor;
+  const page = await json(await call(env, { page_size: 10, cursor }));
+  assert.ok(!page.items.some((row) => row.memory_id === afterWatermark.memory_id));
+});
+
+test("36 includes a row tombstoned strictly after the snapshot watermark", async () => {
+  const env = makeEnv({ rows: makeRows(3) });
+  const first = await json(await call(env, { page_size: 1 }));
+  const target = env.__rows.find((row) => row.memory_seq === 1);
+  target.deleted_seq = 4;
+  const page = await json(await call(env, { page_size: 10, cursor: first.next_cursor }));
+  assert.ok(page.items.some((row) => row.memory_id === target.memory_id));
 });
