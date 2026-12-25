@@ -91,7 +91,7 @@ export default {
     if(!row)return json({error:"Memory vault not found. Check the recovery code."},404,origin);
     if(Number(row.locked_until||0)>now)return json({error:"Recovery is temporarily locked. Try again later."},429,origin);
     const ch=await env.MEMORY_DB.prepare("SELECT challenge,expires_at,used FROM jarvis_auth_challenges WHERE challenge_id=? AND vault_id=?").bind(body.challenge_id,body.vault_id).first();
-    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<now)return json({error:"Recovery challenge expired. Start again."},400,origin);
+    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<=now)return json({error:"Recovery challenge expired. Start again."},400,origin);
     let valid=false;
     try{
      const decodeB64u=s=>{let v=s.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
@@ -155,7 +155,7 @@ export default {
     if(!tokenMatch)return json({error:"Memory vault is locked. Enter your PIN."},401,origin);
     const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(tokenMatch[1]))),b=>b.toString(16).padStart(2,"0")).join("");
     const session=await env.MEMORY_DB.prepare("SELECT vault_id,expires_at FROM jarvis_sessions WHERE token_hash=?").bind(tokenHash).first();
-    if(!session||Number(session.expires_at)<now)return json({error:"Memory session expired. Unlock again."},401,origin);
+    if(!session||Number(session.expires_at)<=now)return json({error:"Memory session expired. Unlock again."},401,origin);
     if(path==="/memory/items/list"){
      const pageSize=body.page_size===undefined||body.page_size===null?100:body.page_size;
      if(typeof pageSize!=="number"||!Number.isInteger(pageSize)||pageSize<1||pageSize>100)return json({error:"page_size must be an integer from 1 to 100"},400,origin);
