@@ -19,7 +19,7 @@ async function verifyMemoryCursor(token, bearerToken) {
   const decode=value=>{let v=value.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
   if(!await crypto.subtle.verify("HMAC",key,decode(parts[1]),new TextEncoder().encode(parts[0])))return null;
   const parsed=JSON.parse(new TextDecoder().decode(decode(parts[0])));
-  if(!parsed||parsed.v!==2||typeof parsed.vault_id!=="string"||!Number.isSafeInteger(parsed.snapshot_seq)||parsed.snapshot_seq<0||!Number.isSafeInteger(parsed.last_memory_seq)||parsed.last_memory_seq<0||typeof parsed.last_memory_id!=="string"||!Number.isSafeInteger(parsed.expires_at))return null;
+  if(!parsed||parsed.v!==2||typeof parsed.vault_id!=="string"||!Number.isSafeInteger(parsed.snapshot_seq)||parsed.snapshot_seq<0||!Number.isSafeInteger(parsed.last_memory_seq)||parsed.last_memory_seq<0||parsed.last_memory_seq>parsed.snapshot_seq||typeof parsed.last_memory_id!=="string"||!Number.isSafeInteger(parsed.expires_at))return null;
   return parsed;
  }catch(_){return null;}
 }
