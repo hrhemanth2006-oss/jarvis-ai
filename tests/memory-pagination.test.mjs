@@ -40,7 +40,8 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A
         async first() {
           if (this.sql.includes("FROM jarvis_sessions")) {
             const [hash] = this.values;
-            if (sessionVaults && Object.hasOwn(sessionVaults, hash)) return { vault_id: sessionVaults[hash], expires_at: expiresAt };\n            return validTokenHashes.includes(hash) ? { vault_id: vaultId, expires_at: expiresAt } : null;
+            if (sessionVaults && Object.hasOwn(sessionVaults, hash)) return { vault_id: sessionVaults[hash], expires_at: expiresAt };
+            return validTokenHashes.includes(hash) ? { vault_id: vaultId, expires_at: expiresAt } : null;
           }
           if (this.sql.includes("FROM jarvis_memory_counters")) {
             const [vaultId] = this.values;
