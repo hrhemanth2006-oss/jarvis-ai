@@ -38,8 +38,8 @@ CREATE TABLE IF NOT EXISTS jarvis_memory_tombstones (
   vault_id TEXT NOT NULL,
   encrypted_payload TEXT NOT NULL,
   iv TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
   memory_seq INTEGER NOT NULL,
   deleted_seq INTEGER NOT NULL,
   FOREIGN KEY(vault_id) REFERENCES jarvis_vaults(vault_id) ON DELETE CASCADE
