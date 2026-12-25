@@ -157,8 +157,15 @@ export default {
     const session=await env.MEMORY_DB.prepare("SELECT vault_id,expires_at FROM jarvis_sessions WHERE token_hash=?").bind(tokenHash).first();
     if(!session||Number(session.expires_at)<now)return json({error:"Memory session expired. Unlock again."},401,origin);
     if(path==="/memory/items/list"){
-     const result=await env.MEMORY_DB.prepare("SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=? ORDER BY updated_at DESC LIMIT 100").bind(session.vault_id).all();
-     return json({items:result.results||[]},200,origin);
+     const pageSize=Number(body.page_size??100);
+     if(!Number.isInteger(pageSize)||pageSize<1||pageSize>100)return json({error:"page_size must be an integer from 1 to 100"},400,origin);
+     let query="SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=?";
+     const binds=[session.vault_id];
+     if(body.cursor!==undefined&&body.cursor!==null){const cursor=body.cursor;if(!cursor||!Number.isSafeInteger(cursor.updated_at)||cursor.updated_at<0||typeof cursor.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(cursor.memory_id))return json({error:"Invalid memory pagination cursor"},400,origin);query+=" AND (updated_at<? OR (updated_at=? AND memory_id<?))";binds.push(cursor.updated_at,cursor.updated_at,cursor.memory_id);}
+     query+=" ORDER BY updated_at DESC,memory_id DESC LIMIT ?";binds.push(pageSize+1);
+     const result=await env.MEMORY_DB.prepare(query).bind(...binds).all();const rows=result.results||[],hasMore=rows.length>pageSize,items=hasMore?rows.slice(0,pageSize):rows,last=items[items.length-1];
+     const nextCursor=hasMore&&last?{updated_at:Number(last.updated_at),memory_id:last.memory_id}:null;
+     return json({items,next_cursor:nextCursor,page_size:pageSize},200,origin);
     }
     if(path==="/memory/items/save"){
      if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted memory item"},400,origin);
