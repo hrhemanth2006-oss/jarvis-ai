@@ -3,6 +3,26 @@ const LIVE_MODEL = "models/gemini-3.8-live";
 const TEXT_MODEL = "gemini-3.8-flash";
 const GROQ_MODEL = "openai/gpt-oss-120b";
 const SYSTEM_INSTRUCTION = `You are JARVIS, a personal AI assistant. Speak naturally and clearly. Understand Kannada and English and reply in the language the user uses. Keep answers concise and helpful. You do not directly control Android. The Android app performs phone actions only after permissions and user confirmation. Never claim an app was opened or a message was sent unless the Android app confirms it. For WhatsApp messages, the user must review the prepared message and tap Send.`;
+async function signMemoryCursor(payload, cursorSecret) {
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(cursorSecret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const encoded=btoa(Array.from(new TextEncoder().encode(JSON.stringify(payload)),b=>String.fromCharCode(b)).join("")).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
+ const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(encoded)));
+ const sig=btoa(Array.from(signature,b=>String.fromCharCode(b)).join("")).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
+ return encoded+"."+sig;
+}
+async function verifyMemoryCursor(token, cursorSecret) {
+ if(typeof token!=="string"||token.length>2048)return null;
+ const parts=token.split(".");
+ if(parts.length!==2||!parts[0]||!parts[1])return null;
+ try{
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(cursorSecret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  const decode=value=>{let v=value.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
+  if(!await crypto.subtle.verify("HMAC",key,decode(parts[1]),new TextEncoder().encode(parts[0])))return null;
+  const parsed=JSON.parse(new TextDecoder().decode(decode(parts[0])));
+  if(!parsed||parsed.v!==2||typeof parsed.vault_id!=="string"||!Number.isSafeInteger(parsed.snapshot_seq)||parsed.snapshot_seq<0||!Number.isSafeInteger(parsed.last_memory_seq)||parsed.last_memory_seq<0||parsed.last_memory_seq>parsed.snapshot_seq||typeof parsed.last_memory_id!=="string"||!Number.isSafeInteger(parsed.expires_at)||typeof parsed.session_token_hash!=="string"||!/^[a-f0-9]{64}$/.test(parsed.session_token_hash))return null;
+  return parsed;
+ }catch(_){return null;}
+}
 function corsHeaders(origin) {
   const h={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"};
   if(ALLOWED_ORIGINS.has(origin)) h["Access-Control-Allow-Origin"]=origin;
@@ -153,29 +173,59 @@ export default {
     const auth=String(request.headers.get("Authorization")||"");
     const tokenMatch=auth.match(/^Bearer ([a-f0-9]{64})$/);
     if(!tokenMatch)return json({error:"Memory vault is locked. Enter your PIN."},401,origin);
-    const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(tokenMatch[1]))),b=>b.toString(16).padStart(2,"0")).join("");
+    const bearerToken=tokenMatch[1];
+    const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bearerToken))),b=>b.toString(16).padStart(2,"0")).join("");
     const session=await env.MEMORY_DB.prepare("SELECT vault_id,expires_at FROM jarvis_sessions WHERE token_hash=?").bind(tokenHash).first();
     if(!session||Number(session.expires_at)<=now)return json({error:"Memory session expired. Unlock again."},401,origin);
     if(path==="/memory/items/list"){
      const pageSize=body.page_size===undefined||body.page_size===null?100:body.page_size;
      if(typeof pageSize!=="number"||!Number.isInteger(pageSize)||pageSize<1||pageSize>100)return json({error:"page_size must be an integer from 1 to 100"},400,origin);
-     let query="SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=?";
-     const binds=[session.vault_id];
-     if(body.cursor!==undefined&&body.cursor!==null){const cursor=body.cursor;if(!cursor||!Number.isSafeInteger(cursor.updated_at)||cursor.updated_at<0||typeof cursor.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(cursor.memory_id))return json({error:"Invalid memory pagination cursor"},400,origin);query+=" AND (updated_at<? OR (updated_at=? AND memory_id<?))";binds.push(cursor.updated_at,cursor.updated_at,cursor.memory_id);}
-     query+=" ORDER BY updated_at DESC,memory_id DESC LIMIT ?";binds.push(pageSize+1);
-     const result=await env.MEMORY_DB.prepare(query).bind(...binds).all();const rows=result.results||[],hasMore=rows.length>pageSize,items=hasMore?rows.slice(0,pageSize):rows,last=items[items.length-1];
-     const nextCursor=hasMore&&last?{updated_at:Number(last.updated_at),memory_id:last.memory_id}:null;
-     return json({items,next_cursor:nextCursor,page_size:pageSize},200,origin);
+     const cursorSecret=env.MEMORY_CURSOR_SECRET;
+     if(typeof cursorSecret!=="string"||new TextEncoder().encode(cursorSecret).length<32)return json({error:"Snapshot pagination is temporarily unavailable. Server cursor signing is not configured."},503,origin);
+     let snapshotSeq=0,lastMemorySeq=null;
+     if(body.cursor!==undefined&&body.cursor!==null){
+      const cursor=body.cursor;
+      if(!cursor||typeof cursor!=="object"||Array.isArray(cursor)||typeof cursor.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(cursor.memory_id))return json({error:"Invalid memory pagination cursor"},400,origin);
+      if(typeof cursor.snapshot_token==="string"){
+       const verified=await verifyMemoryCursor(cursor.snapshot_token,cursorSecret);
+       if(!verified||verified.vault_id!==session.vault_id||verified.session_token_hash!==tokenHash||verified.expires_at!==Number(session.expires_at)||verified.expires_at<=now||verified.last_memory_id!==cursor.memory_id)return json({error:"Memory pagination cursor is invalid or expired. Reload the memory list."},400,origin);
+       snapshotSeq=verified.snapshot_seq;lastMemorySeq=verified.last_memory_seq;
+      }else{
+       if(!Number.isSafeInteger(cursor.updated_at)||cursor.updated_at<0)return json({error:"Invalid legacy memory pagination cursor"},400,origin);
+       const legacyRows=(await env.MEMORY_DB.prepare("SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=? AND (updated_at<? OR (updated_at=? AND memory_id<?)) ORDER BY updated_at DESC,memory_id DESC LIMIT ?").bind(session.vault_id,cursor.updated_at,cursor.updated_at,cursor.memory_id,pageSize+1).all()).results||[];
+       const legacyHasMore=legacyRows.length>pageSize,legacyItems=legacyHasMore?legacyRows.slice(0,pageSize):legacyRows,legacyLast=legacyItems[legacyItems.length-1];
+       return json({items:legacyItems,next_cursor:legacyHasMore&&legacyLast?{updated_at:Number(legacyLast.updated_at),memory_id:legacyLast.memory_id}:null,page_size:pageSize,consistency:"legacy"},200,origin);
+      }
+     }else{
+      const counter=await env.MEMORY_DB.prepare("SELECT last_seq FROM jarvis_memory_counters WHERE vault_id=?").bind(session.vault_id).first();
+      snapshotSeq=counter?Number(counter.last_seq):0;
+     }
+     let query="SELECT memory_id,encrypted_payload,iv,created_at,updated_at,memory_seq FROM (SELECT memory_id,vault_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq FROM jarvis_memories WHERE vault_id=? UNION ALL SELECT memory_id,vault_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq FROM jarvis_memory_tombstones WHERE vault_id=?) WHERE memory_seq<=? AND (deleted_seq IS NULL OR deleted_seq>?)";
+     const binds=[session.vault_id,session.vault_id,snapshotSeq,snapshotSeq];
+     if(lastMemorySeq!==null){query+=" AND memory_seq<?";binds.push(lastMemorySeq);}
+     query+=" ORDER BY memory_seq DESC LIMIT ?";binds.push(pageSize+1);
+     const rows=(await env.MEMORY_DB.prepare(query).bind(...binds).all()).results||[];
+     const hasMore=rows.length>pageSize,items=hasMore?rows.slice(0,pageSize):rows,last=items[items.length-1];
+     let nextCursor=null;
+     if(hasMore&&last){
+      const cursorPayload={v:2,vault_id:session.vault_id,session_token_hash:tokenHash,snapshot_seq:snapshotSeq,last_memory_seq:Number(last.memory_seq),last_memory_id:last.memory_id,expires_at:Number(session.expires_at)};
+      nextCursor={updated_at:Number(last.updated_at),memory_id:last.memory_id,snapshot_token:await signMemoryCursor(cursorPayload,cursorSecret)};
+     }
+     return json({items,next_cursor:nextCursor,page_size:pageSize,consistency:"snapshot"},200,origin);
     }
     if(path==="/memory/items/save"){
      if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted memory item"},400,origin);
      const id=crypto.randomUUID();
-     await env.MEMORY_DB.prepare("INSERT INTO jarvis_memories (memory_id,vault_id,encrypted_payload,iv,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(id,session.vault_id,body.encrypted_payload,body.iv,now,now).run();
+     const increment=env.MEMORY_DB.prepare("INSERT INTO jarvis_memory_counters (vault_id,last_seq) VALUES (?,1) ON CONFLICT(vault_id) DO UPDATE SET last_seq=last_seq+1").bind(session.vault_id);
+     const insert=env.MEMORY_DB.prepare("INSERT INTO jarvis_memories (memory_id,vault_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq) SELECT ?,?,?,?,?,?,last_seq,NULL FROM jarvis_memory_counters WHERE vault_id=?").bind(id,session.vault_id,body.encrypted_payload,body.iv,now,now,session.vault_id);
+     await env.MEMORY_DB.batch([increment,insert]);
      return json({success:true,memory_id:id,created_at:now},201,origin);
     }
     if(typeof body.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(body.memory_id))return json({error:"Invalid memory ID"},400,origin);
-    const deleted=await env.MEMORY_DB.prepare("DELETE FROM jarvis_memories WHERE memory_id=? AND vault_id=?").bind(body.memory_id,session.vault_id).run();
-    return json({success:true,deleted:Number(deleted.meta?.changes||0)>0},200,origin);
+    const increment=env.MEMORY_DB.prepare("INSERT INTO jarvis_memory_counters (vault_id,last_seq) VALUES (?,1) ON CONFLICT(vault_id) DO UPDATE SET last_seq=last_seq+1").bind(session.vault_id);
+    const tombstone=env.MEMORY_DB.prepare("UPDATE jarvis_memories SET deleted_seq=(SELECT last_seq FROM jarvis_memory_counters WHERE vault_id=?) WHERE memory_id=? AND vault_id=? AND deleted_seq IS NULL").bind(session.vault_id,body.memory_id,session.vault_id);
+    const deleted=await env.MEMORY_DB.batch([increment,tombstone]);
+    return json({success:true,deleted:Number(deleted?.[1]?.meta?.changes||0)>0},200,origin);
    }
    return json({error:"Memory route not found"},404,origin);
   }

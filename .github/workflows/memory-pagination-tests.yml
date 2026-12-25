@@ -7,6 +7,8 @@ on:
       - "worker.js"
       - "index.html"
       - "tests/memory-pagination.test.mjs"
+      - "tests/memory-tombstone-timestamp.test.py"
+      - "migrations/0002_memory_snapshot_pagination.sql"
       - "tests/memory-security.test.mjs"
       - "tests/memory-vault-crypto.test.mjs"
       - "tests/memory-client-crypto.test.mjs"
@@ -19,6 +21,8 @@ on:
       - "worker.js"
       - "index.html"
       - "tests/memory-pagination.test.mjs"
+      - "tests/memory-tombstone-timestamp.test.py"
+      - "migrations/0002_memory_snapshot_pagination.sql"
       - "tests/memory-security.test.mjs"
       - "tests/memory-vault-crypto.test.mjs"
       - "tests/memory-client-crypto.test.mjs"
@@ -38,5 +42,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Run SQLite tombstone timestamp regression tests
+        run: python tests/memory-tombstone-timestamp.test.py
       - name: Run pagination, security, vault and browser crypto tests
         run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs tests/memory-vault-crypto.test.mjs tests/memory-client-crypto.test.mjs

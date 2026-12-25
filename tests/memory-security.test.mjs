@@ -18,7 +18,10 @@ async function sha256(value) {
 const TOKEN_HASH = await sha256(TOKEN);
 
 function makeEnv({ vaultId = VAULT_A, expiresAt = NOW + 3600, rows = [] } = {}) {
-  const state = { rows: [...rows], inserted: [], deleted: [], statements: [] };
+  const normalizedRows = rows.map((row, index) => ({ ...row, memory_seq: Number.isSafeInteger(row.memory_seq) ? row.memory_seq : index + 1, deleted_seq: row.deleted_seq ?? null }));
+  const counters = new Map();
+  for (const row of normalizedRows) counters.set(row.vault_id, Math.max(counters.get(row.vault_id) || 0, row.memory_seq, row.deleted_seq || 0));
+  const state = { rows: normalizedRows, inserted: [], deleted: [], statements: [], counters };
   const db = {
     prepare(sql) {
       const statement = {
@@ -30,6 +33,7 @@ function makeEnv({ vaultId = VAULT_A, expiresAt = NOW + 3600, rows = [] } = {}) 
           if (this.sql.includes("FROM jarvis_sessions")) {
             return this.values[0] === TOKEN_HASH ? { vault_id: vaultId, expires_at: expiresAt } : null;
           }
+          if (this.sql.includes("FROM jarvis_memory_counters")) return { last_seq: state.counters.get(this.values[0]) || 0 };
           return null;
         },
         async all() {
@@ -39,28 +43,41 @@ function makeEnv({ vaultId = VAULT_A, expiresAt = NOW + 3600, rows = [] } = {}) 
         },
         async run() {
           state.statements.push({ sql: this.sql, values: [...this.values] });
-          if (this.sql.startsWith("INSERT INTO jarvis_memories")) {
-            const [memoryId, rowVaultId, encryptedPayload, iv, createdAt, updatedAt] = this.values;
-            const row = { memory_id: memoryId, vault_id: rowVaultId, encrypted_payload: encryptedPayload, iv, created_at: createdAt, updated_at: updatedAt };
-            state.rows.push(row);
-            state.inserted.push(row);
-            return { meta: { changes: 1 } };
-          }
-          if (this.sql.startsWith("DELETE FROM jarvis_memories")) {
-            const [memoryId, rowVaultId] = this.values;
-            const before = state.rows.length;
-            state.rows = state.rows.filter((row) => !(row.memory_id === memoryId && row.vault_id === rowVaultId));
-            const changes = before - state.rows.length;
-            state.deleted.push({ memoryId, rowVaultId, changes });
-            return { meta: { changes } };
-          }
           return { meta: { changes: 0 } };
         }
       };
       return statement;
+    },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) {
+        state.statements.push({ sql: statement.sql, values: [...statement.values] });
+        if (statement.sql.startsWith("INSERT INTO jarvis_memory_counters")) {
+          const [rowVaultId] = statement.values;
+          const next = (state.counters.get(rowVaultId) || 0) + 1;
+          state.counters.set(rowVaultId, next);
+          results.push({ meta: { changes: 1 } });
+        } else if (statement.sql.startsWith("INSERT INTO jarvis_memories")) {
+          const [memoryId, rowVaultId, encryptedPayload, iv, createdAt, updatedAt] = statement.values;
+          const row = { memory_id: memoryId, vault_id: rowVaultId, encrypted_payload: encryptedPayload, iv, created_at: createdAt, updated_at: updatedAt, memory_seq: state.counters.get(rowVaultId), deleted_seq: null };
+          state.rows.push(row);
+          state.inserted.push(row);
+          results.push({ meta: { changes: 1 } });
+        } else if (statement.sql.startsWith("UPDATE jarvis_memories SET deleted_seq")) {
+          const [rowVaultId, memoryId, targetVaultId] = statement.values;
+          const row = state.rows.find((item) => item.memory_id === memoryId && item.vault_id === targetVaultId && item.deleted_seq == null);
+          const changes = row ? 1 : 0;
+          if (row) row.deleted_seq = state.counters.get(rowVaultId);
+          state.deleted.push({ memoryId, rowVaultId: targetVaultId, changes });
+          results.push({ meta: { changes } });
+        } else {
+          results.push({ meta: { changes: 0 } });
+        }
+      }
+      return results;
     }
   };
-  return { MEMORY_DB: db, __state: state };
+  return { MEMORY_DB: db, MEMORY_CURSOR_SECRET: "jarvis-security-test-cursor-secret-32-bytes", __state: state };
 }
 
 async function call(env, { path = "/memory/items/list", method = "POST", body = {}, rawBody, authorization = "Bearer " + TOKEN, origin } = {}) {
