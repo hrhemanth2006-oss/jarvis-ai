@@ -11,6 +11,14 @@ const VAULT_A = "a".repeat(64);
 const VAULT_B = "b".repeat(64);
 const NOW = Math.floor(Date.now() / 1000);
 
+
+async function makeSignedCursor(payload, token = TOKEN) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
+  return encoded + "." + Buffer.from(signature).toString("base64url");
+}
+
 async function sha256(value) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -412,4 +420,67 @@ test("44 returns no continuation cursor when the result count exactly matches pa
   const payload = await json(await call(makeEnv({ rows: makeRows(5) }), { page_size: 5 }));
   assert.equal(payload.items.length, 5);
   assert.equal(payload.next_cursor, null);
+});
+
+
+test("45 rejects a signed cursor with an unsupported version", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const token = await makeSignedCursor({ v: 3, vault_id: VAULT_A, snapshot_seq: 150, last_memory_seq: 50, last_memory_id: makeRows(1)[0].memory_id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: makeRows(1)[0].memory_id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("46 rejects a signed cursor with a negative snapshot watermark", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: -1, last_memory_seq: 0, last_memory_id: id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("47 rejects a signed cursor whose last sequence exceeds its snapshot watermark", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 10, last_memory_seq: 11, last_memory_id: id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("48 rejects a signed cursor with a non-integer sequence value", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 10.5, last_memory_seq: 5, last_memory_id: id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("49 rejects a signed cursor with a missing last memory ID", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 150, last_memory_seq: 50, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: makeRows(1)[0].memory_id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("50 rejects a signed cursor with an unsafe expiry timestamp", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: Number.MAX_SAFE_INTEGER + 1 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("51 rejects a signed cursor whose expiry differs from the authenticated session", async () => {
+  const env = makeEnv({ rows: makeRows(150), expiresAt: NOW + 3600 });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 7200 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("52 rejects a signed cursor bound to an unknown vault", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: "c".repeat(64), snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
 });
