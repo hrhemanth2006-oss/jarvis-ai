@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "worker.js"
+      - "index.html"
       - "tests/memory-pagination.test.mjs"
       - "tests/memory-security.test.mjs"
       - "tests/memory-vault-crypto.test.mjs"
@@ -15,6 +16,7 @@ on:
       - upgrade/memory-pagination-recall
     paths:
       - "worker.js"
+      - "index.html"
       - "tests/memory-pagination.test.mjs"
       - "tests/memory-security.test.mjs"
       - "tests/memory-vault-crypto.test.mjs"
