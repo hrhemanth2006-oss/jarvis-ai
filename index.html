@@ -1702,7 +1702,7 @@ document.getElementById("clear").onclick=()=>{
  const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
  const lockVault=()=>{activeDek=null;sessionToken=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
  const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
- const cleanRecoveryCode=value=>String(value||"").normalize("NFKC").replace(/[\\s\\u200B-\\u200D\\uFEFF\\u2060]/g,"");
+ const cleanRecoveryCode=value=>String(value||"").normalize("NFKC").replace(/[\s\\u200B-\\u200D\\uFEFF\\u2060]/g,"");
  const validRecoveryCode=code=>/^[A-Za-z0-9_-]{43}$/.test(code);
  const constantEqual=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
  const linkVault=async()=>{
@@ -1748,7 +1748,7 @@ document.getElementById("clear").onclick=()=>{
   const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
   return JSON.parse(dec.decode(plain));
  };
- const normalizeMemoryText=value=>String(value||"").normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\\s]+/gu," ").trim();
+ const normalizeMemoryText=value=>String(value||"").normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu," ").trim();
  const inspectMemorySave=async(title,content)=>{
   if(!activeDek||!sessionToken)throw new Error("Memory Vault is locked. Unlock it before saving or checking duplicates.");
   const wantedTitle=normalizeMemoryText(title),wantedContent=normalizeMemoryText(content);
