@@ -225,7 +225,8 @@ test("24 uses a vault-scoped keyset query and bounded LIMIT", async () => {
   await call(env, { page_size: 100 });
   const query = env.__statements.at(-1);
   assert.match(query.sql, /WHERE vault_id=\?/);
-  assert.match(query.sql, /ORDER BY updated_at DESC,memory_id DESC LIMIT \?/);
+  assert.match(query.sql, /ORDER BY memory_seq DESC LIMIT \?/);
+  assert.match(query.sql, /memory_seq<=\?/);
   assert.equal(query.values.at(-1), 101);
 });
 
@@ -266,7 +267,8 @@ test("27 snapshot excludes a record tombstoned before the first page", async () 
 test("28 rejects a tampered snapshot cursor", async () => {
   const env = makeEnv({ rows: makeRows(150) });
   const first = await json(await call(env, { page_size: 100 }));
-  const token = first.next_cursor.snapshot_token;\n  const cursor = { ...first.next_cursor, snapshot_token: (token[0] === "A" ? "B" : "A") + token.slice(1) };
+  const token = first.next_cursor.snapshot_token;
+  const cursor = { ...first.next_cursor, snapshot_token: (token[0] === "A" ? "B" : "A") + token.slice(1) };
   const response = await call(env, { page_size: 100, cursor });
   assert.equal(response.status, 400);
 });
