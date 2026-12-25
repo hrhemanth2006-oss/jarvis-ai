@@ -460,8 +460,10 @@ export default {
         const retryHeader=response.headers.get("retry-after");
         let retryAfterMs=0;
         if(retryHeader){if(/^\d+(?:\.\d+)?$/.test(retryHeader))retryAfterMs=Number(retryHeader)*1000;else{const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryAfterMs=Math.max(0,retryDate-Date.now());}}
+        const retryBudgetMs=Math.max(0,collaborationDeadline-Date.now()-2500);
+        if(retryAfterMs>retryBudgetMs){lastError+="; Retry-After exceeds remaining collaboration budget";break;}
         const exponentialBackoff=Math.min(8000,1500*Math.pow(2,attempt)),jitter=Math.floor(Math.random()*501);
-        responseRetryDelay=Math.min(2000,Math.max(500,Math.min(retryAfterMs,1500),exponentialBackoff+jitter));
+        responseRetryDelay=retryAfterMs>0?retryAfterMs:Math.min(2000,Math.max(500,exponentialBackoff+jitter));
        }
       }catch(error){
        const elapsedMs=Date.now()-attemptStartedAt;
