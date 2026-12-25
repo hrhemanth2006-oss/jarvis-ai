@@ -137,3 +137,30 @@ test("Kannada news query selects Kannada RSS feeds", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("rate limiter fails closed without exposing internal D1 errors", async () => {
+  const originalFetch = globalThis.fetch;
+  let providerCalled = false;
+  globalThis.fetch = async () => {
+    providerCalled = true;
+    return Response.json({ candidates: [{ content: { parts: [{ text: "unexpected" }] } }] });
+  };
+  const failingDb = {
+    prepare() {
+      throw new Error("internal D1 schema detail must not be exposed");
+    }
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: failingDb
+    });
+    const data = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(data.error, "AI request protection failed closed");
+    assert.equal("details" in data, false);
+    assert.equal(providerCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
