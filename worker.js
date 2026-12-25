@@ -52,7 +52,7 @@ async function enforceAiRateLimit(env,request,path,origin) {
   if(Math.random()<0.01)await env.MEMORY_DB.prepare("DELETE FROM jarvis_api_rate_limits WHERE window_started_at<?").bind(windowStart-3600).run();
   return null;
  }catch(error){
-  return json({error:"AI request protection failed closed",details:error?.message||String(error)},503,origin);
+  return json({error:"AI request protection failed closed"},503,origin);
  }
 }
 function decodeXml(value) {
