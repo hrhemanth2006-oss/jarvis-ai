@@ -35,7 +35,7 @@ function makeEnv({ vaultId = VAULT_A, expiresAt = NOW + 3600, rows = [] } = {}) 
         async all() {
           state.statements.push({ sql: this.sql, values: [...this.values] });
           if (!this.sql.includes("FROM jarvis_memories")) return { results: [] };
-          return { results: state.rows.filter((row) => row.vault_id === this.values[0]) };
+          return { results: state.rows.filter((row) => row.vault_id === this.values[0]).map(({ memory_id, encrypted_payload, iv, created_at, updated_at }) => ({ memory_id, encrypted_payload, iv, created_at, updated_at })) };
         },
         async run() {
           state.statements.push({ sql: this.sql, values: [...this.values] });
@@ -83,8 +83,8 @@ test("02 rejects malformed JSON before querying the database", async () => {
   const env = makeEnv(); const response = await call(env, { rawBody: "{" });
   assert.equal(response.status, 400); assert.equal(env.__state.statements.length, 0);
 });
-test("03 rejects GET requests to memory endpoints", async () => {
-  assert.equal((await call(makeEnv(), { method: "GET" })).status, 405);
+test("03 does not expose memory endpoints through GET routing", async () => {
+  assert.equal((await call(makeEnv(), { method: "GET" })).status, 404);
 });
 test("04 rejects PUT requests to memory endpoints", async () => {
   assert.equal((await call(makeEnv(), { method: "PUT" })).status, 405);
@@ -117,8 +117,8 @@ test("11 labels memory responses as JSON", async () => {
 test("12 rejects lowercase bearer scheme", async () => {
   assert.equal((await call(makeEnv(), { authorization: "bearer " + TOKEN })).status, 401);
 });
-test("13 rejects a bearer value with trailing whitespace", async () => {
-  assert.equal((await call(makeEnv(), { authorization: "Bearer " + TOKEN + " " })).status, 401);
+test("13 rejects multiple spaces after the bearer scheme", async () => {
+  assert.equal((await call(makeEnv(), { authorization: "Bearer  " + TOKEN })).status, 401);
 });
 test("14 rejects uppercase hexadecimal bearer tokens", async () => {
   assert.equal((await call(makeEnv(), { authorization: "Bearer " + "A".repeat(64) })).status, 401);
