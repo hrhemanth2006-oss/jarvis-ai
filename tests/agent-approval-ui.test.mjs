@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
@@ -36,4 +37,10 @@ test("approval UI reports disabled-agent blocks and never offers policy enableme
   assert.match(html, /BLOCKED: this agent is disabled\. No dispatch occurred\./);
   assert.doesNotMatch(html, /\/v1\/agents\/[^"]+\/enable/);
   assert.match(html, /OPEN TEST ADMIN/);
+});
+
+test("both inline JavaScript blocks parse without syntax errors", () => {
+  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(match => match[1]);
+  assert.equal(scripts.length, 2);
+  for (const source of scripts) new Script(source);
 });
