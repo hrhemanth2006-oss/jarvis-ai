@@ -1878,7 +1878,14 @@ document.getElementById("clear").onclick=()=>{
    }else if(!list.children.length){list.textContent="No readable saved memories found.";}
   }catch(error){
    if(!append)list.textContent="Could not load memories: "+error.message;
-   else{const warning=document.createElement("p");warning.textContent="Could not load the next page: "+error.message;list.append(warning);}
+   else{
+    const warning=document.createElement("p");warning.textContent="Could not load the next page: "+error.message;list.append(warning);
+    if(memoryListCursor&&!list.querySelector("[data-memory-load-more]")){
+     const retry=document.createElement("button");retry.type="button";retry.textContent="RETRY LOADING MEMORIES";retry.dataset.memoryLoadMore="true";
+     retry.addEventListener("click",async()=>{retry.disabled=true;retry.textContent="LOADING…";await loadMemories(true);});
+     list.append(retry);
+    }
+   }
    if(/session|locked|expired/i.test(error.message||""))lockVault();
   }finally{memoryListLoading=false;}
  };
