@@ -51,7 +51,8 @@ async function enforceAiRateLimit(env,request,path,origin) {
   const routeKey=path==="/"||path==="/chat"?"/chat":path;
   const bucketKey=routeKey+":"+ipHash+":"+windowStart;
   const row=await env.MEMORY_DB.prepare("INSERT INTO jarvis_api_rate_limits (bucket_key,window_started_at,request_count) VALUES (?,?,1) ON CONFLICT(bucket_key) DO UPDATE SET request_count=request_count+1 RETURNING request_count").bind(bucketKey,windowStart).first();
-  const count=Number(row?.request_count||0);
+  const count=Number(row?.request_count);
+  if(!Number.isSafeInteger(count)||count<1)return json({error:"AI request protection failed closed"},503,origin);
   if(count>limit)return json({error:"Rate limit exceeded. Please retry in the next minute.",retry_after_seconds:Math.max(1,60-(Math.floor(Date.now()/1000)-windowStart))},429,origin);
   if(Math.random()<0.01)await env.MEMORY_DB.prepare("DELETE FROM jarvis_api_rate_limits WHERE window_started_at<?").bind(windowStart-3600).run();
   return null;
