@@ -258,21 +258,26 @@ export default {
     try { body=await request.json(); } catch { return json({error:"Invalid JSON request"},400,origin); }
     const utterance=String(body?.utterance||"").trim().slice(0,500);
     if(!utterance) return json({error:"Voice command is empty"},400,origin);
-    const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
-     method:"POST",
-     headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},
-     body:JSON.stringify({
-      model:GROQ_MODEL,
-      messages:[
-       {role:"system",content:"You extract Android call intents only. Understand Kannada and English. Return a JSON object with is_call boolean and contact_name string. For a clear request to call a person, set is_call true and extract only the saved contact name, removing command words and polite words. Otherwise set is_call false and contact_name empty. Never invent a name. Example mappings: call Rahul => Rahul; ರಾಹುಲ್ ಗೆ ಫೋನ್ ಮಾಡು => ರಾಹುಲ್; ಅಮ್ಮನಿಗೆ ಕರೆ ಮಾಡು => ಅಮ್ಮ."},
-       {role:"user",content:utterance}
-      ],
-      response_format:{type:"json_object"},
-      temperature:0,
-      max_completion_tokens:160
-     })
-    });
-    const data=await response.json().catch(()=>({}));
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+    let response,data;
+    try{
+     response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},
+      body:JSON.stringify({
+       model:GROQ_MODEL,
+       messages:[
+        {role:"system",content:"You extract Android call intents only. Understand Kannada and English. Return a JSON object with is_call boolean and contact_name string. For a clear request to call a person, set is_call true and extract only the saved contact name, removing command words and polite words. Otherwise set is_call false and contact_name empty. Never invent a name. Example mappings: call Rahul => Rahul; ರಾಹುಲ್ ಗೆ ಫೋನ್ ಮಾಡು => ರಾಹುಲ್; ಅಮ್ಮನಿಗೆ ಕರೆ ಮಾಡು => ಅಮ್ಮ."},
+        {role:"user",content:utterance}
+       ],
+       response_format:{type:"json_object"},
+       temperature:0,
+       max_completion_tokens:160
+      }),
+      signal:controller.signal
+     });
+     data=await response.json().catch(()=>({}));
+    }finally{clearTimeout(timer);}
     if(!response.ok) return json({error:"Groq call-intent request failed",details:data.error?.message||"Provider error"},502,origin);
     const raw=data.choices?.[0]?.message?.content||"{}";
     let parsed;
@@ -281,7 +286,7 @@ export default {
     const name=String(parsed.contact_name||"").trim().slice(0,100);
     return json({success:true,is_call:isCall,contact_name:isCall?name:"",provider:"groq",model:GROQ_MODEL},200,origin);
    } catch(error) {
-    return json({error:"Call-intent analysis failed",details:error?.message||String(error)},502,origin);
+    return json({error:"Call-intent analysis failed",details:error?.name==="AbortError"?"Groq call-intent request timed out after 12 seconds":(error?.message||String(error))},error?.name==="AbortError"?504:502,origin);
    }
   }
   if(!env.GEMINI_API_KEY) return json({error:"GEMINI_API_KEY is missing"},500,origin);
