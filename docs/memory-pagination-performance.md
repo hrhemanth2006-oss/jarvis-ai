@@ -39,3 +39,15 @@ This is a candidate, not a verified production migration. The repository review 
 - Keyset pagination is preferable to OFFSET for deep pages, but concurrent inserts/updates can move rows relative to the cursor. The current cursor is based on `updated_at,memory_id`; tests cover stable ordering and complete traversal over a static dataset, not snapshot isolation during concurrent writes.
 - The client recall path intentionally caps work at 50 pages (5,000 records). This is a safety bound, not unlimited retrieval.
 - No D1 schema mutation or production database command was executed as part of this review.
+
+
+## Synthetic scale and concurrency test coverage
+
+The test suite now traverses deterministic synthetic datasets of 100, 1,000, and 5,000 records using 100-row pages. It asserts complete traversal, unique IDs, expected page counts, and a bounded 101-row fetch limit. These are correctness tests over an in-memory D1 mock; they are not real D1 latency or rows-visited benchmarks.
+
+Two concurrency characterization tests make the current cursor semantics explicit:
+
+- A newly inserted newest record is not included in an already-started cursor walk.
+- Updating a record already returned on an earlier page can move its mutable `updated_at` behind the cursor and cause it to appear again.
+
+These results confirm that keyset pagination is not a consistent snapshot under concurrent writes. If snapshot-consistent traversal becomes a requirement, introduce an immutable ordering/version boundary or a snapshot token in a separately reviewed design; do not infer snapshot isolation from the cursor.
