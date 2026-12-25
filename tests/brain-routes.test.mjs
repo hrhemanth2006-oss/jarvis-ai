@@ -295,7 +295,7 @@ test("chat rate limit allows exactly 30 requests and rejects the 31st before cal
   const originalNow = Date.now;
   const db = makeDb();
   let providerCalls = 0;
-  Date.now = () => 1700000000000;
+  Date.now = () => 1700000040000;
   globalThis.fetch = async () => {
     providerCalls += 1;
     return Response.json({
