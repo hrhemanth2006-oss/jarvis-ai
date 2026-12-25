@@ -52,18 +52,18 @@ END;
 -- and cancel the physical delete so active snapshots can still read the row.
 CREATE TRIGGER IF NOT EXISTS jarvis_memories_tombstone_before_delete
 BEFORE DELETE ON jarvis_memories
-WHEN OLD.deleted_seq IS NULL
-  AND EXISTS (SELECT 1 FROM jarvis_vaults WHERE vault_id = OLD.vault_id)
+WHEN EXISTS (SELECT 1 FROM jarvis_vaults WHERE vault_id = OLD.vault_id)
 BEGIN
   INSERT INTO jarvis_memory_counters (vault_id, last_seq)
-  VALUES (OLD.vault_id, 1)
-  ON CONFLICT(vault_id) DO UPDATE SET last_seq = last_seq + 1;
+  VALUES (OLD.vault_id, CASE WHEN OLD.deleted_seq IS NULL THEN 1 ELSE 0 END)
+  ON CONFLICT(vault_id) DO UPDATE
+  SET last_seq = last_seq + CASE WHEN OLD.deleted_seq IS NULL THEN 1 ELSE 0 END;
 
   UPDATE jarvis_memories
   SET deleted_seq = (
     SELECT last_seq FROM jarvis_memory_counters WHERE vault_id = OLD.vault_id
   )
-  WHERE memory_id = OLD.memory_id;
+  WHERE memory_id = OLD.memory_id AND deleted_seq IS NULL;
 
   SELECT RAISE(IGNORE);
 END;
