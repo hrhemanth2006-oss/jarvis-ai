@@ -272,3 +272,66 @@ test("24 accepts a valid recovery proof, rewraps PIN metadata and consumes the c
   assert.equal(env.__state.challenges.get("valid-recovery").used, 1);
   assert.equal(env.__state.vault.failed_attempts, 0);
 });
+
+
+// Additional encryption-data validation and boundary-security regression tests.
+const setupFields = ["pin_salt","pin_verifier","recovery_salt","recovery_verifier","wrapped_key_pin","wrapped_key_recovery","pin_wrap_iv"];
+for (const field of setupFields) {
+  test(`25-31 reject malformed setup field: ${field}`, async () => {
+    const env = makeEnv(); const body = setupBody(); body[field] = "invalid value!";
+    const response = await call(env, "/memory/setup", body);
+    assert.equal(response.status, 400);
+    assert.equal(env.__state.vault, null);
+  });
+}
+const recoveryRequiredFields = ["challenge_id","proof","pin_salt","pin_verifier","wrapped_key_pin","pin_wrap_iv"];
+for (const field of recoveryRequiredFields) {
+  test(`32-37 reject recovery request missing ${field}`, async () => {
+    const env = makeEnv({ vault: existingVault() });
+    const challenge = await challengeFor(env, "/memory/challenge");
+    const body = { vault_id: VAULT, challenge_id: challenge.challenge_id, proof: B64, pin_salt: B64, pin_verifier: B64, wrapped_key_pin: B64, pin_wrap_iv: B64 };
+    delete body[field];
+    assert.equal((await call(env, "/memory/recover", body)).status, 400);
+  });
+}
+test("38 rejects a recovery challenge issued to a different vault", async () => {
+  const env = makeEnv({ vault: existingVault(), challenge: { challenge_id:"foreign", vault_id:"b".repeat(64), challenge:"a".repeat(64), expires_at:NOW+300, used:0 } });
+  const body = { vault_id:VAULT, challenge_id:"foreign", proof:B64, pin_salt:B64, pin_verifier:B64, wrapped_key_pin:B64, pin_wrap_iv:B64 };
+  assert.equal((await call(env,"/memory/recover",body)).status,400);
+});
+test("39 rejects reuse of an already consumed recovery challenge", async () => {
+  const env = makeEnv({ vault: existingVault(), challenge: { challenge_id:"used-recovery", vault_id:VAULT, challenge:"a".repeat(64), expires_at:NOW+300, used:1 } });
+  const body = { vault_id:VAULT, challenge_id:"used-recovery", proof:B64, pin_salt:B64, pin_verifier:B64, wrapped_key_pin:B64, pin_wrap_iv:B64 };
+  assert.equal((await call(env,"/memory/recover",body)).status,400);
+});
+const newPinFields = ["pin_salt","pin_verifier","wrapped_key_pin","pin_wrap_iv"];
+for (const field of newPinFields) {
+  test(`40-43 reject malformed replacement PIN field: ${field}`, async () => {
+    const env = makeEnv({ vault: existingVault(), challenge: { challenge_id:"bad-new-pin", vault_id:VAULT, challenge:"7".repeat(64), expires_at:NOW+300, used:0 } });
+    const proof = await validProof("7".repeat(64));
+    const body = { vault_id:VAULT, challenge_id:"bad-new-pin", proof, pin_salt:B64, pin_verifier:B64, wrapped_key_pin:B64, pin_wrap_iv:B64 };
+    body[field] = "invalid value!";
+    assert.equal((await call(env,"/memory/recover",body)).status,400);
+    assert.equal(env.__state.vault.pin_salt, B64);
+  });
+}
+test("44 rejects malformed stored recovery verifier without changing PIN metadata", async () => {
+  const env = makeEnv({ vault: existingVault({ recovery_verifier:"not valid!" }), challenge: { challenge_id:"bad-recovery-key", vault_id:VAULT, challenge:"8".repeat(64), expires_at:NOW+300, used:0 } });
+  const body = { vault_id:VAULT, challenge_id:"bad-recovery-key", proof:B64, pin_salt:"newpinsalt123", pin_verifier:"newpinverify123", wrapped_key_pin:"newwrappedkey123", pin_wrap_iv:"newpinwrapiv123" };
+  assert.equal((await call(env,"/memory/recover",body)).status,401);
+  assert.equal(env.__state.vault.pin_salt,B64);
+});
+test("45 rejects malformed stored PIN verifier and records failed authentication", async () => {
+  const env = makeEnv({ vault: existingVault({ pin_verifier:"not valid!" }), challenge: { challenge_id:"bad-pin-key", vault_id:VAULT, challenge:"6".repeat(64), expires_at:NOW+300, used:0 } });
+  assert.equal((await call(env,"/memory/unlock",{vault_id:VAULT,challenge_id:"bad-pin-key",proof:B64})).status,401);
+  assert.equal(env.__state.vault.failed_attempts,1);
+});
+test("46 treats an unlock challenge expiring at the current second as expired", async () => {
+  const env = makeEnv({ vault: existingVault(), challenge: { challenge_id:"boundary-unlock", vault_id:VAULT, challenge:"5".repeat(64), expires_at:Math.floor(Date.now()/1000), used:0 } });
+  assert.equal((await call(env,"/memory/unlock",{vault_id:VAULT,challenge_id:"boundary-unlock",proof:B64})).status,400);
+});
+test("47 treats a recovery challenge expiring at the current second as expired", async () => {
+  const env = makeEnv({ vault: existingVault(), challenge: { challenge_id:"boundary-recovery", vault_id:VAULT, challenge:"4".repeat(64), expires_at:Math.floor(Date.now()/1000), used:0 } });
+  const body = { vault_id:VAULT, challenge_id:"boundary-recovery", proof:B64, pin_salt:B64, pin_verifier:B64, wrapped_key_pin:B64, pin_wrap_iv:B64 };
+  assert.equal((await call(env,"/memory/recover",body)).status,400);
+});
