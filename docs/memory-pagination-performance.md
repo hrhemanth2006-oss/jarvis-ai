@@ -39,3 +39,22 @@ This is a candidate, not a verified production migration. The repository review 
 - Keyset pagination is preferable to OFFSET for deep pages, but concurrent inserts/updates can move rows relative to the cursor. The current cursor is based on `updated_at,memory_id`; tests cover stable ordering and complete traversal over a static dataset, not snapshot isolation during concurrent writes.
 - The client recall path intentionally caps work at 50 pages (5,000 records). This is a safety bound, not unlimited retrieval.
 - No D1 schema mutation or production database command was executed as part of this review.
+
+
+## Snapshot-consistent pagination design
+
+The snapshot implementation uses an immutable per-vault `memory_seq` allocated with the record insert in one D1 batch. The first page captures the committed counter watermark. Every page is constrained by `memory_seq <= snapshot_seq` and ordered by `memory_seq DESC`; subsequent pages also require `memory_seq < last_memory_seq`.
+
+Deletes are logical tombstones: `deleted_seq` is assigned from the same per-vault counter in an atomic D1 batch. A row is visible to a snapshot when `deleted_seq IS NULL OR deleted_seq > snapshot_seq`. This preserves rows deleted after the snapshot began and hides rows deleted before it. The current app's edit flow creates a replacement row and then deletes the old row, so each stored encrypted payload remains immutable.
+
+The cursor retains the legacy `updated_at` and `memory_id` fields for old clients and adds a signed `snapshot_token`. The token is HMAC-authenticated with the active bearer session token and binds the vault, snapshot watermark, last sequence, last record ID, and session expiry. A cursor from another vault/session or a modified/expired cursor is rejected. Legacy cursors without a snapshot token remain readable during rollout, but that one traversal is explicitly marked `consistency: legacy`.
+
+### Guarantees and limitations
+
+- Inserts committed after the first-page watermark are excluded from that traversal.
+- Deletes committed after the watermark remain visible in that traversal; earlier deletes remain hidden.
+- Memory payloads are immutable in the current API. If an in-place update route is added later, it must use versioned payload rows to preserve content snapshots.
+- Tombstones are retained indefinitely by this change. Do not purge them until a separately designed retention policy can prove no valid snapshot can still reference them.
+- Sequence allocation and the corresponding insert/tombstone are submitted through D1 `batch()` so the counter and row mutation commit atomically. Gaps from deleting an unknown/already deleted ID are harmless.
+- The migration file is a candidate only. It has not been applied to the production D1 database. Backfill ordering is deterministic by `created_at,memory_id`.
+- Synthetic tests validate behavior, not real D1 latency or rows-visited performance.
