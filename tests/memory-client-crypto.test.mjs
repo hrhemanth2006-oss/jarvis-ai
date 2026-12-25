@@ -8,7 +8,7 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const lines = html.split("\n");
 // Execute the exact production helper definitions from the inline Memory Power module.
-const productionHelpers = lines.slice(1731, 1740).join("\n") + "\n" + lines.slice(1782, 1791).join("\n");
+const productionHelpers = lines.slice(1731, 1740).join("\n") + "\n" + lines.slice(1782, 1792).join("\n");
 const context = { crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, Array, JSON, String, btoa, atob };
 vm.createContext(context);
 vm.runInContext(productionHelpers + "\nglobalThis.cryptoApi = { b64u, unb64u, random, hex, digest, derive, hmac, aesKey, wrap, encryptRecord, decryptRecord, setDek(value) { activeDek = value; } };", context);
