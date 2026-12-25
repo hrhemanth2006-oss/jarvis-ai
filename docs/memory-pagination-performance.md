@@ -54,18 +54,31 @@ Tombstones are retained indefinitely. Do not purge them until a separately revie
 - Migration/backfill, legacy insert sequencing, physical-delete archival, snapshot visibility before/after deletion, and vault cascade cleanup were exercised against a separate disposable Cloudflare D1 database. Production D1 was not changed.
 - Twenty concurrent D1 insert batches completed with unique per-vault sequence values in that disposable database.
 - The tested query plan used the vault/sequence indexes and a `MERGE (UNION ALL)` plan, without a temporary ORDER BY B-tree. This is query-plan evidence, not a latency benchmark.
-- GitHub Actions run #68 passed 162/162 tests. Synthetic tests establish logic and boundary behavior; they are not real D1 load or latency benchmarks.
+- GitHub Actions run #72 passed **164/164 tests** (0 failures). Synthetic tests establish logic and boundary behavior; they are not real D1 load or latency benchmarks.
 - The client recall traversal remains capped at 50 pages / 5,000 records.
 - The current edit flow saves a replacement record and then deletes the old record in separate requests. A snapshot begun between those requests can observe both records; this is a documented intermediate database state, not an atomic edit.
 - The migration `migrations/0002_memory_snapshot_pagination.sql` is a candidate and has not been applied to production. No Worker/Pages deployment or APK release was performed.
 
+## Backup and recovery evidence
+
+- A D1 Time Travel restore was exercised only on the disposable database `jarvis-memory-snapshot-archive-test`. A temporary probe table disappeared after restoring to a captured bookmark, while the pre-existing memory tables remained.
+- This was a restore-mechanics check, **not** a production backup, production restore, or full application recovery drill.
+- The disposable restore does not prove that production's database identity, retention window, permissions, bookmark, data integrity, or application-level recovery are ready.
+- Before production migration, record the exact production D1 database ID, capture a pre-migration Time Travel bookmark (or verified export), record its timestamp/identifier outside the database, and confirm that the bookmark is within the account's available retention window.
+- Verify the recovery point by checking its metadata and performing a restore drill on a separate staging copy. Do not test restoration by overwriting production.
+- A production rollback must coordinate the Worker version with the database state. Rolling back only the Worker may leave it querying a schema it does not understand; dropping the new tables is unsafe because it destroys archived deletion history.
+- After any restore, verify the expected schema, indexes, row counts, foreign keys, and representative authenticated memory reads before routing traffic back to the Worker.
+- Confirm the exact current Cloudflare restore command/API and the target database's retention window at execution time; do not copy a staging database ID or bookmark into a production procedure.
+
 ## Production rollout gates
 
-1. Review the target production D1 schema, foreign keys, existing indexes, and current row counts; take and verify a backup.
-2. Apply the migration to a production-like staging database and repeat migration, trigger, cascade, and query-plan checks.
-3. Configure a newly generated `MEMORY_CURSOR_SECRET` as a Worker secret; verify its length without printing or logging its value.
-4. Deploy the Worker only after the schema and secret are ready, with a rollback plan that accounts for the schema being forward-only.
-5. Verify health, authenticated first-page and subsequent-page reads, legacy-client compatibility, insert/delete behavior, and error handling.
-6. Only then consider the Android APK rollout, preserving the existing package ID and signing certificate.
+1. Identify and verify the exact production D1 database ID and binding used by the deployed JARVIS Worker.
+2. Review production tables, columns, foreign keys, indexes, and row counts using read-only queries.
+3. Capture and independently verify a pre-migration recovery point; record its database ID, bookmark/timestamp, retention expiry, and restoration operator/procedure.
+4. Apply the migration to a production-like staging database and repeat migration, trigger, cascade, concurrency, and query-plan checks.
+5. Configure a newly generated `MEMORY_CURSOR_SECRET` as a Worker secret; verify its length without printing or logging its value.
+6. Deploy the Worker only after the schema and secret are ready, with a tested rollback plan that coordinates Worker and D1 versions.
+7. Verify health, authenticated first-page and subsequent-page reads, legacy-client compatibility, insert/delete behavior, and error handling.
+8. Only then consider the Android APK rollout, preserving package ID `com.hemanth.jarvis.next` and the existing signing certificate.
 
-No production migration, secret configuration, deployment, or APK build is authorized or performed by this review.
+No production migration, secret configuration, deployment, or APK release is authorized or performed by this review.
