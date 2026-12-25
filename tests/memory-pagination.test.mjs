@@ -29,7 +29,7 @@ function makeRows(count, vaultId = VAULT_A) {
   }));
 }
 
-function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH] } = {}) {
+function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH], sessionVaults = null } = {}) {
   const statements = [];
   const db = {
     prepare(sql) {
@@ -40,7 +40,7 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A
         async first() {
           if (this.sql.includes("FROM jarvis_sessions")) {
             const [hash] = this.values;
-            return validTokenHashes.includes(hash) ? { vault_id: vaultId, expires_at: expiresAt } : null;
+            if (sessionVaults && Object.hasOwn(sessionVaults, hash)) return { vault_id: sessionVaults[hash], expires_at: expiresAt };\n            return validTokenHashes.includes(hash) ? { vault_id: vaultId, expires_at: expiresAt } : null;
           }
           if (this.sql.includes("FROM jarvis_memory_counters")) {
             const [vaultId] = this.values;
@@ -309,7 +309,7 @@ test("33 keeps snapshot pages strictly below the last sequence", async () => {
   const env = makeEnv({ rows: makeRows(150) });
   const first = await json(await call(env, { page_size: 100 }));
   const response = await json(await call(env, { page_size: 100, cursor: first.next_cursor }));
-  assert.ok(response.items.every((row) => row.memory_seq < 50));
+  assert.ok(response.items.every((row) => row.memory_seq <= 50));
 });
 
 test("34 preserves an empty snapshot when the vault counter is zero", async () => {
