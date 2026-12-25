@@ -18,7 +18,10 @@ async function sha256(value) {
 const TOKEN_HASH = await sha256(TOKEN);
 
 function makeEnv({ vaultId = VAULT_A, expiresAt = NOW + 3600, rows = [] } = {}) {
-  const state = { rows: [...rows], inserted: [], deleted: [], statements: [], counters: new Map() };
+  const normalizedRows = rows.map((row, index) => ({ ...row, memory_seq: Number.isSafeInteger(row.memory_seq) ? row.memory_seq : index + 1, deleted_seq: row.deleted_seq ?? null }));
+  const counters = new Map();
+  for (const row of normalizedRows) counters.set(row.vault_id, Math.max(counters.get(row.vault_id) || 0, row.memory_seq, row.deleted_seq || 0));
+  const state = { rows: normalizedRows, inserted: [], deleted: [], statements: [], counters };
   const db = {
     prepare(sql) {
       const statement = {
