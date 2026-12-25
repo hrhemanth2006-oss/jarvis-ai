@@ -10,11 +10,12 @@ const TOKEN_HASH = await sha256(TOKEN);
 const VAULT_A = "a".repeat(64);
 const VAULT_B = "b".repeat(64);
 const NOW = Math.floor(Date.now() / 1000);
+const CURSOR_SECRET = "jarvis-test-memory-cursor-secret-32-bytes";
 
 
-async function makeSignedCursor(payload, token = TOKEN) {
+async function makeSignedCursor(payload, secret = CURSOR_SECRET) {
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
   return encoded + "." + Buffer.from(signature).toString("base64url");
 }
@@ -37,7 +38,7 @@ function makeRows(count, vaultId = VAULT_A) {
   }));
 }
 
-function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH], sessionVaults = null } = {}) {
+function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH], sessionVaults = null, cursorSecret = CURSOR_SECRET } = {}) {
   const statements = [];
   const db = {
     prepare(sql) {
@@ -60,13 +61,14 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A
         },
         async all() {
           if (!this.sql.includes("FROM jarvis_memories")) return { results: [] };
-          const [vaultId, snapshotSeq, deletedBoundary, lastSeq] = this.values;
-          let selected = rows.filter((row) => row.vault_id === vaultId
+          const [vaultA, vaultB, snapshotSeq, deletedBoundary, ...tail] = this.values;
+          let selected = rows.filter((row) => (row.vault_id === vaultA || row.vault_id === vaultB)
             && Number(row.memory_seq || 0) <= snapshotSeq
             && (row.deleted_seq == null || Number(row.deleted_seq) > deletedBoundary));
-          if (this.sql.includes("memory_seq<?")) selected = selected.filter((row) => Number(row.memory_seq) < lastSeq);
+          const hasLastSequence = this.sql.includes("memory_seq<?");
+          if (hasLastSequence) selected = selected.filter((row) => Number(row.memory_seq) < tail[0]);
           selected.sort((a, b) => Number(b.memory_seq) - Number(a.memory_seq));
-          const limit = this.values[this.values.length - 1];
+          const limit = tail[hasLastSequence ? 1 : 0];
           statements.push({ sql: this.sql, values: [...this.values] });
           return { results: selected.slice(0, limit) };
         }
@@ -74,7 +76,7 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A
       return statement;
     }
   };
-  return { MEMORY_DB: db, __rows: rows, __statements: statements };
+  return { MEMORY_DB: db, MEMORY_CURSOR_SECRET: cursorSecret, __rows: rows, __statements: statements };
 }
 
 async function call(env, body = {}, authorization = "Bearer " + TOKEN) {
@@ -483,4 +485,62 @@ test("52 rejects a signed cursor bound to an unknown vault", async () => {
   const token = await makeSignedCursor({ v: 2, vault_id: "c".repeat(64), snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 });
   const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
   assert.equal(response.status, 400);
+});
+
+
+test("53 fails closed when the server cursor signing secret is missing", async () => {
+  const response = await call(makeEnv({ rows: makeRows(150), cursorSecret: undefined }));
+  assert.equal(response.status, 503);
+  assert.match((await json(response)).error, /cursor signing is not configured/i);
+});
+
+test("54 fails closed when the server cursor signing secret is shorter than 32 bytes", async () => {
+  const response = await call(makeEnv({ rows: makeRows(150), cursorSecret: "short-secret" }));
+  assert.equal(response.status, 503);
+});
+
+test("55 rejects cursors signed with the bearer token instead of the server secret", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 }, TOKEN);
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("56 rejects a cursor signed with a different server secret", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 }, "different-server-secret-that-is-long-enough");
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("57 invalidates previously issued snapshot cursors after server secret rotation", async () => {
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 });
+  const env = makeEnv({ rows: makeRows(150), cursorSecret: "rotated-server-secret-value-32-bytes-minimum" });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("58 does not expose the server cursor signing secret in the first-page response", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const response = await call(env, { page_size: 100 });
+  const body = await response.text();
+  assert.equal(response.status, 200);
+  assert.equal(body.includes(CURSOR_SECRET), false);
+});
+
+test("59 accepts a server cursor signing secret of exactly 32 UTF-8 bytes", async () => {
+  const secret = "s".repeat(32);
+  const response = await call(makeEnv({ rows: makeRows(150), cursorSecret: secret }), { page_size: 100 });
+  assert.equal(response.status, 200);
+  assert.ok((await json(response)).next_cursor.snapshot_token);
+});
+
+test("60 accepts a server cursor signing secret measured by UTF-8 byte length", async () => {
+  const secret = "é".repeat(16);
+  const response = await call(makeEnv({ rows: makeRows(150), cursorSecret: secret }), { page_size: 100 });
+  assert.equal(response.status, 200);
+  assert.ok((await json(response)).next_cursor.snapshot_token);
 });
