@@ -186,10 +186,10 @@ test("20 rejects a malformed cursor memory_id", async () => {
   assert.equal(response.status, 400);
 });
 
-test("21 orders equal timestamps deterministically by memory_id descending", async () => {
+test("21 orders records by immutable sequence descending when timestamps are equal", async () => {
   const rows = [
-    { ...makeRows(1)[0], memory_id: "00000000-0000-4000-8000-000000000001", updated_at: NOW },
-    { ...makeRows(1)[0], memory_id: "00000000-0000-4000-8000-000000000002", updated_at: NOW }
+    { ...makeRows(1)[0], memory_id: "00000000-0000-4000-8000-000000000001", memory_seq: 1, updated_at: NOW },
+    { ...makeRows(1)[0], memory_id: "00000000-0000-4000-8000-000000000002", memory_seq: 2, updated_at: NOW }
   ];
   const payload = await json(await call(makeEnv({ rows }), { page_size: 10 }));
   assert.deepEqual(payload.items.map((row) => row.memory_id), [
@@ -227,4 +227,46 @@ test("24 uses a vault-scoped keyset query and bounded LIMIT", async () => {
   assert.match(query.sql, /WHERE vault_id=\?/);
   assert.match(query.sql, /ORDER BY updated_at DESC,memory_id DESC LIMIT \?/);
   assert.equal(query.values.at(-1), 101);
+});
+
+test("25 snapshot excludes records inserted after the first page", async () => {
+  const env = makeEnv({ rows: makeRows(250) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const inserted = { ...makeRows(1)[0], memory_id: "ffffffff-ffff-4fff-8fff-ffffffffffff", memory_seq: 251 };
+  env.__rows.push(inserted);
+  const seen = [...first.items.map((row) => row.memory_id)];
+  let cursor = first.next_cursor;
+  while (cursor) { const page = await json(await call(env, { page_size: 100, cursor })); seen.push(...page.items.map((row) => row.memory_id)); cursor = page.next_cursor; }
+  assert.equal(seen.length, 250);
+  assert.ok(!seen.includes(inserted.memory_id));
+});
+
+test("26 snapshot retains a record tombstoned after the first page", async () => {
+  const env = makeEnv({ rows: makeRows(250) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const target = env.__rows.find((row) => row.memory_seq === 150);
+  target.deleted_seq = 251;
+  const seen = [...first.items.map((row) => row.memory_id)];
+  let cursor = first.next_cursor;
+  while (cursor) { const page = await json(await call(env, { page_size: 100, cursor })); seen.push(...page.items.map((row) => row.memory_id)); cursor = page.next_cursor; }
+  assert.ok(seen.includes(target.memory_id));
+});
+
+test("27 snapshot excludes a record tombstoned before the first page", async () => {
+  const rows = makeRows(250);
+  rows.find((row) => row.memory_seq === 150).deleted_seq = 250;
+  const env = makeEnv({ rows });
+  const first = await json(await call(env, { page_size: 100 }));
+  const seen = [...first.items.map((row) => row.memory_id)];
+  let cursor = first.next_cursor;
+  while (cursor) { const page = await json(await call(env, { page_size: 100, cursor })); seen.push(...page.items.map((row) => row.memory_id)); cursor = page.next_cursor; }
+  assert.equal(seen.length, 249);
+});
+
+test("28 rejects a tampered snapshot cursor", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const cursor = { ...first.next_cursor, snapshot_token: first.next_cursor.snapshot_token.slice(0, -1) + "A" };
+  const response = await call(env, { page_size: 100, cursor });
+  assert.equal(response.status, 400);
 });
