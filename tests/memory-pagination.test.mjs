@@ -226,3 +226,73 @@ test("24 uses a vault-scoped keyset query and bounded LIMIT", async () => {
   assert.match(query.sql, /ORDER BY updated_at DESC,memory_id DESC LIMIT \?/);
   assert.equal(query.values.at(-1), 101);
 });
+
+
+// Synthetic scale coverage: validates traversal correctness and bounded page reads,
+// not wall-clock performance of a real D1 instance.
+for (const total of [100, 1000, 5000]) {
+  test(`scale: traverses ${total} synthetic records in bounded pages without duplicates`, async () => {
+    const env = makeEnv({ rows: makeRows(total) });
+    const seen = [];
+    let cursor = null;
+    let pages = 0;
+    do {
+      const body = { page_size: 100 };
+      if (cursor) body.cursor = cursor;
+      const payload = await json(await call(env, body));
+      pages += 1;
+      assert.ok(payload.items.length <= 100);
+      seen.push(...payload.items.map((row) => row.memory_id));
+      cursor = payload.next_cursor;
+    } while (cursor);
+
+    assert.equal(seen.length, total);
+    assert.equal(new Set(seen).size, total);
+    assert.equal(pages, Math.ceil(total / 100));
+    assert.ok(env.__statements.every((statement) => statement.values.at(-1) === 101));
+  });
+}
+
+test("concurrency characterization: a new newest record is outside an in-progress cursor walk", async () => {
+  const env = makeEnv({ rows: makeRows(250) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const seen = first.items.map((row) => row.memory_id);
+  const inserted = {
+    ...makeRows(1)[0],
+    memory_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    updated_at: NOW + 1000
+  };
+  env.__rows.push(inserted);
+
+  let cursor = first.next_cursor;
+  while (cursor) {
+    const payload = await json(await call(env, { page_size: 100, cursor }));
+    seen.push(...payload.items.map((row) => row.memory_id));
+    cursor = payload.next_cursor;
+  }
+
+  assert.equal(seen.length, 250);
+  assert.ok(!seen.includes(inserted.memory_id));
+});
+
+test("concurrency characterization: updating a seen row can move it behind the cursor and duplicate it", async () => {
+  const env = makeEnv({ rows: makeRows(250) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const seen = first.items.map((row) => row.memory_id);
+  const movedId = first.items[0].memory_id;
+  const movedRow = env.__rows.find((row) => row.memory_id === movedId);
+  assert.ok(movedRow);
+
+  // updated_at is mutable and is part of the cursor ordering. This simulates
+  // an update after page one; current pagination does not provide snapshot isolation.
+  movedRow.updated_at = NOW - 10000;
+
+  let cursor = first.next_cursor;
+  while (cursor) {
+    const payload = await json(await call(env, { page_size: 100, cursor }));
+    seen.push(...payload.items.map((row) => row.memory_id));
+    cursor = payload.next_cursor;
+  }
+
+  assert.ok(seen.filter((id) => id === movedId).length > 1);
+});
