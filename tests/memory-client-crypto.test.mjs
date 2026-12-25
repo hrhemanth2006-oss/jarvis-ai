@@ -6,10 +6,14 @@ import { webcrypto } from "node:crypto";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-const lines = html.split("\n");
-// Execute the exact production helper definitions from the inline Memory Power module.
-const productionHelpers = lines.slice(1731, 1740).join("\n") + "\n" + lines.slice(1782, 1792).join("\n");
-const context = { crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, Array, JSON, String, btoa, atob };
+// Extract production helpers by stable source markers, not fragile line numbers.
+const helperStart = html.indexOf(" const b64u=");
+const helperEnd = html.indexOf(" const request=async", helperStart);
+const recordStart = html.indexOf(" const encryptRecord=async", helperEnd);
+const recordEnd = html.indexOf(" const normalizeMemoryText", recordStart);
+assert.ok(helperStart >= 0 && helperEnd > helperStart && recordStart > helperEnd && recordEnd > recordStart, "Production crypto helper markers must exist in index.html");
+const productionHelpers = html.slice(helperStart, helperEnd) + "\n" + html.slice(recordStart, recordEnd);
+const context = { crypto: webcrypto, TextEncoder, TextDecoder, enc: new TextEncoder(), dec: new TextDecoder(), activeDek: null, Uint8Array, Array, JSON, String, btoa, atob };
 vm.createContext(context);
 vm.runInContext(productionHelpers + "\nglobalThis.cryptoApi = { b64u, unb64u, random, hex, digest, derive, hmac, aesKey, wrap, encryptRecord, decryptRecord, setDek(value) { activeDek = value; } };", context);
 const api = context.cryptoApi;
