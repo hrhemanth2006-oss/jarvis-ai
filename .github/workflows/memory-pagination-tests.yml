@@ -1,10 +1,11 @@
-name: Memory Pagination Tests
+name: Memory Pagination and Security Tests
 
 on:
   pull_request:
     paths:
       - "worker.js"
       - "tests/memory-pagination.test.mjs"
+      - "tests/memory-security.test.mjs"
       - ".github/workflows/memory-pagination-tests.yml"
   push:
     branches:
@@ -13,13 +14,14 @@ on:
     paths:
       - "worker.js"
       - "tests/memory-pagination.test.mjs"
+      - "tests/memory-security.test.mjs"
       - ".github/workflows/memory-pagination-tests.yml"
 
 permissions:
   contents: read
 
 jobs:
-  memory-pagination:
+  memory-validation:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -29,5 +31,5 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run memory pagination tests
-        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs
+      - name: Run pagination, security, and CRUD tests
+        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs
