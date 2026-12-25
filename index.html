@@ -1801,20 +1801,20 @@ document.getElementById("clear").onclick=()=>{
   const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]).has(w)))];
   if(!queryWords.length)return {available:true,memories:[]};
   try{
-   const result=await request("items/list",{},sessionToken),ranked=[];
-   for(const item of result.items||[]){
-    try{
-     const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
-     let score=0;
-     for(const word of queryWords){
-      if(titleWords.includes(word))score+=4;
-      if(bodyWords.includes(word))score+=2;
-     }
-     const haystack=(title+" "+content).toLocaleLowerCase();
-     if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
-     if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0});
-    }catch(error){console.warn("Skipping an unreadable encrypted memory:",error);}
-   }
+   const ranked=[];let cursor=null,pagesRead=0;
+   do{
+    const pageRequest={page_size:100};if(cursor)pageRequest.cursor=cursor;
+    const page=await request("items/list",pageRequest,sessionToken);
+    for(const item of page.items||[]){
+     try{
+      const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
+      let score=0;for(const word of queryWords){if(titleWords.includes(word))score+=4;if(bodyWords.includes(word))score+=2;}
+      const haystack=(title+" "+content).toLocaleLowerCase();if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
+      if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0});
+     }catch(error){console.warn("Skipping an unreadable encrypted memory:",error);}
+    }
+    cursor=page.next_cursor||null;pagesRead++;
+   }while(cursor&&pagesRead<50);
    ranked.sort((a,b)=>b.score-a.score||b.updated_at-a.updated_at);
    const memories=[];let remaining=2600;
    for(const item of ranked.slice(0,5)){
