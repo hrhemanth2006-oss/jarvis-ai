@@ -543,7 +543,7 @@ export default {
        const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
        if(reply)return json({reply,provider:"gemini",model:TEXT_MODEL,attempt_count:attempt+1,request_id:requestId},200,origin);
        lastError="Gemini returned an empty answer";
-       break;
+       return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,attempt_count:attempt+1,request_id:requestId,retryable:false},502,origin);
       }
       const detail=data.error?.message||JSON.stringify(data);
       lastError="Gemini HTTP "+response.status+": "+detail;
