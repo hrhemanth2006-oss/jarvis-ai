@@ -35,6 +35,31 @@ async function readGeminiResponse(response) {
   const raw=await response.text();
   try{return JSON.parse(raw);}catch{return {error:{message:raw||"Invalid Gemini response"}};}
 }
+async function enforceAiRateLimit(env,request,path,origin) {
+ const limits={"/":30,"/chat":30,"/friend-chat":20,"/collaborate":6,"/news":12,"/token":10,"/contact-intent":30};
+ const limit=limits[path];
+ if(!limit)return null;
+ if(!env.MEMORY_DB)return json({error:"AI request protection is temporarily unavailable"},503,origin);
+ try{
+  const ip=(request.headers.get("CF-Connecting-IP")||"").trim();
+  const secret=env.MEMORY_CURSOR_SECRET;
+  if(!ip||ip.length>64||typeof secret!=="string"||secret.length<32)return json({error:"AI request protection is temporarily unavailable"},503,origin);
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const digest=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("jarvis-rate-limit-ip-v1:"+ip));
+  const ipHash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  const windowStart=Math.floor(Date.now()/60000)*60;
+  const routeKey=path==="/"||path==="/chat"?"/chat":path;
+  const bucketKey=routeKey+":"+ipHash+":"+windowStart;
+  const row=await env.MEMORY_DB.prepare("INSERT INTO jarvis_api_rate_limits (bucket_key,window_started_at,request_count) VALUES (?,?,1) ON CONFLICT(bucket_key) DO UPDATE SET request_count=request_count+1 RETURNING request_count").bind(bucketKey,windowStart).first();
+  const count=Number(row?.request_count);
+  if(!Number.isSafeInteger(count)||count<1)return json({error:"AI request protection failed closed"},503,origin);
+  if(count>limit)return json({error:"Rate limit exceeded. Please retry in the next minute.",retry_after_seconds:Math.max(1,60-(Math.floor(Date.now()/1000)-windowStart))},429,origin);
+  if(Math.random()<0.01)await env.MEMORY_DB.prepare("DELETE FROM jarvis_api_rate_limits WHERE window_started_at<?").bind(windowStart-3600).run();
+  return null;
+ }catch(error){
+  return json({error:"AI request protection failed closed"},503,origin);
+ }
+}
 function decodeXml(value) {
  let s=String(value||"").trim();
  if(s.startsWith("<![CDATA[")&&s.endsWith("]]>")) s=s.slice(9,-3);
@@ -73,6 +98,8 @@ export default {
    return json({error:"Not found"},404,origin);
   }
   if(request.method!=="POST") return json({error:"Method not allowed"},405,origin);
+  const rateLimitResponse=await enforceAiRateLimit(env,request,path,origin);
+  if(rateLimitResponse)return rateLimitResponse;
 
   if(path.startsWith("/memory/")) {
    if(!env.MEMORY_DB) return json({error:"Memory database is unavailable"},503,origin);
@@ -236,21 +263,26 @@ export default {
     try { body=await request.json(); } catch { return json({error:"Invalid JSON request"},400,origin); }
     const utterance=String(body?.utterance||"").trim().slice(0,500);
     if(!utterance) return json({error:"Voice command is empty"},400,origin);
-    const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
-     method:"POST",
-     headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},
-     body:JSON.stringify({
-      model:GROQ_MODEL,
-      messages:[
-       {role:"system",content:"You extract Android call intents only. Understand Kannada and English. Return a JSON object with is_call boolean and contact_name string. For a clear request to call a person, set is_call true and extract only the saved contact name, removing command words and polite words. Otherwise set is_call false and contact_name empty. Never invent a name. Example mappings: call Rahul => Rahul; ರಾಹುಲ್ ಗೆ ಫೋನ್ ಮಾಡು => ರಾಹುಲ್; ಅಮ್ಮನಿಗೆ ಕರೆ ಮಾಡು => ಅಮ್ಮ."},
-       {role:"user",content:utterance}
-      ],
-      response_format:{type:"json_object"},
-      temperature:0,
-      max_completion_tokens:160
-     })
-    });
-    const data=await response.json().catch(()=>({}));
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+    let response,data;
+    try{
+     response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},
+      body:JSON.stringify({
+       model:GROQ_MODEL,
+       messages:[
+        {role:"system",content:"You extract Android call intents only. Understand Kannada and English. Return a JSON object with is_call boolean and contact_name string. For a clear request to call a person, set is_call true and extract only the saved contact name, removing command words and polite words. Otherwise set is_call false and contact_name empty. Never invent a name. Example mappings: call Rahul => Rahul; ರಾಹುಲ್ ಗೆ ಫೋನ್ ಮಾಡು => ರಾಹುಲ್; ಅಮ್ಮನಿಗೆ ಕರೆ ಮಾಡು => ಅಮ್ಮ."},
+        {role:"user",content:utterance}
+       ],
+       response_format:{type:"json_object"},
+       temperature:0,
+       max_completion_tokens:160
+      }),
+      signal:controller.signal
+     });
+     data=await response.json().catch(()=>({}));
+    }finally{clearTimeout(timer);}
     if(!response.ok) return json({error:"Groq call-intent request failed",details:data.error?.message||"Provider error"},502,origin);
     const raw=data.choices?.[0]?.message?.content||"{}";
     let parsed;
@@ -259,7 +291,7 @@ export default {
     const name=String(parsed.contact_name||"").trim().slice(0,100);
     return json({success:true,is_call:isCall,contact_name:isCall?name:"",provider:"groq",model:GROQ_MODEL},200,origin);
    } catch(error) {
-    return json({error:"Call-intent analysis failed",details:error?.message||String(error)},502,origin);
+    return json({error:"Call-intent analysis failed",details:error?.name==="AbortError"?"Groq call-intent request timed out after 12 seconds":(error?.message||String(error))},error?.name==="AbortError"?504:502,origin);
    }
   }
   if(!env.GEMINI_API_KEY) return json({error:"GEMINI_API_KEY is missing"},500,origin);
@@ -267,13 +299,17 @@ export default {
    try {
     const now=Date.now();
     const payload={uses:1,expireTime:new Date(now+30*60*1000).toISOString(),newSessionExpireTime:new Date(now+60*1000).toISOString()};
-    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify(payload)});
-    const data=await readGeminiResponse(response);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+    let response,data;
+    try{
+     response=await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify(payload),signal:controller.signal});
+     data=await readGeminiResponse(response);
+    }finally{clearTimeout(timer);}
     if(!response.ok) return json({error:"Gemini token creation failed",details:data.error?.message||JSON.stringify(data)},response.status,origin);
     if(!data.name||typeof data.name!=="string") return json({error:"Gemini returned no token",details:JSON.stringify(data).slice(0,1000)},502,origin);
     return json({token:data.name,model:LIVE_MODEL,status:"token_created"},200,origin);
    } catch(error) {
-    return json({error:"Live token request failed",details:error?.message||String(error)},500,origin);
+    return json({error:"Live token request failed",details:error?.name==="AbortError"?"Gemini token request timed out after 12 seconds":(error?.message||String(error))},error?.name==="AbortError"?504:500,origin);
    }
   }
   if(path==="/news") {
@@ -281,7 +317,7 @@ export default {
     let body;
     try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
     const rawTopic=String(body?.query||body?.topic||"").trim().slice(0,300);
-    const isKannada=/[\\u0C80-\\u0CFF]/.test(rawTopic);
+    const isKannada=/[\u0C80-\u0CFF]/u.test(rawTopic);
     const cleaned=rawTopic.replace(/\\b(latest|today'?s?|news|headlines|tell me|show me|please|jarvis|current affairs)\\b/gi," ")
       .replace(/(ಇವತ್ತಿನ|ಇಂದಿನ|ಇತ್ತೀಚಿನ|ಸುದ್ದಿ|ಸುದ್ದಿಗಳು|ಸುದ್ದಿಗಳನ್ನು|ವಾರ್ತೆ|ನ್ಯೂಸ್|ಹೇಳು|ಹೇಳಿ|ತಿಳಿಸು|ತಿಳಿಸಿ|ಜಾರ್ವಿಸ್)/g," ")
       .replace(/[,:;!?]+/g," ").replace(/\\s+/g," ").trim();
@@ -307,13 +343,14 @@ export default {
       try{
         const controller=new AbortController();
         const timer=setTimeout(()=>controller.abort(),9000);
-        const response=await fetch(feedUrl,{headers:{"Accept":"application/rss+xml, application/xml, text/xml","User-Agent":"Mozilla/5.0 (compatible; JARVIS-News/1.0)"},signal:controller.signal});
-        clearTimeout(timer);
-        if(!response.ok){lastError="HTTP "+response.status;continue;}
-        const parsed=rssItems(await response.text());
-        if(parsed.length){items=parsed;provider=feedUrl.includes("bing.com")?"Bing News RSS":"Google News RSS";break;}
-        lastError="Empty feed";
-      }catch(error){lastError=error?.message||String(error);}
+        try{
+         const response=await fetch(feedUrl,{headers:{"Accept":"application/rss+xml, application/xml, text/xml","User-Agent":"Mozilla/5.0 (compatible; JARVIS-News/1.0)"},signal:controller.signal});
+         if(!response.ok){lastError="HTTP "+response.status;continue;}
+         const parsed=rssItems(await response.text());
+         if(parsed.length){items=parsed;provider=feedUrl.includes("bing.com")?"Bing News RSS":"Google News RSS";break;}
+         lastError="Empty feed";
+        }finally{clearTimeout(timer);}
+      }catch(error){lastError=error?.name==="AbortError"?"News provider timed out after 9 seconds":(error?.message||String(error));}
     }
     if(!items.length)return json({error:hasTopic?"No recent matching news found for "+(englishTopic||cleaned)+". Try a broader topic.":"News providers unavailable. "+lastError},503,origin);
     const chosen=items.slice(0,5);
@@ -358,21 +395,7 @@ export default {
      }catch(error){geminiError=error?.name==="AbortError"?"Gemini Friend Mode request timed out after 20 seconds":(error?.message||String(error));}
      finally{clearTimeout(timer);}
     }else geminiError="GEMINI_API_KEY is not configured";
-    if(!env.GROQ_API_KEY)return json({error:"Gemini Friend Mode is unavailable and GROQ_API_KEY is not configured",details:geminiError},503,origin);
-    const messages=[{role:"system",content:friendInstruction},...safeHistory.map(item=>({role:item.role==="model"?"assistant":"user",content:item.content})),{role:"user",content:message}];
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-    try{
-     const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
-      method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},
-      body:JSON.stringify({model:GROQ_MODEL,messages,temperature:0.7,max_tokens:900}),signal:controller.signal
-     });
-     const data=await response.json().catch(()=>({}));
-     if(!response.ok)return json({error:"Both Gemini and Groq Friend Mode requests failed",details:geminiError+" | Groq HTTP "+response.status+": "+(data.error?.message||"Provider request failed")},502,origin);
-     const reply=data.choices?.[0]?.message?.content?.trim();
-     if(!reply)return json({error:"Groq Friend Mode returned an empty answer",details:geminiError},502,origin);
-     return json({reply,provider:"groq_fallback",mode:"friend",fallback:true,reason:geminiError,history_messages:safeHistory.length},200,origin);
-    }catch(error){return json({error:"Friend Mode provider request failed",details:geminiError+" | "+(error?.name==="AbortError"?"Groq timed out after 12 seconds":(error?.message||String(error)))},502,origin);}
-    finally{clearTimeout(timer);}
+    return json({error:"Gemini Friend Mode is unavailable; Groq fallback is disabled for Friend Mode",details:geminiError},503,origin);
    }catch(error){return json({error:"Friend Mode request failed",details:error?.message||String(error)},500,origin);}
   }
 
@@ -438,8 +461,10 @@ export default {
         const retryHeader=response.headers.get("retry-after");
         let retryAfterMs=0;
         if(retryHeader){if(/^\d+(?:\.\d+)?$/.test(retryHeader))retryAfterMs=Number(retryHeader)*1000;else{const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryAfterMs=Math.max(0,retryDate-Date.now());}}
+        const retryBudgetMs=Math.max(0,collaborationDeadline-Date.now()-2500);
+        if(retryAfterMs>retryBudgetMs){lastError+="; Retry-After exceeds remaining collaboration budget";break;}
         const exponentialBackoff=Math.min(8000,1500*Math.pow(2,attempt)),jitter=Math.floor(Math.random()*501);
-        responseRetryDelay=Math.min(2000,Math.max(500,Math.min(retryAfterMs,1500),exponentialBackoff+jitter));
+        responseRetryDelay=retryAfterMs>0?retryAfterMs:Math.min(2000,Math.max(500,exponentialBackoff+jitter));
        }
       }catch(error){
        const elapsedMs=Date.now()-attemptStartedAt;
@@ -499,30 +524,44 @@ export default {
     let body;
     try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
     const message=String(body?.message||"").trim();
-    if(!message||message.length>4000) return json({error:"Message must contain 1 to 4000 characters"},400,origin);
-    if(env.GROQ_API_KEY) {
-      let groqError="";
-      try {
-        const gr=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:GROQ_MODEL,messages:[{role:"system",content:SYSTEM_INSTRUCTION},{role:"user",content:message}],temperature:0.7,max_completion_tokens:1024})});
-        const gd=await gr.json().catch(()=>({}));
-        if(gr.ok&&gd.choices?.[0]?.message?.content) return json({reply:gd.choices[0].message.content,provider:"groq",model:GROQ_MODEL},200,origin);
-        groqError=gd.error?.message||gd.message||"Groq returned no response";
-      } catch(e) { groqError=e?.message||String(e); }
-      const fr=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{maxOutputTokens:1024}})});
-      const fd=await readGeminiResponse(fr);
-      if(!fr.ok) return json({error:"Groq and Gemini fallback failed",groqError,details:fd.error?.message||JSON.stringify(fd)},fr.status,origin);
-      const fallback=fd.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("").trim();
-      return json({reply:fallback||"I could not generate a response.",provider:"gemini_fallback",groqError},200,origin);
-    }
-    const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{maxOutputTokens:1024}})});
-    const data=await readGeminiResponse(response);
-    if(!response.ok) {
+    if(!message||message.length>4000)return json({error:"Message must contain 1 to 4000 characters"},400,origin);
+    if(!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY is missing"},503,origin);
+    let lastError="Gemini request failed";
+    for(let attempt=0;attempt<2;attempt++){
+     const controller=new AbortController(),timeoutMs=20000,timer=setTimeout(()=>controller.abort(),timeoutMs);
+     try{
+      const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{
+       method:"POST",
+       headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
+       body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.7,maxOutputTokens:1024}}),
+       signal:controller.signal
+      });
+      const data=await readGeminiResponse(response);
+      if(response.ok){
+       const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
+       if(reply)return json({reply,provider:"gemini",model:TEXT_MODEL},200,origin);
+       lastError="Gemini returned an empty answer";
+       break;
+      }
       const detail=data.error?.message||JSON.stringify(data);
-      return json({error:"Gemini text request failed: "+detail,details:detail},response.status,origin);
+      lastError="Gemini HTTP "+response.status+": "+detail;
+      const quotaText=(detail+" "+JSON.stringify(data.error?.details||[])).toLowerCase();
+      const dailyQuota=response.status===429&&((quotaText.includes("generate_content_free_tier_requests")&&/(per day|requests per day|daily)/.test(quotaText))||quotaText.includes("generaterequestsperdaypermodel-freetier"));
+      if(dailyQuota||![429,500,502,503,504].includes(response.status)||attempt===1)return json({error:"Gemini text request failed",details:detail,provider:"gemini",quota_exhausted:dailyQuota,retryable:![400,401,403,404].includes(response.status)},response.status,origin);
+      const retryHeader=response.headers.get("retry-after");
+      let retryMs=0;
+      if(retryHeader&&/^\d+(?:\.\d+)?$/.test(retryHeader))retryMs=Number(retryHeader)*1000;
+      else if(retryHeader){const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryMs=Math.max(0,retryDate-Date.now());}
+      if(retryMs>1500)return json({error:"Gemini request temporarily rate limited",details:detail,provider:"gemini",quota_exhausted:false,retryable:true,retry_after_seconds:Math.ceil(retryMs/1000)},429,origin);
+      await new Promise(resolve=>setTimeout(resolve,Math.min(1500,Math.max(300,retryMs,500+Math.floor(Math.random()*301)))));
+     }catch(error){
+      lastError=error?.name==="AbortError"?"Gemini request timed out after 20 seconds":(error?.message||String(error));
+      if(error?.name==="AbortError"||attempt===1)return json({error:"Gemini text request failed",details:lastError,provider:"gemini",retryable:true},error?.name==="AbortError"?504:502,origin);
+      await new Promise(resolve=>setTimeout(resolve,500+Math.floor(Math.random()*301)));
+     }finally{clearTimeout(timer);}
     }
-    const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
-    return json({reply:reply||"I could not generate a response.",provider:"gemini"},200,origin);
-   } catch(error) {
+    return json({error:"Gemini text request failed",details:lastError,provider:"gemini"},502,origin);
+   }catch(error){
     return json({error:"AI chat request failed",details:error?.message||String(error)},500,origin);
    }
   }

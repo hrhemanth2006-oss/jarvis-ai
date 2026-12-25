@@ -1,0 +1,35 @@
+name: JARVIS Brain Route Tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "worker.js"
+      - "migrations/0003_ai_rate_limits.sql"
+      - "tests/brain-routes.test.mjs"
+      - ".github/workflows/brain-route-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "worker.js"
+      - "migrations/0003_ai_rate_limits.sql"
+      - "tests/brain-routes.test.mjs"
+      - ".github/workflows/brain-route-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  brain-routes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Brain route regressions
+        run: node --experimental-default-type=module --test tests/brain-routes.test.mjs
