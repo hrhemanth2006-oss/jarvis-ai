@@ -11,6 +11,7 @@ function makeDb() {
       statements.push({ sql, values: null });
       return {
         bind(...values) {
+          statements[statements.length - 1].values = values;
           return {
             async first() {
               if (sql.startsWith("INSERT INTO jarvis_api_rate_limits")) {
@@ -52,7 +53,8 @@ test("chat uses Gemini as the only provider even when Groq is configured", async
     const response = await worker.fetch(makeRequest("/chat", { message: "ನಮಸ್ಕಾರ" }), {
       GEMINI_API_KEY: "gemini-test-key",
       GROQ_API_KEY: "groq-test-key",
-      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 200);
@@ -76,7 +78,8 @@ test("Friend Mode does not fall back to Groq when Gemini fails", async () => {
     const response = await worker.fetch(makeRequest("/friend-chat", { message: "ನನ್ನ ಜೊತೆ ಮಾತಾಡು" }), {
       GEMINI_API_KEY: "gemini-test-key",
       GROQ_API_KEY: "groq-test-key",
-      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 503);
@@ -103,7 +106,8 @@ test("daily Gemini free-tier quota is not retried and is reported explicitly", a
     const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
       GEMINI_API_KEY: "gemini-test-key",
       GROQ_API_KEY: "groq-test-key",
-      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 429);
@@ -127,7 +131,8 @@ test("Kannada news query selects Kannada RSS feeds", async () => {
   try {
     const response = await worker.fetch(makeRequest("/news", { query: "ಕರ್ನಾಟಕ ಸುದ್ದಿ" }), {
       GEMINI_API_KEY: "gemini-test-key",
-      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 200);
@@ -153,7 +158,8 @@ test("rate limiter fails closed without exposing internal D1 errors", async () =
   try {
     const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
       GEMINI_API_KEY: "gemini-test-key",
-      MEMORY_DB: failingDb
+      MEMORY_DB: failingDb,
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 503);
@@ -163,7 +169,8 @@ test("rate limiter fails closed without exposing internal D1 errors", async () =
   } finally {
     globalThis.fetch = originalFetch;
   }
-});\n
+});
+
 test("rate-limit buckets use keyed hashes and combine the root and chat aliases", async () => {
   const originalFetch = globalThis.fetch;
   const db = makeDb();
