@@ -70,7 +70,7 @@ function makeEnv({ rows = makeRows(5), tombstones = [], expiresAt = NOW + 3600, 
           selected.sort((a, b) => Number(b.memory_seq) - Number(a.memory_seq));
           const limit = tail[hasLastSequence ? 1 : 0];
           statements.push({ sql: this.sql, values: [...this.values] });
-          return { results: selected.slice(0, limit) };
+          return { results: selected.slice(0, limit).map(({ memory_id, encrypted_payload, iv, created_at, updated_at, memory_seq }) => ({ memory_id, encrypted_payload, iv, created_at, updated_at, memory_seq })) };
         }
       };
       return statement;
@@ -228,7 +228,10 @@ test("23 does not return another vault's rows", async () => {
   const rows = [...makeRows(3, VAULT_A), ...makeRows(4, VAULT_B)];
   const payload = await json(await call(makeEnv({ rows }), { page_size: 20 }));
   assert.equal(payload.items.length, 3);
-  assert.ok(payload.items.every((row) => row.vault_id === VAULT_A));
+  assert.deepEqual(
+    payload.items.map((row) => row.memory_id).sort(),
+    makeRows(3, VAULT_A).map((row) => row.memory_id).sort()
+  );
 });
 
 test("24 uses a vault-scoped keyset query and bounded LIMIT", async () => {
