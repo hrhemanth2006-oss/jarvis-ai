@@ -332,3 +332,37 @@ test("chat rate limit allows exactly 30 requests and rejects the 31st before cal
     Date.now = originalNow;
   }
 });
+
+
+test("rate limiter fails closed when D1 returns an invalid request counter", async () => {
+  const originalFetch = globalThis.fetch;
+  let providerCalled = false;
+  globalThis.fetch = async () => {
+    providerCalled = true;
+    return Response.json({
+      candidates: [{ content: { parts: [{ text: "unexpected" }] } }]
+    });
+  };
+  const invalidCounterDb = {
+    prepare() {
+      return {
+        bind() {
+          return { async first() { return null; } };
+        }
+      };
+    }
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: invalidCounterDb,
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(data.error, "AI request protection failed closed");
+    assert.equal(providerCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
