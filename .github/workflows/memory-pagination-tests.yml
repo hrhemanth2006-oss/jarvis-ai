@@ -20,6 +20,7 @@ on:
       - "worker.js"
       - "index.html"
       - "tests/memory-pagination.test.mjs"
+      - "migrations/0002_memory_snapshot_pagination.sql"
       - "tests/memory-security.test.mjs"
       - "tests/memory-vault-crypto.test.mjs"
       - "tests/memory-client-crypto.test.mjs"
