@@ -55,6 +55,6 @@ The cursor retains the legacy `updated_at` and `memory_id` fields for old client
 - Deletes committed after the watermark remain visible in that traversal; earlier deletes remain hidden.
 - Memory payloads are immutable in the current API. If an in-place update route is added later, it must use versioned payload rows to preserve content snapshots.
 - Tombstones are retained indefinitely by this change. Do not purge them until a separately designed retention policy can prove no valid snapshot can still reference them.
-- Sequence allocation and the corresponding insert/tombstone are submitted through D1 `batch()` so the counter and row mutation commit atomically. Gaps from deleting an unknown/already deleted ID are harmless.
+- Sequence allocation and the corresponding insert/tombstone are submitted through D1 `batch()` so the counter and row mutation commit atomically. Database triggers also cover older Worker versions during rollout: legacy inserts receive a sequence, and legacy physical deletes are converted to tombstones. Vault cascade deletion is not intercepted. Gaps from deleting an unknown/already deleted ID are harmless.
 - The migration file is a candidate only. It has not been applied to the production D1 database. Backfill ordering is deterministic by `created_at,memory_id`.
 - Synthetic tests validate behavior, not real D1 latency or rows-visited performance.
