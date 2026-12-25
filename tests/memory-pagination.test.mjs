@@ -616,6 +616,7 @@ test("66 does not expose archive deletion metadata in returned memory items", as
 
 test("67 excludes an insert committed after the first-page snapshot watermark", async () => {
   const rows = makeRows(3);
+  const initialIds = rows.map((item) => item.memory_id);
   const env = makeEnv({
     rows,
     afterCounterRead: async ({ rows: currentRows, lastSeq }) => {
@@ -629,7 +630,7 @@ test("67 excludes an insert committed after the first-page snapshot watermark", 
 
   const payload = await json(await call(env, { page_size: 10 }));
   assert.equal(payload.consistency, "snapshot");
-  assert.deepEqual(payload.items.map((item) => item.memory_id), rows.slice().reverse().map((item) => item.memory_id));
+  assert.deepEqual(payload.items.map((item) => item.memory_id), initialIds.slice().reverse());
   assert.ok(!payload.items.some((item) => item.memory_id === "ffffffff-ffff-4fff-8fff-ffffffffffff"));
 });
 
