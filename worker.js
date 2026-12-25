@@ -527,8 +527,10 @@ export default {
     if(!message||message.length>4000)return json({error:"Message must contain 1 to 4000 characters"},400,origin);
     if(!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY is missing"},503,origin);
     let lastError="Gemini request failed";
-    for(let attempt=0;attempt<2;attempt++){
-     const controller=new AbortController(),timeoutMs=20000,timer=setTimeout(()=>controller.abort(),timeoutMs);
+    const requestId=request.headers.get("cf-ray")||"unavailable";
+    const maxAttempts=2,timeoutMs=12000;
+    for(let attempt=0;attempt<maxAttempts;attempt++){
+     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
      try{
       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{
        method:"POST",
@@ -539,28 +541,27 @@ export default {
       const data=await readGeminiResponse(response);
       if(response.ok){
        const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
-       if(reply)return json({reply,provider:"gemini",model:TEXT_MODEL},200,origin);
+       if(reply)return json({reply,provider:"gemini",model:TEXT_MODEL,attempt_count:attempt+1,request_id:requestId},200,origin);
        lastError="Gemini returned an empty answer";
-       break;
+       return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,attempt_count:attempt+1,request_id:requestId,retryable:false},502,origin);
       }
       const detail=data.error?.message||JSON.stringify(data);
       lastError="Gemini HTTP "+response.status+": "+detail;
       const quotaText=(detail+" "+JSON.stringify(data.error?.details||[])).toLowerCase();
       const dailyQuota=response.status===429&&((quotaText.includes("generate_content_free_tier_requests")&&/(per day|requests per day|daily)/.test(quotaText))||quotaText.includes("generaterequestsperdaypermodel-freetier"));
-      if(dailyQuota||![429,500,502,503,504].includes(response.status)||attempt===1)return json({error:"Gemini text request failed",details:detail,provider:"gemini",quota_exhausted:dailyQuota,retryable:![400,401,403,404].includes(response.status)},response.status,origin);
+      if(dailyQuota||![429,500,502,503,504].includes(response.status)||attempt===maxAttempts-1)return json({error:"Gemini text request failed",details:detail,provider:"gemini",model:TEXT_MODEL,attempt_count:attempt+1,request_id:requestId,quota_exhausted:dailyQuota,retryable:![400,401,403,404].includes(response.status)},response.status,origin);
       const retryHeader=response.headers.get("retry-after");
       let retryMs=0;
       if(retryHeader&&/^\d+(?:\.\d+)?$/.test(retryHeader))retryMs=Number(retryHeader)*1000;
       else if(retryHeader){const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryMs=Math.max(0,retryDate-Date.now());}
-      if(retryMs>1500)return json({error:"Gemini request temporarily rate limited",details:detail,provider:"gemini",quota_exhausted:false,retryable:true,retry_after_seconds:Math.ceil(retryMs/1000)},429,origin);
-      await new Promise(resolve=>setTimeout(resolve,Math.min(1500,Math.max(300,retryMs,500+Math.floor(Math.random()*301)))));
+      if(retryMs>1500)return json({error:"Gemini request temporarily rate limited",details:detail,provider:"gemini",model:TEXT_MODEL,attempt_count:attempt+1,request_id:requestId,quota_exhausted:false,retryable:true,retry_after_seconds:Math.ceil(retryMs/1000)},429,origin);
      }catch(error){
-      lastError=error?.name==="AbortError"?"Gemini request timed out after 20 seconds":(error?.message||String(error));
-      if(error?.name==="AbortError"||attempt===1)return json({error:"Gemini text request failed",details:lastError,provider:"gemini",retryable:true},error?.name==="AbortError"?504:502,origin);
-      await new Promise(resolve=>setTimeout(resolve,500+Math.floor(Math.random()*301)));
+      lastError=error?.name==="AbortError"?"Gemini request timed out after "+timeoutMs/1000+" seconds":(error?.message||String(error));
+      if(attempt===maxAttempts-1)return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,attempt_count:attempt+1,request_id:requestId,retryable:true},error?.name==="AbortError"?504:502,origin);
      }finally{clearTimeout(timer);}
+     if(attempt<maxAttempts-1)await new Promise(resolve=>setTimeout(resolve,500+Math.floor(Math.random()*201)));
     }
-    return json({error:"Gemini text request failed",details:lastError,provider:"gemini"},502,origin);
+    return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,attempt_count:maxAttempts,request_id:requestId},502,origin);
    }catch(error){
     return json({error:"AI chat request failed",details:error?.message||String(error)},500,origin);
    }
