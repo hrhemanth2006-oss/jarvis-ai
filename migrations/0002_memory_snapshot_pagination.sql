@@ -55,6 +55,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS jarvis_memories_tombstone_before_delete
 BEFORE DELETE ON jarvis_memories
 WHEN OLD.deleted_seq IS NULL
+  AND EXISTS (SELECT 1 FROM jarvis_vaults WHERE vault_id = OLD.vault_id)
 BEGIN
   INSERT INTO jarvis_memory_counters (vault_id, last_seq)
   VALUES (OLD.vault_id, 1)
