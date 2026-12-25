@@ -95,3 +95,17 @@ The deployed Worker architecture confirms the production binding `MEMORY_DB` poi
 - A current D1 Time Travel bookmark was retrieved read-only. It is a recovery-point identifier, not evidence that a restore has been rehearsed for production.
 
 **Schema alignment issue to resolve before migration:** the live `jarvis_memories.created_at/updated_at` columns are TEXT, while the candidate `jarvis_memory_tombstones.created_at/updated_at` columns are declared INTEGER. SQLite can store/coerce values across affinities and the snapshot query orders by `memory_seq`, but the archive table should preferably mirror the live table's TEXT affinities, or the PR must include a targeted mixed-affinity migration/query test proving API response types remain stable. Do not infer compatibility solely from successful D1 execution.
+
+
+## Native agent execution approval panel (test-only)
+
+The Android approval panel is restored from the earlier native-client implementation and is included in the current candidate branch:
+
+- The panel is present in `index.html`, but it is removed from non-native public web sessions. It is shown only when the Capacitor native-platform check succeeds (with localhost retained for development).
+- Device identity persistence keeps the existing IndexedDB database/store/key names (`jarvis-gateway-device-v1`, `device-keys`, `active`) so an existing device identity can be reused after an app update.
+- The P-256 private key is generated as non-extractable and stored locally. Enrollment copy contains only the Device ID, public key and fingerprint; the bearer token remains in memory and requires re-authentication after app restart.
+- The client targets only the Test Gateway and Test Admin URLs. It does not call production agent endpoints or enable agent policies.
+- Pending approvals and execution decisions are device-bound. Approve/reject still require an explicit confirmation; disabled-agent responses are shown as blocked without claiming dispatch.
+- Static contract tests cover native-only visibility, test-only endpoints, key-storage continuity and disabled-agent handling. These are not a substitute for the next Galaxy A05 runtime test.
+
+The Test Gateway deployment is present, but the restored Android panel has not yet been re-tested on the device. Do not merge this candidate, deploy agent code, or enable any agent policy until the device flow and backend behavior are reviewed separately.
