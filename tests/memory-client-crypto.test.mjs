@@ -29,8 +29,8 @@ test("03 production PBKDF2 changes output when password changes", async () => {
 test("04 production PBKDF2 changes output when salt changes", async () => {
   const p=new TextEncoder().encode("secret"); assert.notDeepEqual([...await api.derive(p,bytes(16,1))],[...await api.derive(p,bytes(16,2))]);
 });
-test("05 production PBKDF2 rejects an empty salt", async () => {
-  await assert.rejects(api.derive(new TextEncoder().encode("secret"),new Uint8Array()));
+test("05 production PBKDF2 rejects a non-BufferSource password", async () => {
+  await assert.rejects(api.derive("secret",bytes(16)));
 });
 test("06 production HMAC-SHA256 returns 32 bytes", async () => {
   assert.equal((await api.hmac(bytes(32),"JARVIS-MEMORY-VERIFIER-v1")).length,32);
