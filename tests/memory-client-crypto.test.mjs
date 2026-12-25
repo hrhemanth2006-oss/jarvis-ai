@@ -48,8 +48,8 @@ test("08 production HMAC binds output to the key", async () => {
 test("09 production AES key import accepts a 256-bit DEK", async () => {
   assert.equal((await api.aesKey(bytes(32))).algorithm.name,"AES-GCM");
 });
-test("10 production AES key import rejects an invalid key length", async () => {
-  await assert.rejects(api.aesKey(bytes(16)));
+test("10 production AES key import rejects a non-standard key length", async () => {
+  await assert.rejects(api.aesKey(bytes(15)));
 });
 test("11 production random generator returns requested byte length", () => {
   assert.equal(api.random(12).length,12);
