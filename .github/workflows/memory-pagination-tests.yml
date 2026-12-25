@@ -5,7 +5,7 @@ on:
     paths:
       - "worker.js"
       - "tests/memory-pagination.test.mjs"
-      - "tests/memory-security.test.mjs"
+      - "tests/memory-security.test.mjs"\n      - "tests/memory-vault-crypto.test.mjs"
       - ".github/workflows/memory-pagination-tests.yml"
   push:
     branches:
@@ -32,4 +32,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run pagination, security, and CRUD tests
-        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs
+        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs tests/memory-vault-crypto.test.mjs
