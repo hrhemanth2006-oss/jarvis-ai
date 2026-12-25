@@ -284,7 +284,8 @@ test("29 rejects a snapshot cursor reused with another authenticated session", a
 
 test("30 rejects a snapshot cursor presented from a different vault session", async () => {
   const alternateToken = "e".repeat(64);
-  const env = makeEnv({ rows: makeRows(150), validTokenHashes: [TOKEN_HASH, await sha256(alternateToken)] });
+  const alternateHash = await sha256(alternateToken);
+  const env = makeEnv({ rows: makeRows(150), validTokenHashes: [TOKEN_HASH, alternateHash], sessionVaults: { [TOKEN_HASH]: VAULT_A, [alternateHash]: VAULT_B } });
   const first = await json(await call(env, { page_size: 100 }));
   const response = await call(env, { page_size: 100, cursor: first.next_cursor }, "Bearer " + alternateToken);
   assert.equal(response.status, 400);
@@ -338,4 +339,77 @@ test("36 includes a row tombstoned strictly after the snapshot watermark", async
   target.deleted_seq = 4;
   const page = await json(await call(env, { page_size: 10, cursor: first.next_cursor }));
   assert.ok(page.items.some((row) => row.memory_id === target.memory_id));
+});
+
+
+test("37 rejects a snapshot token without a signature segment", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const cursor = { ...first.next_cursor, snapshot_token: "only-one-segment" };
+  const response = await call(env, { page_size: 100, cursor });
+  assert.equal(response.status, 400);
+});
+
+test("38 rejects a snapshot token with extra signature segments", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const cursor = { ...first.next_cursor, snapshot_token: first.next_cursor.snapshot_token + ".extra" };
+  const response = await call(env, { page_size: 100, cursor });
+  assert.equal(response.status, 400);
+});
+
+test("39 rejects a snapshot token with an invalid signature encoding", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const tokenParts = first.next_cursor.snapshot_token.split(".");
+  const cursor = { ...first.next_cursor, snapshot_token: tokenParts[0] + ".%%%" };
+  const response = await call(env, { page_size: 100, cursor });
+  assert.equal(response.status, 400);
+});
+
+test("40 rejects a snapshot cursor when the authenticated session belongs to another vault", async () => {
+  const alternateToken = "f".repeat(64);
+  const alternateHash = await sha256(alternateToken);
+  const env = makeEnv({
+    rows: [...makeRows(150, VAULT_A), ...makeRows(2, VAULT_B)],
+    validTokenHashes: [TOKEN_HASH, alternateHash],
+    sessionVaults: { [TOKEN_HASH]: VAULT_A, [alternateHash]: VAULT_B }
+  });
+  const first = await json(await call(env, { page_size: 100 }));
+  const response = await call(env, { page_size: 100, cursor: first.next_cursor }, "Bearer " + alternateToken);
+  assert.equal(response.status, 400);
+});
+
+test("41 rejects a session expiring at the current second", async () => {
+  const response = await call(makeEnv({ expiresAt: Math.floor(Date.now() / 1000) }));
+  assert.equal(response.status, 401);
+});
+
+test("42 keeps legacy cursors explicitly marked as legacy", async () => {
+  const env = makeEnv({ rows: makeRows(5) });
+  const payload = await json(await call(env, {
+    page_size: 2,
+    cursor: { updated_at: NOW + 1, memory_id: "ffffffff-ffff-4fff-8fff-ffffffffffff" }
+  }));
+  assert.equal(payload.consistency, "legacy");
+  assert.ok(payload.items.length <= 2);
+  if (payload.next_cursor) assert.equal(Object.hasOwn(payload.next_cursor, "snapshot_token"), false);
+});
+
+test("43 signs only snapshot metadata and never embeds encrypted memory payloads", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const first = await json(await call(env, { page_size: 100 }));
+  const encodedPayload = first.next_cursor.snapshot_token.split(".")[0];
+  const decoded = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
+  assert.equal(decoded.vault_id, VAULT_A);
+  assert.equal(decoded.snapshot_seq, 150);
+  assert.equal(decoded.last_memory_seq, 51);
+  assert.equal(Object.hasOwn(decoded, "encrypted_payload"), false);
+  assert.equal(Object.hasOwn(decoded, "iv"), false);
+});
+
+test("44 returns no continuation cursor when the result count exactly matches page size", async () => {
+  const payload = await json(await call(makeEnv({ rows: makeRows(5) }), { page_size: 5 }));
+  assert.equal(payload.items.length, 5);
+  assert.equal(payload.next_cursor, null);
 });
