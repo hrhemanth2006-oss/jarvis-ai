@@ -288,3 +288,47 @@ test("collaboration does not retry Gemini before a long Retry-After", async () =
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("chat rate limit allows exactly 30 requests and rejects the 31st before calling Gemini", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const db = makeDb();
+  let providerCalls = 0;
+  Date.now = () => 1700000000000;
+  globalThis.fetch = async () => {
+    providerCalls += 1;
+    return Response.json({
+      candidates: [{ content: { parts: [{ text: "ok" }] } }]
+    });
+  };
+  const env = {
+    GEMINI_API_KEY: "gemini-test-key",
+    MEMORY_DB: db,
+    MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+  };
+  try {
+    const statuses = [];
+    for (let requestNumber = 0; requestNumber < 31; requestNumber += 1) {
+      const response = await worker.fetch(
+        makeRequest("/chat", { message: "boundary check" }),
+        env
+      );
+      statuses.push(response.status);
+      if (requestNumber === 30) {
+        const data = await response.json();
+        assert.equal(data.retry_after_seconds, 60);
+      }
+    }
+    assert.deepEqual(statuses.slice(0, 30), Array(30).fill(200));
+    assert.equal(statuses[30], 429);
+    assert.equal(providerCalls, 30, "the over-limit request must not reach Gemini");
+    const inserts = db.statements.filter(item =>
+      item.sql.startsWith("INSERT INTO jarvis_api_rate_limits")
+    );
+    assert.equal(inserts.length, 31, "every request must consume exactly one rate-limit slot");
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
