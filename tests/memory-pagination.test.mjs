@@ -489,7 +489,7 @@ test("52 rejects a signed cursor bound to an unknown vault", async () => {
 
 
 test("53 fails closed when the server cursor signing secret is missing", async () => {
-  const response = await call(makeEnv({ rows: makeRows(150), cursorSecret: undefined }));
+  const response = await call(makeEnv({ rows: makeRows(150), cursorSecret: null }));
   assert.equal(response.status, 503);
   assert.match((await json(response)).error, /cursor signing is not configured/i);
 });
