@@ -278,8 +278,12 @@ test("collaboration does not retry Gemini before a long Retry-After", async () =
       MEMORY_DB: makeDb(),
       MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
-    assert.ok(response.status >= 200 && response.status < 500);
-    assert.ok(geminiCalls <= 2, "long Retry-After must not cause an immediate Gemini retry");
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.provider, "groq_fallback");
+    assert.equal(data.fallback, true);
+    assert.equal(data.stages.gemini_draft, "failed");
+    assert.equal(geminiCalls, 1, "a one-hour Retry-After must stop the Gemini retry loop after the first attempt");
   } finally {
     globalThis.fetch = originalFetch;
   }
