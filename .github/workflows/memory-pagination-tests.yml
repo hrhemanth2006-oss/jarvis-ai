@@ -1,6 +1,7 @@
 name: Memory Pagination, Security and Client Crypto Tests
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "worker.js"
