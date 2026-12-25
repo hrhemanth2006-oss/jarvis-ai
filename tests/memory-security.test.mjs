@@ -74,7 +74,7 @@ function makeEnv({ vaultId = VAULT_A, expiresAt = NOW + 3600, rows = [] } = {}) 
       return results;
     }
   };
-  return { MEMORY_DB: db, __state: state };
+  return { MEMORY_DB: db, MEMORY_CURSOR_SECRET: "jarvis-security-test-cursor-secret-32-bytes", __state: state };
 }
 
 async function call(env, { path = "/memory/items/list", method = "POST", body = {}, rawBody, authorization = "Bearer " + TOKEN, origin } = {}) {
