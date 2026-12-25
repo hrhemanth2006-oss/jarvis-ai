@@ -229,3 +229,30 @@ test("rate limiter fails closed when the HMAC secret or trusted client IP is abs
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("chat honors a long Gemini Retry-After instead of retrying early", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return Response.json({ error: { message: "Temporary rate limit" } }, {
+      status: 429,
+      headers: { "Retry-After": "30" }
+    });
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 429);
+    assert.equal(data.retry_after_seconds, 30);
+    assert.equal(data.retryable, true);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
