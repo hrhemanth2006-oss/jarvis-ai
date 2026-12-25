@@ -38,7 +38,7 @@ function makeRows(count, vaultId = VAULT_A) {
   }));
 }
 
-function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH], sessionVaults = null, cursorSecret = CURSOR_SECRET } = {}) {
+function makeEnv({ rows = makeRows(5), tombstones = [], expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH], sessionVaults = null, cursorSecret = CURSOR_SECRET } = {}) {
   const statements = [];
   const db = {
     prepare(sql) {
@@ -62,7 +62,7 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A
         async all() {
           if (!this.sql.includes("FROM jarvis_memories")) return { results: [] };
           const [vaultA, vaultB, snapshotSeq, deletedBoundary, ...tail] = this.values;
-          let selected = rows.filter((row) => (row.vault_id === vaultA || row.vault_id === vaultB)
+          let selected = [...rows, ...tombstones].filter((row) => (row.vault_id === vaultA || row.vault_id === vaultB)
             && Number(row.memory_seq || 0) <= snapshotSeq
             && (row.deleted_seq == null || Number(row.deleted_seq) > deletedBoundary));
           const hasLastSequence = this.sql.includes("memory_seq<?");
@@ -76,7 +76,7 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600, vaultId = VAULT_A
       return statement;
     }
   };
-  return { MEMORY_DB: db, MEMORY_CURSOR_SECRET: cursorSecret, __rows: rows, __statements: statements };
+  return { MEMORY_DB: db, MEMORY_CURSOR_SECRET: cursorSecret, __rows: rows, __tombstones: tombstones, __statements: statements };
 }
 
 async function call(env, body = {}, authorization = "Bearer " + TOKEN) {
@@ -543,4 +543,35 @@ test("60 accepts a server cursor signing secret measured by UTF-8 byte length", 
   const response = await call(makeEnv({ rows: makeRows(150), cursorSecret: secret }), { page_size: 100 });
   assert.equal(response.status, 200);
   assert.ok((await json(response)).next_cursor.snapshot_token);
+});
+
+
+test("61 includes an archived legacy delete in a snapshot created before deletion", async () => {
+  const rows = makeRows(4);
+  const archived = { ...rows[0], deleted_seq: 5 };
+  const env = makeEnv({ rows: rows.slice(1), tombstones: [archived] });
+  const first = await json(await call(env, { page_size: 1 }));
+  const seen = [...first.items.map((row) => row.memory_id)];
+  let cursor = first.next_cursor;
+  while (cursor) {
+    const page = await json(await call(env, { page_size: 1, cursor }));
+    seen.push(...page.items.map((row) => row.memory_id));
+    cursor = page.next_cursor;
+  }
+  assert.ok(seen.includes(archived.memory_id));
+});
+
+test("62 excludes an archived legacy delete from a snapshot created after deletion", async () => {
+  const rows = makeRows(4);
+  const archived = { ...rows[0], deleted_seq: 4 };
+  const env = makeEnv({ rows: rows.slice(1), tombstones: [archived] });
+  const first = await json(await call(env, { page_size: 1 }));
+  const seen = [...first.items.map((row) => row.memory_id)];
+  let cursor = first.next_cursor;
+  while (cursor) {
+    const page = await json(await call(env, { page_size: 1, cursor }));
+    seen.push(...page.items.map((row) => row.memory_id));
+    cursor = page.next_cursor;
+  }
+  assert.ok(!seen.includes(archived.memory_id));
 });
