@@ -511,11 +511,15 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <p>JARVIS detected a possible long-term preference or project decision. Nothing is saved until you approve it.</p>
    <input id="suggestedMemoryTitle" maxlength="100" placeholder="Suggested memory title">
    <textarea id="suggestedMemoryContent" rows="3" maxlength="1000" placeholder="Review and edit the suggested memory..."></textarea>
+   <label for="suggestedMemoryCategory">MEMORY TYPE</label>
+   <select id="suggestedMemoryCategory"><option value="working">Working · active tasks</option><option value="episodic">Episodic · events and history</option><option value="semantic" selected>Semantic · facts and preferences</option><option value="procedural">Procedural · instructions and workflows</option></select>
    <button type="button" id="approveMemorySuggestion">APPROVE & SAVE</button>
    <button type="button" id="dismissMemorySuggestion">DISMISS</button>
   </div>
   <input id="memoryNoteTitle" maxlength="100" placeholder="Memory title">
   <textarea id="memoryNoteContent" rows="3" maxlength="5000" placeholder="Write a preference, project decision, or useful fact to remember..."></textarea>
+  <label for="memoryNoteCategory">MEMORY TYPE</label>
+  <select id="memoryNoteCategory"><option value="working">Working · active tasks</option><option value="episodic">Episodic · events and history</option><option value="semantic" selected>Semantic · facts and preferences</option><option value="procedural">Procedural · instructions and workflows</option></select>
   <button type="button" id="saveMemoryNote">ENCRYPT & SAVE MEMORY</button>
   <button type="button" id="refreshMemories">REFRESH MEMORIES</button>
   <button type="button" id="lockMemoryVault">LOCK MEMORY VAULT</button>
@@ -1756,19 +1760,21 @@ document.getElementById("clear").onclick=()=>{
    if(!items.length&&!append){list.textContent="No saved memories yet.";memoryListCursor=null;return;}
    for(const item of items){
     try{
-     const record=await decryptRecord(item),card=document.createElement("div");card.className="panel corner";
+     const record=await decryptRecord(item),category=normalizeMemoryCategory(record.category||inferMemoryCategory(record.title,record.content)),card=document.createElement("div");card.className="panel corner";
      const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
      const body=document.createElement("p");body.textContent=record.content||"";
-     const meta=document.createElement("small");meta.textContent="Saved "+new Date(Number(item.created_at)*1000).toLocaleString();
+     const meta=document.createElement("small");meta.textContent="TYPE · "+category.toUpperCase()+(record.category?"":" · inferred")+"  |  SAVED "+new Date(Number(item.created_at)*1000).toLocaleString();
      const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
      const edit=document.createElement("button");edit.type="button";edit.textContent="EDIT";
      const del=document.createElement("button");del.type="button";del.textContent="DELETE";
      edit.addEventListener("click",()=>{
       const titleInput=document.createElement("input");titleInput.type="text";titleInput.maxLength=100;titleInput.value=record.title||"";titleInput.setAttribute("aria-label","Memory title");titleInput.style.cssText="width:100%;margin:8px 0;padding:10px";
       const contentInput=document.createElement("textarea");contentInput.rows=4;contentInput.maxLength=1000;contentInput.value=record.content||"";contentInput.setAttribute("aria-label","Memory content");contentInput.style.cssText="width:100%;margin:4px 0 8px;padding:10px";
+      const categoryInput=document.createElement("select");categoryInput.setAttribute("aria-label","Memory type");categoryInput.style.cssText="width:100%;margin:4px 0 8px;padding:10px";
+      for(const value of MEMORY_CATEGORIES){const option=document.createElement("option");option.value=value;option.textContent=value.charAt(0).toUpperCase()+value.slice(1);categoryInput.append(option);}categoryInput.value=category;
       const save=document.createElement("button");save.type="button";save.textContent="SAVE CHANGES";
       const cancel=document.createElement("button");cancel.type="button";cancel.textContent="CANCEL";
-      const editor=document.createElement("div");editor.append(titleInput,contentInput);
+      const editor=document.createElement("div");editor.append(titleInput,contentInput,categoryInput);
       const editActions=document.createElement("div");editActions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";editActions.append(save,cancel);editor.append(editActions);
       heading.replaceWith(editor);body.remove();actions.replaceChildren();card.insertBefore(editor,meta);
       save.addEventListener("click",async()=>{
@@ -1777,7 +1783,7 @@ document.getElementById("clear").onclick=()=>{
        save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
        let replacementId=null;
        try{
-        const encrypted=await encryptRecord({...record,title,content,saved_at:record.saved_at||new Date().toISOString()});
+        const encrypted=await encryptRecord({...record,title,content,category:normalizeMemoryCategory(categoryInput.value),saved_at:record.saved_at||new Date().toISOString()});
         const saved=await request("items/save",encrypted,sessionToken);replacementId=saved.memory_id;
         if(!replacementId)throw new Error("New encrypted copy was saved, but the server did not return its memory ID. Original memory was kept.");
         try{await request("items/delete",{memory_id:item.memory_id},sessionToken);}
@@ -1803,11 +1809,43 @@ document.getElementById("clear").onclick=()=>{
    if(/session|locked|expired/i.test(error.message||""))lockVault();
   }finally{memoryListLoading=false;}
  };
+ const MEMORY_CATEGORIES=["working","episodic","semantic","procedural"];
+ const normalizeMemoryCategory=value=>MEMORY_CATEGORIES.includes(String(value||"").toLowerCase())?String(value).toLowerCase():"semantic";
+ const inferMemoryCategory=(title,content)=>{
+  const text=(String(title||"")+" "+String(content||"")).toLocaleLowerCase().normalize("NFKC");
+  const has=terms=>terms.some(term=>text.includes(term));
+  if(has(["step-by-step","workflow","procedure","instructions","how to","must always","ನಿಯಮ","ವಿಧಾನ","ಹಂತ","ಮಾಡುವ ವಿಧಾನ","ಮಾಡಬೇಕು"]))return "procedural";
+  if(has(["currently","in progress","pending","next step","working on","active task","today","ಈಗ","ಪ್ರಸ್ತುತ","ಬಾಕಿ","ಮುಂದಿನ ಹಂತ","ಕೆಲಸ ನಡೆಯುತ್ತಿದೆ"]))return "working";
+  if(has(["yesterday","last week","last month","we discussed","completed","tested","happened","ಮಾಡಿದೆ","ಮುಗಿಸಿದೆ","ಆಯಿತು","ಚರ್ಚಿಸಿದೆ","ಪರೀಕ್ಷಿಸಿದೆ","ನಡೆದ ಘಟನೆ"]))return "episodic";
+  return "semantic";
+ };
+ const memoryStopWords=new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","a","an","to","of","in","on","my","me","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ","ಒಂದು","ಇದೆ","ಆಗಿದೆ","ಮಾಡು"]);
+ const memoryAliases=[
+  ["prefer","preference","like","likes","ಇಷ್ಟ","ಆದ್ಯತೆ"],["project","ಯೋಜನೆ","ಪ್ರಾಜೆಕ್ಟ್"],["work","task","ಕೆಲಸ","ಕಾರ್ಯ"],["step","ಹಂತ","ಕ್ರಮ"],["remember","memory","ನೆನಪು","ನೆನಪಿಡು"],["instruction","procedure","workflow","ವಿಧಾನ","ಸೂಚನೆ"],["completed","done","ಮುಗಿಸಿದೆ","ಪೂರ್ಣ","ಆಯಿತು"]
+ ];
+ const memoryStem=word=>{
+  let value=String(word||"").normalize("NFKC").toLocaleLowerCase();
+  const kannadaSuffixes=["ಗಳಿಂದ","ಗಳಿಗೆ","ಗಳನ್ನು","ಗಳಲ್ಲಿ","ಗಳಾದ","ಗಳೂ","ಗಳು","ಯಿಂದ","ಯಲ್ಲಿ","ಯನ್ನು","ಯಾದ","ಇಂದ","ದಲ್ಲಿ","ದಿಂದ","ದಕ್ಕೆ","ದನ್ನು","ವನ್ನು","ವನ್ನು","ಕ್ಕೆ","ಗಳು","ನ್ನು","ದಲ್ಲಿ","ಯ","ಗೆ","ಲ್ಲಿ","ನ್ನು"];
+  for(const suffix of kannadaSuffixes){if(value.length-suffix.length>=3&&value.endsWith(suffix)){value=value.slice(0,-suffix.length);break;}}
+  if(/^[a-z0-9]+$/.test(value)){
+   for(const suffix of ["ingly","edly","ments","ment","ation","ations","ing","ied","ies","ed","es","s"]){if(value.length-suffix.length>=3&&value.endsWith(suffix)){value=value.slice(0,-suffix.length)+(suffix==="ied"?"y":suffix==="ies"?"y":"");break;}}
+  }
+  return value;
+ };
  const memoryTokens=value=>String(value||"").toLocaleLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]{2,}/gu)||[];
+ const expandMemoryQuery=words=>{
+  const expanded=new Set();
+  for(const word of words){
+   if(!memoryStopWords.has(word)){expanded.add(word);expanded.add(memoryStem(word));}
+   for(const group of memoryAliases)if(group.includes(word))for(const alias of group)expanded.add(alias);
+  }
+  return [...expanded].filter(word=>word.length>=2&&!memoryStopWords.has(word));
+ };
  const recallMemories=async query=>{
   if(!activeDek||!sessionToken)return {available:false,memories:[],error:"Memory vault is locked. Unlock Memory Power to recall saved memories."};
   const queryText=String(query||"").trim();
-  const queryWords=[...new Set(memoryTokens(queryText).filter(w=>!new Set(["the","and","for","with","from","that","this","what","when","where","which","about","your","you","have","does","did","was","were","are","is","ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ"]).has(w)))];
+  const queryWords=expandMemoryQuery(memoryTokens(queryText));
+  const rawQueryWords=memoryTokens(queryText).filter(word=>!memoryStopWords.has(word));
   if(!queryWords.length)return {available:true,memories:[]};
   try{
    const ranked=[];let cursor=null,pagesRead=0;
@@ -1816,10 +1854,13 @@ document.getElementById("clear").onclick=()=>{
     const page=await request("items/list",pageRequest,sessionToken);
     for(const item of page.items||[]){
      try{
-      const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content);
-      let score=0;for(const word of queryWords){if(titleWords.includes(word))score+=4;if(bodyWords.includes(word))score+=2;}
-      const haystack=(title+" "+content).toLocaleLowerCase();if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase()))score+=6;
-      if(score>0)ranked.push({title,content,score,updated_at:Number(item.updated_at)||0});
+      const record=await decryptRecord(item),title=String(record.title||""),content=String(record.content||""),titleWords=memoryTokens(title),bodyWords=memoryTokens(content),titleStems=titleWords.map(memoryStem),bodyStems=bodyWords.map(memoryStem),category=normalizeMemoryCategory(record.category||inferMemoryCategory(title,content));
+      let score=0;for(const word of queryWords){const stem=memoryStem(word);if(titleWords.includes(word)||titleStems.includes(stem))score+=5;if(bodyWords.includes(word)||bodyStems.includes(stem))score+=2;}
+      const haystack=(title+" "+content).toLocaleLowerCase().normalize("NFKC");if(queryText.length>=4&&haystack.includes(queryText.toLocaleLowerCase().normalize("NFKC")))score+=8;
+      if(rawQueryWords.length>1){const phrase=rawQueryWords.join(" ");if(haystack.includes(phrase))score+=5;}
+      if(category==="procedural"&&rawQueryWords.some(w=>["how","steps","step","ವಿಧಾನ","ಹಂತ","ಹೇಗೆ"].includes(w)))score+=2;
+      if(category==="working"&&rawQueryWords.some(w=>["current","currently","pending","now","ಈಗ","ಬಾಕಿ","ಮುಂದಿನ"].includes(w)))score+=2;
+      if(score>0)ranked.push({title,content,category,score,updated_at:Number(item.updated_at)||0});
      }catch(error){console.warn("Skipping an unreadable encrypted memory:",error);}
     }
     cursor=page.next_cursor||null;pagesRead++;
@@ -1829,7 +1870,7 @@ document.getElementById("clear").onclick=()=>{
    for(const item of ranked.slice(0,5)){
     if(remaining<=0)break;
     const title=item.title.slice(0,100),content=item.content.slice(0,Math.min(700,remaining));
-    memories.push({title,content});remaining-=title.length+content.length;
+    memories.push({title,content,category:item.category});remaining-=title.length+content.length;
    }
    return {available:true,memories};
   }catch(error){
@@ -1876,6 +1917,7 @@ document.getElementById("clear").onclick=()=>{
   if(blocked.test(cleanTitle+" "+cleanContent))return {success:false,message:"This looks like a credential or private detail. JARVIS will not suggest saving it."};
   if(!activeDek||!sessionToken)return {success:false,message:"Unlock Memory Power first. No suggestion was saved."};
   $("suggestedMemoryTitle").value=cleanTitle||"Suggested memory";$("suggestedMemoryContent").value=cleanContent;
+  $("suggestedMemoryCategory").value=inferMemoryCategory(cleanTitle,cleanContent);
   $("memorySuggestion").classList.remove("memory-hidden");
   $("memorySuggestion").scrollIntoView({behavior:"smooth",block:"center"});
   status.textContent="Review the proposed memory. It has not been saved.";
@@ -1887,15 +1929,15 @@ document.getElementById("clear").onclick=()=>{
   const title=$("suggestedMemoryTitle").value.trim(),content=$("suggestedMemoryContent").value.trim();
   if(!content){status.textContent="Review the suggested memory before saving.";return;}
   $("approveMemorySuggestion").disabled=true;status.textContent="Encrypting approved memory…";
-  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
+  try{const encrypted=await encryptRecord({title,content,category:normalizeMemoryCategory($("suggestedMemoryCategory").value),saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";$("suggestedMemoryCategory").value="semantic";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Could not save suggestion: "+error.message;}
   finally{$("approveMemorySuggestion").disabled=false;}
  };
  $("saveMemoryNote").onclick=async()=>{
-  const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim();
+  const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim(),category=normalizeMemoryCategory($("memoryNoteCategory").value);
   if(!content){status.textContent="Enter some memory text first.";return;}
   $("saveMemoryNote").disabled=true;status.textContent="Encrypting and saving memory…";
-  try{const encrypted=await encryptRecord({title,content,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";status.textContent="Memory encrypted and saved.";await loadMemories();}
+  try{const encrypted=await encryptRecord({title,content,category,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";$("memoryNoteCategory").value="semantic";status.textContent="Memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Save failed: "+error.message;}
   finally{$("saveMemoryNote").disabled=false;}
  };
