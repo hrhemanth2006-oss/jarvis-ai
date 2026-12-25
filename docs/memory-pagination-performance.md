@@ -82,3 +82,16 @@ Tombstones are retained indefinitely. Do not purge them until a separately revie
 8. Only then consider the Android APK rollout, preserving package ID `com.hemanth.jarvis.next` and the existing signing certificate.
 
 No production migration, secret configuration, deployment, or APK release is authorized or performed by this review.
+
+
+### Production schema compatibility check (read-only, 2026-12-25)
+
+The deployed Worker architecture confirms the production binding `MEMORY_DB` points to D1 database `jarvis-memory`. Read-only inspection of that exact binding found:
+- The existing `jarvis_memories` table has `created_at TEXT NOT NULL` and `updated_at TEXT NOT NULL`, with a foreign key to `jarvis_vaults(vault_id)` using `ON DELETE CASCADE`.
+- The two existing timestamp values are stored as 12-character numeric epoch-second strings. Both rows had numeric-only timestamps, positive integral values, and no lexical-vs-numeric ordering disagreement. This is a two-row observation, not proof about all future/legacy data.
+- The deployed Worker writes epoch seconds using `Math.floor(Date.now()/1000)`; the migration's `ROW_NUMBER() ORDER BY created_at ASC, memory_id ASC` is therefore consistent with the observed fixed-width numeric strings. Keep timestamp representation consistent and test mixed/legacy formats before rollout.
+- The current table has the two existing updated-at indexes; no snapshot sequence column, counter, tombstone table, or trigger is installed.
+- The two existing memory rows both reference a vault; no orphan was found.
+- A current D1 Time Travel bookmark was retrieved read-only. It is a recovery-point identifier, not evidence that a restore has been rehearsed for production.
+
+**Schema alignment issue to resolve before migration:** the live `jarvis_memories.created_at/updated_at` columns are TEXT, while the candidate `jarvis_memory_tombstones.created_at/updated_at` columns are declared INTEGER. SQLite can store/coerce values across affinities and the snapshot query orders by `memory_seq`, but the archive table should preferably mirror the live table's TEXT affinities, or the PR must include a targeted mixed-affinity migration/query test proving API response types remain stable. Do not infer compatibility solely from successful D1 execution.
