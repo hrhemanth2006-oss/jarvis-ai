@@ -38,7 +38,7 @@ function makeRows(count, vaultId = VAULT_A) {
   }));
 }
 
-function makeEnv({ rows = makeRows(5), tombstones = [], expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH], sessionVaults = null, cursorSecret = CURSOR_SECRET } = {}) {
+function makeEnv({ rows = makeRows(5), tombstones = [], expiresAt = NOW + 3600, vaultId = VAULT_A, validTokenHashes = [TOKEN_HASH], sessionVaults = null, cursorSecret = CURSOR_SECRET, afterCounterRead = null } = {}) {
   const statements = [];
   const db = {
     prepare(sql) {
@@ -55,7 +55,9 @@ function makeEnv({ rows = makeRows(5), tombstones = [], expiresAt = NOW + 3600, 
           if (this.sql.includes("FROM jarvis_memory_counters")) {
             const [vaultId] = this.values;
             const scoped = [...rows, ...tombstones].filter((row) => row.vault_id === vaultId);
-            return scoped.length ? { last_seq: Math.max(...scoped.flatMap((row) => [row.memory_seq || 0, row.deleted_seq || 0])) } : null;
+            const lastSeq = scoped.length ? Math.max(...scoped.flatMap((row) => [row.memory_seq || 0, row.deleted_seq || 0])) : 0;
+            if (afterCounterRead) await afterCounterRead({ rows, tombstones, vaultId, lastSeq });
+            return lastSeq ? { last_seq: lastSeq } : null;
           }
           return null;
         },
@@ -609,4 +611,39 @@ test("66 does not expose archive deletion metadata in returned memory items", as
   const payload = await json(await call(makeEnv({ rows: makeRows(5) }), { page_size: 5 }));
   assert.equal(payload.items.length, 5);
   assert.ok(payload.items.every((row) => !Object.hasOwn(row, "deleted_seq")));
+});
+
+
+test("67 excludes an insert committed after the first-page snapshot watermark", async () => {
+  const rows = makeRows(3);
+  const env = makeEnv({
+    rows,
+    afterCounterRead: async ({ rows: currentRows, lastSeq }) => {
+      currentRows.push({
+        ...makeRows(1)[0],
+        memory_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        memory_seq: lastSeq + 1
+      });
+    }
+  });
+
+  const payload = await json(await call(env, { page_size: 10 }));
+  assert.equal(payload.consistency, "snapshot");
+  assert.deepEqual(payload.items.map((item) => item.memory_id), rows.slice().reverse().map((item) => item.memory_id));
+  assert.ok(!payload.items.some((item) => item.memory_id === "ffffffff-ffff-4fff-8fff-ffffffffffff"));
+});
+
+test("68 keeps a row visible when its logical delete commits after the snapshot watermark", async () => {
+  const rows = makeRows(3);
+  const targetId = rows[0].memory_id;
+  const env = makeEnv({
+    rows,
+    afterCounterRead: async ({ rows: currentRows, lastSeq }) => {
+      const target = currentRows.find((item) => item.memory_id === targetId);
+      target.deleted_seq = lastSeq + 1;
+    }
+  });
+
+  const payload = await json(await call(env, { page_size: 10 }));
+  assert.ok(payload.items.some((item) => item.memory_id === targetId));
 });
