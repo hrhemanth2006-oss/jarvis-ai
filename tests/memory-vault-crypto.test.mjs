@@ -80,12 +80,12 @@ function makeEnv({ vault = null, challenge = null } = {}) {
             if (this.sql.includes("SET pin_salt=")) {
               const [pin_salt, pin_verifier, wrapped_key_pin, pin_wrap_iv, updated_at] = this.values;
               Object.assign(state.vault, { pin_salt, pin_verifier, wrapped_key_pin, pin_wrap_iv, updated_at, failed_attempts: 0, locked_until: 0 });
+            } else if (this.sql.includes("SET failed_attempts=0")) {
+              const [updated_at] = this.values;
+              Object.assign(state.vault, { failed_attempts: 0, locked_until: 0, updated_at });
             } else if (this.sql.includes("SET failed_attempts=")) {
               const [failed_attempts, locked_until, updated_at] = this.values;
               Object.assign(state.vault, { failed_attempts, locked_until, updated_at });
-            } else {
-              const [updated_at] = this.values;
-              Object.assign(state.vault, { failed_attempts: 0, locked_until: 0, updated_at });
             }
             return { meta: { changes: 1 } };
           }
