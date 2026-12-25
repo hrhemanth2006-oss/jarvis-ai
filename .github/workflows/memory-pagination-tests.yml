@@ -5,7 +5,8 @@ on:
     paths:
       - "worker.js"
       - "tests/memory-pagination.test.mjs"
-      - "tests/memory-security.test.mjs"\n      - "tests/memory-vault-crypto.test.mjs"
+      - "tests/memory-security.test.mjs"
+      - "tests/memory-vault-crypto.test.mjs"
       - ".github/workflows/memory-pagination-tests.yml"
   push:
     branches:
@@ -15,6 +16,7 @@ on:
       - "worker.js"
       - "tests/memory-pagination.test.mjs"
       - "tests/memory-security.test.mjs"
+      - "tests/memory-vault-crypto.test.mjs"
       - ".github/workflows/memory-pagination-tests.yml"
 
 permissions:
@@ -31,5 +33,5 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run pagination, security, and CRUD tests
+      - name: Run pagination, security, recovery, and lockout tests
         run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs tests/memory-vault-crypto.test.mjs
