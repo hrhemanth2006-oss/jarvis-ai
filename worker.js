@@ -5,9 +5,9 @@ const GROQ_MODEL = "openai/gpt-oss-120b";
 const SYSTEM_INSTRUCTION = `You are JARVIS, a personal AI assistant. Speak naturally and clearly. Understand Kannada and English and reply in the language the user uses. Keep answers concise and helpful. You do not directly control Android. The Android app performs phone actions only after permissions and user confirmation. Never claim an app was opened or a message was sent unless the Android app confirms it. For WhatsApp messages, the user must review the prepared message and tap Send.`;
 async function signMemoryCursor(payload, bearerToken) {
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(bearerToken),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
- const encoded=btoa(Array.from(new TextEncoder().encode(JSON.stringify(payload)),b=>String.fromCharCode(b)).join("")).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+ const encoded=btoa(Array.from(new TextEncoder().encode(JSON.stringify(payload)),b=>String.fromCharCode(b)).join("")).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(encoded)));
- const sig=btoa(Array.from(signature,b=>String.fromCharCode(b)).join("")).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+ const sig=btoa(Array.from(signature,b=>String.fromCharCode(b)).join("")).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
  return encoded+"."+sig;
 }
 async function verifyMemoryCursor(token, bearerToken) {
