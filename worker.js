@@ -41,11 +41,15 @@ async function enforceAiRateLimit(env,request,path,origin) {
  if(!limit)return null;
  if(!env.MEMORY_DB)return json({error:"AI request protection is temporarily unavailable"},503,origin);
  try{
-  const ip=request.headers.get("CF-Connecting-IP")||"unknown";
-  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip));
+  const ip=(request.headers.get("CF-Connecting-IP")||"").trim();
+  const secret=env.MEMORY_CURSOR_SECRET;
+  if(!ip||ip.length>64||typeof secret!=="string"||secret.length<32)return json({error:"AI request protection is temporarily unavailable"},503,origin);
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const digest=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("jarvis-rate-limit-ip-v1:"+ip));
   const ipHash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
   const windowStart=Math.floor(Date.now()/60000)*60;
-  const bucketKey=path+":"+ipHash+":"+windowStart;
+  const routeKey=path==="/"||path==="/chat"?"/chat":path;
+  const bucketKey=routeKey+":"+ipHash+":"+windowStart;
   const row=await env.MEMORY_DB.prepare("INSERT INTO jarvis_api_rate_limits (bucket_key,window_started_at,request_count) VALUES (?,?,1) ON CONFLICT(bucket_key) DO UPDATE SET request_count=request_count+1 RETURNING request_count").bind(bucketKey,windowStart).first();
   const count=Number(row?.request_count||0);
   if(count>limit)return json({error:"Rate limit exceeded. Please retry in the next minute.",retry_after_seconds:Math.max(1,60-(Math.floor(Date.now()/1000)-windowStart))},429,origin);
