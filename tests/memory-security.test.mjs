@@ -172,3 +172,9 @@ test("24 scopes deletion to the authenticated vault", async () => {
   assert.equal(env.__state.rows.length, 1); assert.equal(env.__state.rows[0].vault_id, VAULT_B);
   assert.deepEqual(env.__state.deleted[0], { memoryId, rowVaultId: VAULT_A, changes: 0 });
 });
+
+test("25 rejects a session whose expiry equals the current second", async () => {
+  const env = makeEnv({ expiresAt: Math.floor(Date.now() / 1000) });
+  const response = await call(env, { path: "/memory/items/list" });
+  assert.equal(response.status, 401);
+});
