@@ -555,7 +555,7 @@ test("chat reports an empty Gemini candidate without making a duplicate request"
     const data = await response.json();
     assert.equal(response.status, 502);
     assert.match(data.details, /empty answer/);
-    assert.equal(data.attempt_count, 2);
+    assert.equal(data.attempt_count, 1);
     assert.equal(calls, 1);
   } finally {
     globalThis.fetch = originalFetch;
