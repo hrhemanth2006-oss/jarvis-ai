@@ -30,8 +30,6 @@ ON CONFLICT(vault_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_jarvis_memories_vault_seq
 ON jarvis_memories (vault_id, memory_seq);
 
-CREATE INDEX IF NOT EXISTS idx_jarvis_memories_vault_seq_deleted
-ON jarvis_memories (vault_id, memory_seq DESC, deleted_seq);
 
 -- Compatibility triggers protect writes from an older Worker version during rollout.
 -- New Worker inserts provide memory_seq explicitly, so the insert trigger is a no-op.
