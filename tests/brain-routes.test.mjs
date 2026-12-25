@@ -256,3 +256,31 @@ test("chat honors a long Gemini Retry-After instead of retrying early", async ()
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("collaboration does not retry Gemini before a long Retry-After", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiCalls = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("generativelanguage.googleapis.com")) {
+      geminiCalls += 1;
+      return Response.json({ error: { message: "Temporary rate limit" } }, {
+        status: 429,
+        headers: { "Retry-After": "3600" }
+      });
+    }
+    return Response.json({ choices: [{ message: { content: "Independent Groq analysis" } }] });
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/collaborate", { message: "Review this safely" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      GROQ_API_KEY: "groq-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    assert.ok(response.status >= 200 && response.status < 500);
+    assert.ok(geminiCalls <= 2, "long Retry-After must not cause an immediate Gemini retry");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
