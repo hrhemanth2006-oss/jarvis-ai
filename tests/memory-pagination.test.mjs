@@ -576,3 +576,34 @@ test("62 excludes an archived legacy delete from a snapshot created after deleti
   }
   assert.ok(!seen.includes(archived.memory_id));
 });
+
+
+test("63 rejects a signed snapshot cursor with no session token hash", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, session_token_hash: undefined, snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("64 rejects a signed snapshot cursor with a malformed session token hash", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, session_token_hash: "not-a-hash", snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("65 rejects a signed snapshot cursor bound to a different session token hash", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  const id = makeRows(1)[0].memory_id;
+  const token = await makeSignedCursor({ v: 2, vault_id: VAULT_A, session_token_hash: "b".repeat(64), snapshot_seq: 150, last_memory_seq: 50, last_memory_id: id, expires_at: NOW + 3600 });
+  const response = await call(env, { page_size: 10, cursor: { memory_id: id, snapshot_token: token } });
+  assert.equal(response.status, 400);
+});
+
+test("66 does not expose archive deletion metadata in returned memory items", async () => {
+  const payload = await json(await call(makeEnv({ rows: makeRows(5) }), { page_size: 5 }));
+  assert.equal(payload.items.length, 5);
+  assert.ok(payload.items.every((row) => !Object.hasOwn(row, "deleted_seq")));
+});
