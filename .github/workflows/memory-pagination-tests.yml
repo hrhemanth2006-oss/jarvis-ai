@@ -1,0 +1,42 @@
+name: Memory Pagination, Security and Client Crypto Tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "worker.js"
+      - "index.html"
+      - "tests/memory-pagination.test.mjs"
+      - "tests/memory-security.test.mjs"
+      - "tests/memory-vault-crypto.test.mjs"
+      - "tests/memory-client-crypto.test.mjs"
+      - ".github/workflows/memory-pagination-tests.yml"
+  push:
+    branches:
+      - main
+      - upgrade/memory-pagination-recall
+    paths:
+      - "worker.js"
+      - "index.html"
+      - "tests/memory-pagination.test.mjs"
+      - "tests/memory-security.test.mjs"
+      - "tests/memory-vault-crypto.test.mjs"
+      - "tests/memory-client-crypto.test.mjs"
+      - ".github/workflows/memory-pagination-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  memory-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run pagination, security, vault and browser crypto tests
+        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs tests/memory-vault-crypto.test.mjs tests/memory-client-crypto.test.mjs

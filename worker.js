@@ -91,7 +91,7 @@ export default {
     if(!row)return json({error:"Memory vault not found. Check the recovery code."},404,origin);
     if(Number(row.locked_until||0)>now)return json({error:"Recovery is temporarily locked. Try again later."},429,origin);
     const ch=await env.MEMORY_DB.prepare("SELECT challenge,expires_at,used FROM jarvis_auth_challenges WHERE challenge_id=? AND vault_id=?").bind(body.challenge_id,body.vault_id).first();
-    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<now)return json({error:"Recovery challenge expired. Start again."},400,origin);
+    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<=now)return json({error:"Recovery challenge expired. Start again."},400,origin);
     let valid=false;
     try{
      const decodeB64u=s=>{let v=s.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
@@ -129,7 +129,7 @@ export default {
     if(!row)return json({error:"Memory vault not found"},404,origin);
     if(Number(row.locked_until||0)>now)return json({error:"Memory vault is temporarily locked. Try again later."},429,origin);
     const ch=await env.MEMORY_DB.prepare("SELECT challenge,expires_at,used FROM jarvis_auth_challenges WHERE challenge_id=? AND vault_id=?").bind(body.challenge_id,body.vault_id).first();
-    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<now)return json({error:"Unlock challenge expired. Try again."},400,origin);
+    if(!ch||Number(ch.used)!==0||Number(ch.expires_at)<=now)return json({error:"Unlock challenge expired. Try again."},400,origin);
     let valid=false;
     try{
      const decodeB64u=s=>{let v=s.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
@@ -155,10 +155,17 @@ export default {
     if(!tokenMatch)return json({error:"Memory vault is locked. Enter your PIN."},401,origin);
     const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(tokenMatch[1]))),b=>b.toString(16).padStart(2,"0")).join("");
     const session=await env.MEMORY_DB.prepare("SELECT vault_id,expires_at FROM jarvis_sessions WHERE token_hash=?").bind(tokenHash).first();
-    if(!session||Number(session.expires_at)<now)return json({error:"Memory session expired. Unlock again."},401,origin);
+    if(!session||Number(session.expires_at)<=now)return json({error:"Memory session expired. Unlock again."},401,origin);
     if(path==="/memory/items/list"){
-     const result=await env.MEMORY_DB.prepare("SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=? ORDER BY updated_at DESC LIMIT 100").bind(session.vault_id).all();
-     return json({items:result.results||[]},200,origin);
+     const pageSize=body.page_size===undefined||body.page_size===null?100:body.page_size;
+     if(typeof pageSize!=="number"||!Number.isInteger(pageSize)||pageSize<1||pageSize>100)return json({error:"page_size must be an integer from 1 to 100"},400,origin);
+     let query="SELECT memory_id,encrypted_payload,iv,created_at,updated_at FROM jarvis_memories WHERE vault_id=?";
+     const binds=[session.vault_id];
+     if(body.cursor!==undefined&&body.cursor!==null){const cursor=body.cursor;if(!cursor||!Number.isSafeInteger(cursor.updated_at)||cursor.updated_at<0||typeof cursor.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(cursor.memory_id))return json({error:"Invalid memory pagination cursor"},400,origin);query+=" AND (updated_at<? OR (updated_at=? AND memory_id<?))";binds.push(cursor.updated_at,cursor.updated_at,cursor.memory_id);}
+     query+=" ORDER BY updated_at DESC,memory_id DESC LIMIT ?";binds.push(pageSize+1);
+     const result=await env.MEMORY_DB.prepare(query).bind(...binds).all();const rows=result.results||[],hasMore=rows.length>pageSize,items=hasMore?rows.slice(0,pageSize):rows,last=items[items.length-1];
+     const nextCursor=hasMore&&last?{updated_at:Number(last.updated_at),memory_id:last.memory_id}:null;
+     return json({items,next_cursor:nextCursor,page_size:pageSize},200,origin);
     }
     if(path==="/memory/items/save"){
      if(typeof body.encrypted_payload!=="string"||body.encrypted_payload.length<20||body.encrypted_payload.length>100000||!b64ok(body.iv))return json({error:"Invalid encrypted memory item"},400,origin);
