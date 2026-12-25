@@ -1636,7 +1636,7 @@ async function handleMessage(raw){
   if(friendRequest){
    friendConversation.push({role:"user",content:message},{role:"assistant",content:data.reply});
    friendConversation=friendConversation.slice(-FRIEND_HISTORY_LIMIT);
-   setStatus(data.provider==="gemini"?"FRIEND MODE · GEMINI BRAIN":"FRIEND MODE · GROQ FALLBACK");
+   setStatus((data.provider==="gemini"?"FRIEND MODE · GEMINI BRAIN":"FRIEND MODE · GROQ FALLBACK")+" · "+memoryNotice);
   }else{
    renderCollaborationStages(data.stages,data.reason||data.warning||data.geminiError||data.error||"",data.stageTimings);
    const verifiedDual=data.provider==="dual_ai"&&data.stages&&["gemini_draft","groq_draft","groq_review","gemini_review","final_synthesis"].every(key=>data.stages[key]==="completed");
@@ -1748,7 +1748,7 @@ document.getElementById("clear").onclick=()=>{
   const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
   return JSON.parse(dec.decode(plain));
  };
- const normalizeMemoryText=value=>String(value||"").normalize("NFKC").toLocaleLowerCase().replace(/[\\p{P}\\p{S}\\s]+/gu," ").trim();
+ const normalizeMemoryText=value=>String(value||"").normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\\s]+/gu," ").trim();
  const inspectMemorySave=async(title,content)=>{
   if(!activeDek||!sessionToken)throw new Error("Memory Vault is locked. Unlock it before saving or checking duplicates.");
   const wantedTitle=normalizeMemoryText(title),wantedContent=normalizeMemoryText(content);
@@ -1772,8 +1772,8 @@ document.getElementById("clear").onclick=()=>{
   const matches=await inspectMemorySave(title,content);
   if(!matches.length)return true;
   const exact=matches.filter(match=>match.exact),conflicts=matches.filter(match=>!match.exact);
-  const detail=[exact.length?"Possible duplicate(s): "+exact.map(match=>match.title).join(", "):"",conflicts.length?"Same-title different-content conflict(s): "+conflicts.map(match=>match.title).join(", "):""].filter(Boolean).join("\\n");
-  return confirm(detail+"\\n\\nSave another copy anyway? Existing memories will not be changed or deleted.");
+  const detail=[exact.length?"Possible duplicate(s): "+exact.map(match=>match.title).join(", "):"",conflicts.length?"Same-title different-content conflict(s): "+conflicts.map(match=>match.title).join(", "):""].filter(Boolean).join("\n");
+  return confirm(detail+"\n\nSave another copy anyway? Existing memories will not be changed or deleted.");
  };
  let memoryListCursor=null,memoryListLoading=false;
  const loadMemories=async(append=false)=>{
