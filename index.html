@@ -1210,12 +1210,16 @@ if(msg.toolCall?.functionCalls){
    else if(fc.name === "recall_memory"){
     const query=String(args.query||"").trim();
     if(!query)throw new Error("Memory search query is empty.");
-    if(!window.jarvisRecallMemories)throw new Error("Memory recall is unavailable in this app version.");
-    const recalled=await window.jarvisRecallMemories(query);
+    if(!memoryContextSharingEnabled){
+     responses.push({id:fc.id,name:fc.name,response:{success:false,status:"sharing_disabled",message:"Saved-memory sharing is OFF. Enable AI memory context sharing in Memory Power settings before retrieving saved memories into an AI conversation."}});
+    }else{
+     if(!window.jarvisRecallMemories)throw new Error("Memory recall is unavailable in this app version.");
+     const recalled=await window.jarvisRecallMemories(query);
     if(!recalled.available){
      responses.push({id:fc.id,name:fc.name,response:{success:false,message:recalled.error||"Memory vault is locked. Unlock Memory Power to recall saved memories."}});
     }else{
      responses.push({id:fc.id,name:fc.name,response:{success:true,count:recalled.memories.length,memories:recalled.memories,message:recalled.memories.length?"Relevant saved memories retrieved. Use them only when they help answer the user's request.":"No matching saved memories were found."}});
+    }
     }
    }
    else if(fc.name === "find_contact"){
@@ -1325,10 +1329,10 @@ if(msg.toolCall?.functionCalls){
     const projectRequest=String(args.request||"").trim();
     if(!projectRequest) throw new Error("Project request is empty.");
     let collaborationMessage=projectRequest;
-    if(window.jarvisRecallMemories){
+    if(memoryContextSharingEnabled&&window.jarvisRecallMemories){
      const recalled=await window.jarvisRecallMemories(projectRequest);
      if(recalled.available&&recalled.memories.length){
-      const context=recalled.memories.map(m=>"- "+m.title+": "+m.content).join("\n").slice(0,Math.max(0,3900-projectRequest.length));
+      const context=recalled.memories.map(m=>"- "+m.title+" ["+m.category+"]: "+m.content).join("\n").slice(0,Math.max(0,3900-projectRequest.length));
       if(context)collaborationMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
      }
     }
