@@ -23,7 +23,9 @@ function makeRows(count, vaultId = VAULT_A) {
     encrypted_payload: "x".repeat(24),
     iv: "abcdefghijklmnop",
     created_at: NOW - index,
-    updated_at: NOW - Math.floor(index / 2)
+    updated_at: NOW - Math.floor(index / 2),
+    memory_seq: index + 1,
+    deleted_seq: null
   }));
 }
 
@@ -40,21 +42,21 @@ function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600 } = {}) {
             const [hash] = this.values;
             return hash === TOKEN_HASH ? { vault_id: VAULT_A, expires_at: expiresAt } : null;
           }
+          if (this.sql.includes("FROM jarvis_memory_counters")) {
+            const [vaultId] = this.values;
+            const scoped = rows.filter((row) => row.vault_id === vaultId);
+            return scoped.length ? { last_seq: Math.max(...scoped.map((row) => row.memory_seq || 0)) } : null;
+          }
           return null;
         },
         async all() {
           if (!this.sql.includes("FROM jarvis_memories")) return { results: [] };
-          const [vaultId, ...rest] = this.values;
-          let selected = rows.filter((row) => row.vault_id === vaultId);
-          if (this.sql.includes("updated_at<?")) {
-            const [before, equal, id] = rest;
-            selected = selected.filter((row) =>
-              row.updated_at < before || (row.updated_at === equal && row.memory_id < id)
-            );
-          }
-          selected.sort((a, b) =>
-            b.updated_at - a.updated_at || b.memory_id.localeCompare(a.memory_id)
-          );
+          const [vaultId, snapshotSeq, deletedBoundary, lastSeq] = this.values;
+          let selected = rows.filter((row) => row.vault_id === vaultId
+            && Number(row.memory_seq || 0) <= snapshotSeq
+            && (row.deleted_seq == null || Number(row.deleted_seq) > deletedBoundary));
+          if (this.sql.includes("memory_seq<?")) selected = selected.filter((row) => Number(row.memory_seq) < lastSeq);
+          selected.sort((a, b) => Number(b.memory_seq) - Number(a.memory_seq));
           const limit = this.values[this.values.length - 1];
           statements.push({ sql: this.sql, values: [...this.values] });
           return { results: selected.slice(0, limit) };
