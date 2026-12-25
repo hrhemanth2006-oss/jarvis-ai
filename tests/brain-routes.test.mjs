@@ -8,7 +8,7 @@ function makeDb() {
   return {
     statements,
     prepare(sql) {
-      statements.push(sql);
+      statements.push({ sql, values: null });
       return {
         bind(...values) {
           return {
@@ -52,7 +52,7 @@ test("chat uses Gemini as the only provider even when Groq is configured", async
     const response = await worker.fetch(makeRequest("/chat", { message: "ನಮಸ್ಕಾರ" }), {
       GEMINI_API_KEY: "gemini-test-key",
       GROQ_API_KEY: "groq-test-key",
-      MEMORY_DB: makeDb()
+      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 200);
@@ -76,7 +76,7 @@ test("Friend Mode does not fall back to Groq when Gemini fails", async () => {
     const response = await worker.fetch(makeRequest("/friend-chat", { message: "ನನ್ನ ಜೊತೆ ಮಾತಾಡು" }), {
       GEMINI_API_KEY: "gemini-test-key",
       GROQ_API_KEY: "groq-test-key",
-      MEMORY_DB: makeDb()
+      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 503);
@@ -103,7 +103,7 @@ test("daily Gemini free-tier quota is not retried and is reported explicitly", a
     const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
       GEMINI_API_KEY: "gemini-test-key",
       GROQ_API_KEY: "groq-test-key",
-      MEMORY_DB: makeDb()
+      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 429);
@@ -127,7 +127,7 @@ test("Kannada news query selects Kannada RSS feeds", async () => {
   try {
     const response = await worker.fetch(makeRequest("/news", { query: "ಕರ್ನಾಟಕ ಸುದ್ದಿ" }), {
       GEMINI_API_KEY: "gemini-test-key",
-      MEMORY_DB: makeDb()
+      MEMORY_DB: makeDb(),\n      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
     assert.equal(response.status, 200);
@@ -159,6 +159,64 @@ test("rate limiter fails closed without exposing internal D1 errors", async () =
     assert.equal(response.status, 503);
     assert.equal(data.error, "AI request protection failed closed");
     assert.equal("details" in data, false);
+    assert.equal(providerCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});\n
+test("rate-limit buckets use keyed hashes and combine the root and chat aliases", async () => {
+  const originalFetch = globalThis.fetch;
+  const db = makeDb();
+  globalThis.fetch = async () => Response.json({
+    candidates: [{ content: { parts: [{ text: "ok" }] } }]
+  });
+  const env = {
+    GEMINI_API_KEY: "gemini-test-key",
+    MEMORY_DB: db,
+    MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+  };
+  try {
+    const rootResponse = await worker.fetch(makeRequest("/", { message: "Hello" }), env);
+    const chatResponse = await worker.fetch(makeRequest("/chat", { message: "Hello" }), env);
+    assert.equal(rootResponse.status, 200);
+    assert.equal(chatResponse.status, 200);
+    const inserts = db.statements.filter(item => item.sql.startsWith("INSERT INTO jarvis_api_rate_limits"));
+    assert.equal(inserts.length, 2);
+    assert.equal(inserts[0].values[0], inserts[1].values[0]);
+    assert.match(inserts[0].values[0], /^\/chat:[a-f0-9]{64}:\d+$/);
+    assert.equal(inserts[0].values[0].includes("203.0.113.9"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("rate limiter fails closed when the HMAC secret or trusted client IP is absent", async () => {
+  const originalFetch = globalThis.fetch;
+  let providerCalled = false;
+  globalThis.fetch = async () => {
+    providerCalled = true;
+    return Response.json({ candidates: [{ content: { parts: [{ text: "unexpected" }] } }] });
+  };
+  try {
+    const missingSecret = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb()
+    });
+    assert.equal(missingSecret.status, 503);
+    const noIpRequest = new Request("https://jarvis-test.example/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Origin": "https://hrhemanth2006-oss.github.io"
+      },
+      body: JSON.stringify({ message: "Hello" })
+    });
+    const missingIp = await worker.fetch(noIpRequest, {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    assert.equal(missingIp.status, 503);
     assert.equal(providerCalled, false);
   } finally {
     globalThis.fetch = originalFetch;
