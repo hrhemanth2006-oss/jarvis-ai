@@ -40,7 +40,7 @@ test("approval UI reports disabled-agent blocks and never offers policy enableme
 });
 
 test("both inline JavaScript blocks parse without syntax errors", () => {
-  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(match => match[1]);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
   assert.equal(scripts.length, 2);
   for (const source of scripts) new Script(source);
 });
