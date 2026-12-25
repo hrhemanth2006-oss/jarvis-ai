@@ -1602,13 +1602,17 @@ async function handleMessage(raw){
  setStatus(friendModeEnabled?"JARVIS FRIEND MODE · THINKING...":"JARVIS DUAL AI · THINKING...");
  try{
   let requestMessage=message;
+  let memoryNotice="Memory context: unavailable.";
   if(window.jarvisRecallMemories){
    const recalled=await window.jarvisRecallMemories(message);
    if(recalled.available&&recalled.memories.length){
-    const context=recalled.memories.map(m=>"- "+m.title+": "+m.content).join("\n").slice(0,Math.max(0,3000-message.length));
-    if(context)requestMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
-   }
+    const context=recalled.memories.map(m=>"- "+m.title+" ["+m.category+"]: "+m.content).join("\n").slice(0,Math.max(0,3000-message.length));
+    if(context){requestMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;memoryNotice="Memory context: "+recalled.memories.length+" saved item(s) included in the AI request.";}
+    else memoryNotice="Memory context: no usable matches.";
+   }else if(recalled.status==="no_matches"||recalled.status==="no_query")memoryNotice="Memory context: no matching saved memories.";
+   else memoryNotice="Memory context: "+(recalled.status==="vault_locked"?"Vault locked; answered without saved memories.":"Recall unavailable; answered without saved memories.")+" "+String(recalled.error||"").slice(0,120);
   }
+  setStatus(memoryNotice);
   const friendRequest=friendModeEnabled;
   const requestController=new AbortController();
   const requestLimit=friendRequest?45000:120000;
@@ -1744,6 +1748,33 @@ document.getElementById("clear").onclick=()=>{
   const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
   return JSON.parse(dec.decode(plain));
  };
+ const normalizeMemoryText=value=>String(value||"").normalize("NFKC").toLocaleLowerCase().replace(/[\\p{P}\\p{S}\\s]+/gu," ").trim();
+ const inspectMemorySave=async(title,content)=>{
+  if(!activeDek||!sessionToken)throw new Error("Memory Vault is locked. Unlock it before saving or checking duplicates.");
+  const wantedTitle=normalizeMemoryText(title),wantedContent=normalizeMemoryText(content);
+  let cursor=null,pagesRead=0;const matches=[];
+  do{
+   const payload={page_size:100};if(cursor)payload.cursor=cursor;
+   const page=await request("items/list",payload,sessionToken);
+   for(const item of page.items||[]){
+    let record;
+    try{record=await decryptRecord(item);}
+    catch(error){throw new Error("Duplicate check stopped because an existing encrypted memory could not be read. No new memory was saved.");}
+    const existingTitle=normalizeMemoryText(record.title),existingContent=normalizeMemoryText(record.content);
+    if(existingContent===wantedContent||(wantedTitle&&existingTitle===wantedTitle))matches.push({title:String(record.title||"Untitled memory"),exact:existingContent===wantedContent});
+   }
+   cursor=page.next_cursor||null;pagesRead++;
+  }while(cursor&&pagesRead<50);
+  if(cursor)throw new Error("Duplicate check reached the 5,000-record safety limit. No new memory was saved; review the vault first.");
+  return matches;
+ };
+ const confirmMemorySave=async(title,content)=>{
+  const matches=await inspectMemorySave(title,content);
+  if(!matches.length)return true;
+  const exact=matches.filter(match=>match.exact),conflicts=matches.filter(match=>!match.exact);
+  const detail=[exact.length?"Possible duplicate(s): "+exact.map(match=>match.title).join(", "):"",conflicts.length?"Same-title different-content conflict(s): "+conflicts.map(match=>match.title).join(", "):""].filter(Boolean).join("\\n");
+  return confirm(detail+"\\n\\nSave another copy anyway? Existing memories will not be changed or deleted.");
+ };
  let memoryListCursor=null,memoryListLoading=false;
  const loadMemories=async(append=false)=>{
   if(!sessionToken||!activeDek)return;
@@ -1842,11 +1873,11 @@ document.getElementById("clear").onclick=()=>{
   return [...expanded].filter(word=>word.length>=2&&!memoryStopWords.has(word));
  };
  const recallMemories=async query=>{
-  if(!activeDek||!sessionToken)return {available:false,memories:[],error:"Memory vault is locked. Unlock Memory Power to recall saved memories."};
+  if(!activeDek||!sessionToken)return {available:false,status:"vault_locked",memories:[],error:"Memory Vault is locked. Unlock Memory Power to recall saved memories."};
   const queryText=String(query||"").trim();
   const queryWords=expandMemoryQuery(memoryTokens(queryText));
   const rawQueryWords=memoryTokens(queryText).filter(word=>!memoryStopWords.has(word));
-  if(!queryWords.length)return {available:true,memories:[]};
+  if(!queryWords.length)return {available:true,status:"no_query",memories:[]};
   try{
    const ranked=[];let cursor=null,pagesRead=0;
    do{
@@ -1872,10 +1903,10 @@ document.getElementById("clear").onclick=()=>{
     const title=item.title.slice(0,100),content=item.content.slice(0,Math.min(700,remaining));
     memories.push({title,content,category:item.category});remaining-=title.length+content.length;
    }
-   return {available:true,memories};
+   return {available:true,status:memories.length?"ok":"no_matches",memories};
   }catch(error){
    if(/session|locked|expired/i.test(error.message||""))lockVault();
-   return {available:false,memories:[],error:error.message||"Memory recall failed."};
+   return {available:false,status:"recall_failed",memories:[],error:error.message||"Memory recall failed."};
   }
  };
  window.jarvisRecallMemories=recallMemories;
@@ -1929,7 +1960,7 @@ document.getElementById("clear").onclick=()=>{
   const title=$("suggestedMemoryTitle").value.trim(),content=$("suggestedMemoryContent").value.trim();
   if(!content){status.textContent="Review the suggested memory before saving.";return;}
   $("approveMemorySuggestion").disabled=true;status.textContent="Encrypting approved memory…";
-  try{const encrypted=await encryptRecord({title,content,category:normalizeMemoryCategory($("suggestedMemoryCategory").value),saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";$("suggestedMemoryCategory").value="semantic";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
+  try{if(!await confirmMemorySave(title,content)){status.textContent="Save cancelled. Existing memories were kept.";return;}const encrypted=await encryptRecord({title,content,category:normalizeMemoryCategory($("suggestedMemoryCategory").value),saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memorySuggestion").classList.add("memory-hidden");$("suggestedMemoryTitle").value="";$("suggestedMemoryContent").value="";$("suggestedMemoryCategory").value="semantic";status.textContent="Approved memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Could not save suggestion: "+error.message;}
   finally{$("approveMemorySuggestion").disabled=false;}
  };
@@ -1937,7 +1968,7 @@ document.getElementById("clear").onclick=()=>{
   const title=$("memoryNoteTitle").value.trim(),content=$("memoryNoteContent").value.trim(),selectedCategory=$("memoryNoteCategory").value,category=selectedCategory==="auto"?inferMemoryCategory(title,content):normalizeMemoryCategory(selectedCategory);
   if(!content){status.textContent="Enter some memory text first.";return;}
   $("saveMemoryNote").disabled=true;status.textContent="Encrypting and saving memory…";
-  try{const encrypted=await encryptRecord({title,content,category,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";$("memoryNoteCategory").value="auto";status.textContent="Memory encrypted and saved.";await loadMemories();}
+  try{if(!await confirmMemorySave(title,content)){status.textContent="Save cancelled. Existing memories were kept.";return;}const encrypted=await encryptRecord({title,content,category,saved_at:new Date().toISOString()});await request("items/save",encrypted,sessionToken);$("memoryNoteTitle").value="";$("memoryNoteContent").value="";$("memoryNoteCategory").value="auto";status.textContent="Memory encrypted and saved.";await loadMemories();}
   catch(error){status.textContent="Save failed: "+error.message;}
   finally{$("saveMemoryNote").disabled=false;}
  };
