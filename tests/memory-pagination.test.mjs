@@ -1,0 +1,228 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../worker.js";
+import { webcrypto } from "node:crypto";
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+const TOKEN = "a".repeat(64);
+const TOKEN_HASH = await sha256(TOKEN);
+const VAULT_A = "a".repeat(64);
+const VAULT_B = "b".repeat(64);
+const NOW = Math.floor(Date.now() / 1000);
+
+async function sha256(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function makeRows(count, vaultId = VAULT_A) {
+  return Array.from({ length: count }, (_, index) => ({
+    memory_id: index.toString(16).padStart(8, "0") + "-0000-4000-8000-" + index.toString(16).padStart(12, "0"),
+    vault_id: vaultId,
+    encrypted_payload: "x".repeat(24),
+    iv: "abcdefghijklmnop",
+    created_at: NOW - index,
+    updated_at: NOW - Math.floor(index / 2)
+  }));
+}
+
+function makeEnv({ rows = makeRows(5), expiresAt = NOW + 3600 } = {}) {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (this.sql.includes("FROM jarvis_sessions")) {
+            const [hash] = this.values;
+            return hash === TOKEN_HASH ? { vault_id: VAULT_A, expires_at: expiresAt } : null;
+          }
+          return null;
+        },
+        async all() {
+          if (!this.sql.includes("FROM jarvis_memories")) return { results: [] };
+          const [vaultId, ...rest] = this.values;
+          let selected = rows.filter((row) => row.vault_id === vaultId);
+          if (this.sql.includes("updated_at<?")) {
+            const [before, equal, id] = rest;
+            selected = selected.filter((row) =>
+              row.updated_at < before || (row.updated_at === equal && row.memory_id < id)
+            );
+          }
+          selected.sort((a, b) =>
+            b.updated_at - a.updated_at || b.memory_id.localeCompare(a.memory_id)
+          );
+          const limit = this.values[this.values.length - 1];
+          statements.push({ sql: this.sql, values: [...this.values] });
+          return { results: selected.slice(0, limit) };
+        }
+      };
+      return statement;
+    }
+  };
+  return { MEMORY_DB: db, __rows: rows, __statements: statements };
+}
+
+async function call(env, body = {}, authorization = "Bearer " + TOKEN) {
+  const headers = { "Content-Type": "application/json" };
+  if (authorization !== null) headers.Authorization = authorization;
+  const request = new Request("https://jarvis.test/memory/items/list", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body)
+  });
+  return worker.fetch(request, env);
+}
+
+async function json(response) {
+  return response.json();
+}
+
+test("01 rejects missing bearer token", async () => {
+  const response = await call(makeEnv(), {}, null);
+  assert.equal(response.status, 401);
+});
+
+test("02 rejects malformed bearer token", async () => {
+  const response = await call(makeEnv(), {}, "Bearer not-a-token");
+  assert.equal(response.status, 401);
+});
+
+test("03 rejects a session whose token hash is unknown", async () => {
+  const response = await call(makeEnv(), {}, "Bearer " + "c".repeat(64));
+  assert.equal(response.status, 401);
+});
+
+test("04 rejects an expired session", async () => {
+  const response = await call(makeEnv({ expiresAt: NOW - 1 }));
+  assert.equal(response.status, 401);
+});
+
+test("05 rejects page_size zero", async () => {
+  const response = await call(makeEnv(), { page_size: 0 });
+  assert.equal(response.status, 400);
+});
+
+test("06 rejects negative page_size", async () => {
+  const response = await call(makeEnv(), { page_size: -1 });
+  assert.equal(response.status, 400);
+});
+
+test("07 rejects page_size above 100", async () => {
+  const response = await call(makeEnv(), { page_size: 101 });
+  assert.equal(response.status, 400);
+});
+
+test("08 rejects fractional page_size", async () => {
+  const response = await call(makeEnv(), { page_size: 1.5 });
+  assert.equal(response.status, 400);
+});
+
+test("09 rejects string page_size", async () => {
+  const response = await call(makeEnv(), { page_size: "10" });
+  assert.equal(response.status, 400);
+});
+
+test("10 accepts page_size one", async () => {
+  const payload = await json(await call(makeEnv(), { page_size: 1 }));
+  assert.equal(payload.items.length, 1);
+});
+
+test("11 accepts page_size one hundred", async () => {
+  const payload = await json(await call(makeEnv({ rows: makeRows(120) }), { page_size: 100 }));
+  assert.equal(payload.items.length, 100);
+  assert.ok(payload.next_cursor);
+});
+
+test("12 defaults page_size to one hundred", async () => {
+  const payload = await json(await call(makeEnv({ rows: makeRows(120) })));
+  assert.equal(payload.page_size, 100);
+  assert.equal(payload.items.length, 100);
+});
+
+test("13 returns an empty page for an empty vault", async () => {
+  const payload = await json(await call(makeEnv({ rows: [] })));
+  assert.deepEqual(payload.items, []);
+  assert.equal(payload.next_cursor, null);
+});
+
+test("14 accepts an explicit null cursor as the first page", async () => {
+  const payload = await json(await call(makeEnv(), { cursor: null }));
+  assert.equal(payload.items.length, 5);
+});
+
+test("15 rejects a non-object cursor", async () => {
+  const response = await call(makeEnv(), { cursor: "bad" });
+  assert.equal(response.status, 400);
+});
+
+test("16 rejects a cursor with a negative updated_at", async () => {
+  const response = await call(makeEnv(), { cursor: { updated_at: -1, memory_id: "00000000-0000-4000-8000-000000000001" } });
+  assert.equal(response.status, 400);
+});
+
+test("17 rejects a fractional cursor timestamp", async () => {
+  const response = await call(makeEnv(), { cursor: { updated_at: 1.25, memory_id: "00000000-0000-4000-8000-000000000001" } });
+  assert.equal(response.status, 400);
+});
+
+test("18 rejects an unsafe cursor timestamp", async () => {
+  const response = await call(makeEnv(), { cursor: { updated_at: Number.MAX_SAFE_INTEGER + 1, memory_id: "00000000-0000-4000-8000-000000000001" } });
+  assert.equal(response.status, 400);
+});
+
+test("19 rejects a cursor missing memory_id", async () => {
+  const response = await call(makeEnv(), { cursor: { updated_at: NOW } });
+  assert.equal(response.status, 400);
+});
+
+test("20 rejects a malformed cursor memory_id", async () => {
+  const response = await call(makeEnv(), { cursor: { updated_at: NOW, memory_id: "not-a-uuid" } });
+  assert.equal(response.status, 400);
+});
+
+test("21 orders equal timestamps deterministically by memory_id descending", async () => {
+  const rows = [
+    { ...makeRows(1)[0], memory_id: "00000000-0000-4000-8000-000000000001", updated_at: NOW },
+    { ...makeRows(1)[0], memory_id: "00000000-0000-4000-8000-000000000002", updated_at: NOW }
+  ];
+  const payload = await json(await call(makeEnv({ rows }), { page_size: 10 }));
+  assert.deepEqual(payload.items.map((row) => row.memory_id), [
+    "00000000-0000-4000-8000-000000000002",
+    "00000000-0000-4000-8000-000000000001"
+  ]);
+});
+
+test("22 traverses multiple pages without duplicate IDs", async () => {
+  const env = makeEnv({ rows: makeRows(23) });
+  const seen = [];
+  let cursor = null;
+  do {
+    const body = { page_size: 4 };
+    if (cursor) body.cursor = cursor;
+    const payload = await json(await call(env, body));
+    seen.push(...payload.items.map((row) => row.memory_id));
+    cursor = payload.next_cursor;
+  } while (cursor);
+  assert.equal(seen.length, 23);
+  assert.equal(new Set(seen).size, 23);
+});
+
+test("23 does not return another vault's rows", async () => {
+  const rows = [...makeRows(3, VAULT_A), ...makeRows(4, VAULT_B)];
+  const payload = await json(await call(makeEnv({ rows }), { page_size: 20 }));
+  assert.equal(payload.items.length, 3);
+  assert.ok(payload.items.every((row) => row.vault_id === VAULT_A));
+});
+
+test("24 uses a vault-scoped keyset query and bounded LIMIT", async () => {
+  const env = makeEnv({ rows: makeRows(150) });
+  await call(env, { page_size: 100 });
+  const query = env.__statements.at(-1);
+  assert.match(query.sql, /WHERE vault_id=\?/);
+  assert.match(query.sql, /ORDER BY updated_at DESC,memory_id DESC LIMIT \?/);
+  assert.equal(query.values.at(-1), 101);
+});
