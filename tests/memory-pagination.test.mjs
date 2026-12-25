@@ -54,8 +54,8 @@ function makeEnv({ rows = makeRows(5), tombstones = [], expiresAt = NOW + 3600, 
           }
           if (this.sql.includes("FROM jarvis_memory_counters")) {
             const [vaultId] = this.values;
-            const scoped = rows.filter((row) => row.vault_id === vaultId);
-            return scoped.length ? { last_seq: Math.max(...scoped.map((row) => row.memory_seq || 0)) } : null;
+            const scoped = [...rows, ...tombstones].filter((row) => row.vault_id === vaultId);
+            return scoped.length ? { last_seq: Math.max(...scoped.flatMap((row) => [row.memory_seq || 0, row.deleted_seq || 0])) } : null;
           }
           return null;
         },
@@ -548,9 +548,10 @@ test("60 accepts a server cursor signing secret measured by UTF-8 byte length", 
 
 test("61 includes an archived legacy delete in a snapshot created before deletion", async () => {
   const rows = makeRows(4);
-  const archived = { ...rows[0], deleted_seq: 5 };
-  const env = makeEnv({ rows: rows.slice(1), tombstones: [archived] });
+  const env = makeEnv({ rows });
   const first = await json(await call(env, { page_size: 1 }));
+  const archived = { ...env.__rows.shift(), deleted_seq: 5 };
+  env.__tombstones.push(archived);
   const seen = [...first.items.map((row) => row.memory_id)];
   let cursor = first.next_cursor;
   while (cursor) {
