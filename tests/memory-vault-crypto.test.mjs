@@ -6,7 +6,9 @@ import { webcrypto } from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const VAULT = "a".repeat(64);
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = 1_700_000_000;
+// Freeze wall-clock seconds so lockout and session-expiry assertions cannot cross a second mid-test.
+Date.now = () => NOW * 1000;
 const B64 = "abcdefghijklmnop";
 const KEY = new Uint8Array(32).fill(7);
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
