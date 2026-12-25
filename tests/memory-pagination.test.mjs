@@ -266,7 +266,7 @@ test("27 snapshot excludes a record tombstoned before the first page", async () 
 test("28 rejects a tampered snapshot cursor", async () => {
   const env = makeEnv({ rows: makeRows(150) });
   const first = await json(await call(env, { page_size: 100 }));
-  const cursor = { ...first.next_cursor, snapshot_token: first.next_cursor.snapshot_token.slice(0, -1) + "A" };
+  const token = first.next_cursor.snapshot_token;\n  const cursor = { ...first.next_cursor, snapshot_token: (token[0] === "A" ? "B" : "A") + token.slice(1) };
   const response = await call(env, { page_size: 100, cursor });
   assert.equal(response.status, 400);
 });
