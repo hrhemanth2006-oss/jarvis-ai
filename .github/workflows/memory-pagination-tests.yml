@@ -1,0 +1,33 @@
+name: Memory Pagination Tests
+
+on:
+  pull_request:
+    paths:
+      - "worker.js"
+      - "tests/memory-pagination.test.mjs"
+      - ".github/workflows/memory-pagination-tests.yml"
+  push:
+    branches:
+      - main
+      - upgrade/memory-pagination-recall
+    paths:
+      - "worker.js"
+      - "tests/memory-pagination.test.mjs"
+      - ".github/workflows/memory-pagination-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  memory-pagination:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run memory pagination tests
+        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs
