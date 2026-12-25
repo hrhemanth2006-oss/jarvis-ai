@@ -549,6 +549,7 @@ export default {
       let retryMs=0;
       if(retryHeader&&/^\d+(?:\.\d+)?$/.test(retryHeader))retryMs=Number(retryHeader)*1000;
       else if(retryHeader){const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryMs=Math.max(0,retryDate-Date.now());}
+      if(retryMs>1500)return json({error:"Gemini request temporarily rate limited",details:detail,provider:"gemini",quota_exhausted:false,retryable:true,retry_after_seconds:Math.ceil(retryMs/1000)},429,origin);
       await new Promise(resolve=>setTimeout(resolve,Math.min(1500,Math.max(300,retryMs,500+Math.floor(Math.random()*301)))));
      }catch(error){
       lastError=error?.name==="AbortError"?"Gemini request timed out after 20 seconds":(error?.message||String(error));
