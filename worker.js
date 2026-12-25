@@ -19,7 +19,7 @@ async function verifyMemoryCursor(token, cursorSecret) {
   const decode=value=>{let v=value.replace(/-/g,"+").replace(/_/g,"/");v+="=".repeat((4-v.length%4)%4);return Uint8Array.from(atob(v),c=>c.charCodeAt(0));};
   if(!await crypto.subtle.verify("HMAC",key,decode(parts[1]),new TextEncoder().encode(parts[0])))return null;
   const parsed=JSON.parse(new TextDecoder().decode(decode(parts[0])));
-  if(!parsed||parsed.v!==2||typeof parsed.vault_id!=="string"||!Number.isSafeInteger(parsed.snapshot_seq)||parsed.snapshot_seq<0||!Number.isSafeInteger(parsed.last_memory_seq)||parsed.last_memory_seq<0||parsed.last_memory_seq>parsed.snapshot_seq||typeof parsed.last_memory_id!=="string"||!Number.isSafeInteger(parsed.expires_at))return null;
+  if(!parsed||parsed.v!==2||typeof parsed.vault_id!=="string"||!Number.isSafeInteger(parsed.snapshot_seq)||parsed.snapshot_seq<0||!Number.isSafeInteger(parsed.last_memory_seq)||parsed.last_memory_seq<0||parsed.last_memory_seq>parsed.snapshot_seq||typeof parsed.last_memory_id!=="string"||!Number.isSafeInteger(parsed.expires_at)||typeof parsed.session_token_hash!=="string"||!/^[a-f0-9]{64}$/.test(parsed.session_token_hash))return null;
   return parsed;
  }catch(_){return null;}
 }
@@ -188,7 +188,7 @@ export default {
       if(!cursor||typeof cursor!=="object"||Array.isArray(cursor)||typeof cursor.memory_id!=="string"||!/^[0-9a-f-]{36}$/i.test(cursor.memory_id))return json({error:"Invalid memory pagination cursor"},400,origin);
       if(typeof cursor.snapshot_token==="string"){
        const verified=await verifyMemoryCursor(cursor.snapshot_token,cursorSecret);
-       if(!verified||verified.vault_id!==session.vault_id||verified.expires_at!==Number(session.expires_at)||verified.expires_at<=now||verified.last_memory_id!==cursor.memory_id)return json({error:"Memory pagination cursor is invalid or expired. Reload the memory list."},400,origin);
+       if(!verified||verified.vault_id!==session.vault_id||verified.session_token_hash!==tokenHash||verified.expires_at!==Number(session.expires_at)||verified.expires_at<=now||verified.last_memory_id!==cursor.memory_id)return json({error:"Memory pagination cursor is invalid or expired. Reload the memory list."},400,origin);
        snapshotSeq=verified.snapshot_seq;lastMemorySeq=verified.last_memory_seq;
       }else{
        if(!Number.isSafeInteger(cursor.updated_at)||cursor.updated_at<0)return json({error:"Invalid legacy memory pagination cursor"},400,origin);
@@ -208,7 +208,7 @@ export default {
      const hasMore=rows.length>pageSize,items=hasMore?rows.slice(0,pageSize):rows,last=items[items.length-1];
      let nextCursor=null;
      if(hasMore&&last){
-      const cursorPayload={v:2,vault_id:session.vault_id,snapshot_seq:snapshotSeq,last_memory_seq:Number(last.memory_seq),last_memory_id:last.memory_id,expires_at:Number(session.expires_at)};
+      const cursorPayload={v:2,vault_id:session.vault_id,session_token_hash:tokenHash,snapshot_seq:snapshotSeq,last_memory_seq:Number(last.memory_seq),last_memory_id:last.memory_id,expires_at:Number(session.expires_at)};
       nextCursor={updated_at:Number(last.updated_at),memory_id:last.memory_id,snapshot_token:await signMemoryCursor(cursorPayload,cursorSecret)};
      }
      return json({items,next_cursor:nextCursor,page_size:pageSize,consistency:"snapshot"},200,origin);
