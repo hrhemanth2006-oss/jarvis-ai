@@ -14,7 +14,7 @@ const CURSOR_SECRET = "jarvis-test-memory-cursor-secret-32-bytes";
 
 
 async function makeSignedCursor(payload, secret = CURSOR_SECRET) {
-  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const encoded = Buffer.from(JSON.stringify({ session_token_hash: TOKEN_HASH, ...payload })).toString("base64url");
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
   return encoded + "." + Buffer.from(signature).toString("base64url");
