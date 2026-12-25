@@ -200,7 +200,7 @@ export default {
       const counter=await env.MEMORY_DB.prepare("SELECT last_seq FROM jarvis_memory_counters WHERE vault_id=?").bind(session.vault_id).first();
       snapshotSeq=counter?Number(counter.last_seq):0;
      }
-     let query="SELECT memory_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq FROM (SELECT memory_id,vault_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq FROM jarvis_memories WHERE vault_id=? UNION ALL SELECT memory_id,vault_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq FROM jarvis_memory_tombstones WHERE vault_id=?) WHERE memory_seq<=? AND (deleted_seq IS NULL OR deleted_seq>?)";
+     let query="SELECT memory_id,encrypted_payload,iv,created_at,updated_at,memory_seq FROM (SELECT memory_id,vault_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq FROM jarvis_memories WHERE vault_id=? UNION ALL SELECT memory_id,vault_id,encrypted_payload,iv,created_at,updated_at,memory_seq,deleted_seq FROM jarvis_memory_tombstones WHERE vault_id=?) WHERE memory_seq<=? AND (deleted_seq IS NULL OR deleted_seq>?)";
      const binds=[session.vault_id,session.vault_id,snapshotSeq,snapshotSeq];
      if(lastMemorySeq!==null){query+=" AND memory_seq<?";binds.push(lastMemorySeq);}
      query+=" ORDER BY memory_seq DESC LIMIT ?";binds.push(pageSize+1);
