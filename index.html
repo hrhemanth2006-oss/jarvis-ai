@@ -1218,7 +1218,7 @@ if(msg.toolCall?.functionCalls){
     if(!recalled.available){
      responses.push({id:fc.id,name:fc.name,response:{success:false,message:recalled.error||"Memory vault is locked. Unlock Memory Power to recall saved memories."}});
     }else{
-     responses.push({id:fc.id,name:fc.name,response:{success:true,count:recalled.memories.length,memories:recalled.memories,message:recalled.memories.length?"Relevant saved memories retrieved. Use them only when they help answer the user's request.":"No matching saved memories were found."}});
+     responses.push({id:fc.id,name:fc.name,response:{success:true,count:recalled.memories.length,memories:recalled.memories,message:recalled.truncated?"Memory recall reached the 5,000-record safety limit; these results may be incomplete.":recalled.memories.length?"Relevant saved memories retrieved. Use them only when they help answer the user's request.":"No matching saved memories were found."}});
     }
     }
    }
@@ -1647,7 +1647,7 @@ async function handleMessage(raw){
    const recalled=await window.jarvisRecallMemories(message);
    if(recalled.available&&recalled.memories.length){
     const context=recalled.memories.map(m=>"- "+m.title+" ["+m.category+"]: "+m.content).join("\n").slice(0,Math.max(0,3000-message.length));
-    if(context){requestMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;memoryNotice="Memory context sharing ON: "+recalled.memories.length+" saved item(s) included in the AI request.";}
+    if(context){requestMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;memoryNotice="Memory context sharing ON: "+recalled.memories.length+" saved item(s) included in the AI request."+(recalled.truncated?" Recall scan reached the 5,000-record safety limit; matches may be incomplete.":"");}
     else memoryNotice="Memory context sharing ON: no usable matches.";
    }else if(recalled.status==="no_matches"||recalled.status==="no_query")memoryNotice="Memory context sharing ON: no matching saved memories.";
    else memoryNotice="Memory context sharing ON: "+(recalled.status==="vault_locked"?"Vault locked; answered without saved memories.":"Recall unavailable; answered without saved memories.")+" "+String(recalled.error||"").slice(0,120);
@@ -1738,7 +1738,7 @@ document.getElementById("clear").onclick=()=>{
  const hmac=async(keyBytes,message)=>{const key=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]);return new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(message)));};
  const aesKey=raw=>crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
  const wrap=async(raw,plain)=>{const iv=random(12),key=await aesKey(raw),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);return {wrapped:b64u(cipher),iv:b64u(iv)};};
- const request=async(path,payload,token)=>{const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;const response=await fetch(api+path,{method:"POST",headers,body:JSON.stringify(payload||{})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Memory service error ("+response.status+")");return data;};
+ const request=async(path,payload,token)=>{const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;const response=await fetch(api+path,{method:"POST",headers,body:JSON.stringify(payload||{})});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||"Memory service error ("+response.status+")");error.status=response.status;error.code=String(data.error||data.code||"");throw error;}return data;};
  const showUnlock=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.remove("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showLink=()=>{link.classList.remove("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
@@ -1878,7 +1878,13 @@ document.getElementById("clear").onclick=()=>{
    }else if(!list.children.length){list.textContent="No readable saved memories found.";}
   }catch(error){
    if(!append)list.textContent="Could not load memories: "+error.message;
-   else{
+   else if(error.status===400){
+    memoryListCursor=null;
+    const warning=document.createElement("p");warning.textContent="This memory snapshot cursor is invalid or expired. Restart the list to create a fresh snapshot. Already loaded entries remain visible until you restart.";list.append(warning);
+    const restart=document.createElement("button");restart.type="button";restart.textContent="RESTART MEMORY LIST";restart.dataset.memoryRestart="true";
+    restart.addEventListener("click",async()=>{restart.disabled=true;restart.textContent="RESTARTING…";await loadMemories(false);});
+    list.append(restart);
+   }else{
     const warning=document.createElement("p");warning.textContent="Could not load the next page: "+error.message;list.append(warning);
     if(memoryListCursor&&!list.querySelector("[data-memory-load-more]")){
      const retry=document.createElement("button");retry.type="button";retry.textContent="RETRY LOADING MEMORIES";retry.dataset.memoryLoadMore="true";
@@ -1886,7 +1892,7 @@ document.getElementById("clear").onclick=()=>{
      list.append(retry);
     }
    }
-   if(/session|locked|expired/i.test(error.message||""))lockVault();
+   if(error.status===401||/session|locked|expired/i.test(error.message||""))lockVault();
   }finally{memoryListLoading=false;}
  };
  const MEMORY_CATEGORIES=["working","episodic","semantic","procedural"];
@@ -1952,7 +1958,8 @@ document.getElementById("clear").onclick=()=>{
     const title=item.title.slice(0,100),content=item.content.slice(0,Math.min(700,remaining));
     memories.push({title,content,category:item.category});remaining-=title.length+content.length;
    }
-   return {available:true,status:memories.length?"ok":"no_matches",memories};
+   const truncated=Boolean(cursor);
+   return {available:true,status:truncated?"truncated":memories.length?"ok":"no_matches",memories,truncated,pages_read:pagesRead,error:truncated?"Memory recall reached the 5,000-record safety limit. Results may be incomplete.":undefined};
   }catch(error){
    if(/session|locked|expired/i.test(error.message||""))lockVault();
    return {available:false,status:"recall_failed",memories:[],error:error.message||"Memory recall failed."};
