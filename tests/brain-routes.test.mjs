@@ -704,7 +704,7 @@ test("Gemini model-access diagnostic verifies key and model without generating c
     assert.deepEqual(data.supported_generation_methods, ["generateContent", "countTokens"]);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].method, "GET");
-    assert.match(calls[0].url, /\/v1beta\/models\/gemini-3\.8-flash$/);
+    assert.match(calls[0].url, /\/v1beta\/models\/gemini-3\.5-flash-lite$/);
     assert.equal(calls[0].headers["x-goog-api-key"], "gemini-test-key");
     assert.equal("contents" in JSON.parse(calls[0].body || "{}"), false);
   } finally {
