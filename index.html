@@ -1899,7 +1899,8 @@ document.getElementById("clear").onclick=()=>{
     });
     links.append(button);
    }
-   renderTextList(conflicts,dashboard.conflicts,item=>"REVIEW · "+item.title+" · "+item.versions+" different versions. Nothing was overwritten.", "No same-title content conflicts found in the loaded records.");
+   const reviewItems=[...dashboard.conflicts.map(item=>({kind:"conflict",title:item.title,detail:item.versions+" different contents"})),...dashboard.versionHistory.map(item=>({kind:"history",title:item.versions[item.versions.length-1].title,detail:item.count+" preserved versions · latest v"+item.latestVersion}))];
+   renderTextList(conflicts,reviewItems,item=>(item.kind==="history"?"VERSION HISTORY · ":"REVIEW CONFLICT · ")+item.title+" · "+item.detail,"No memory conflicts or saved version histories found in the loaded records.");
   }catch(error){
    stats.textContent="Memory intelligence unavailable: "+String(error.message||error).slice(0,120);
   }
@@ -1922,7 +1923,7 @@ document.getElementById("clear").onclick=()=>{
     try{
      const record=await decryptRecord(item),category=normalizeMemoryCategory(record.category||inferMemoryCategory(record.title,record.content)),card=document.createElement("div");card.className="panel corner";card.dataset.memoryId=item.memory_id;
      if(!memoryIntelligenceRecords.some(existing=>existing.memory_id===item.memory_id)){
-      memoryIntelligenceRecords.push({memory_id:item.memory_id,title:String(record.title||"Untitled memory"),content:String(record.content||""),category,record_type:String(record.record_type||""),source:String(record.source||""),created_at:Number(item.created_at)||0,updated_at:Number(item.updated_at)||0,saved_at:String(record.saved_at||"")});
+      memoryIntelligenceRecords.push({memory_id:item.memory_id,title:String(record.title||"Untitled memory"),content:String(record.content||""),category,record_type:String(record.record_type||""),source:String(record.source||""),version_group_id:String(record.version_group_id||""),version_number:Number(record.version_number)||1,previous_memory_id:String(record.previous_memory_id||""),created_at:Number(item.created_at)||0,updated_at:Number(item.updated_at)||0,saved_at:String(record.saved_at||"")});
      }
      const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
      const body=document.createElement("p");body.textContent=record.content||"";
