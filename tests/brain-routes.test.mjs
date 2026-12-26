@@ -47,6 +47,9 @@ test("chat uses Gemini as the only provider even when Groq is configured", async
     calls.push(String(url));
     assert.match(String(url), /generativelanguage\.googleapis\.com/);
     assert.equal(options.headers["x-goog-api-key"], "gemini-test-key");
+    const payload = JSON.parse(options.body);
+    assert.deepEqual(payload.generationConfig.thinkingConfig, { thinkingLevel: "low" });
+    assert.equal("temperature" in payload.generationConfig, false);
     return Response.json({ candidates: [{ content: { parts: [{ text: "Gemini answer" }] } }] });
   };
   try {

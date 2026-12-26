@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
 import { webcrypto } from "node:crypto";
@@ -6,7 +6,13 @@ import { webcrypto } from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const VAULT = "a".repeat(64);
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = 1_700_000_000;
+
+// Give every test a deterministic clock; node:test restores the mock after each test.
+const test = (name, fn) => nodeTest(name, (t) => {
+  t.mock.method(Date, "now", () => NOW * 1000);
+  return fn(t);
+});
 const B64 = "abcdefghijklmnop";
 const KEY = new Uint8Array(32).fill(7);
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");

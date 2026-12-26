@@ -535,7 +535,7 @@ export default {
       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+TEXT_MODEL+":generateContent",{
        method:"POST",
        headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
-       body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{temperature:0.7,maxOutputTokens:1024}}),
+       body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_INSTRUCTION}]},contents:[{role:"user",parts:[{text:message}]}],generationConfig:{thinkingConfig:{thinkingLevel:"low"},maxOutputTokens:1024}}),
        signal:controller.signal
       });
       const data=await readGeminiResponse(response);
