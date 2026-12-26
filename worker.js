@@ -585,7 +585,7 @@ export default {
       }
       const retryHeader=response.headers.get("retry-after");
       let retryMs=0;
-      if(retryHeader&&/^\\d+(?:\\.\\d+)?$/.test(retryHeader))retryMs=Number(retryHeader)*1000;
+      if(retryHeader&&/^[0-9]+(?:[.][0-9]+)?$/.test(retryHeader))retryMs=Number(retryHeader)*1000;
       else if(retryHeader){const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryMs=Math.max(0,retryDate-Date.now());}
       const remainingAfterResponse=deadline-Date.now();
       if(remainingAfterResponse<minRetryWindowMs||retryMs>remainingAfterResponse-minRetryWindowMs){
