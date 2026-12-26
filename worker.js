@@ -1,6 +1,6 @@
 const ALLOWED_ORIGINS = new Set(["https://hrhemanth2006-oss.github.io","https://localhost","http://localhost","capacitor://localhost"]);
 const LIVE_MODEL = "models/gemini-3.8-live";
-const TEXT_MODEL = "gemini-3.8-flash";
+const TEXT_MODEL = "gemini-3.5-flash-lite";
 const GROQ_MODEL = "openai/gpt-oss-120b";
 const SYSTEM_INSTRUCTION = `You are JARVIS, a personal AI assistant. Speak naturally and clearly. Understand Kannada and English and reply in the language the user uses. Keep answers concise and helpful. You do not directly control Android. The Android app performs phone actions only after permissions and user confirmation. Never claim an app was opened or a message was sent unless the Android app confirms it. For WhatsApp messages, the user must review the prepared message and tap Send.`;
 async function signMemoryCursor(payload, cursorSecret) {
