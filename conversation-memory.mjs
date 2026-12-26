@@ -10,6 +10,13 @@ export function mergeTranscriptChunk(existing,incoming){
  if(!next||current===next||current.endsWith(next))return current;
  if(next.startsWith(current))return next;
  if(current.startsWith(next)||next.endsWith(current))return current;
+ const left=current.split(/\s+/),right=next.split(/\s+/);
+ const normalize=token=>token.toLocaleLowerCase().replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu,"");
+ for(let overlap=Math.min(left.length,right.length);overlap>0;overlap--){
+  const leftTail=left.slice(-overlap).map(normalize).join(" ");
+  const rightHead=right.slice(0,overlap).map(normalize).join(" ");
+  if(leftTail&&leftTail===rightHead)return left.concat(right.slice(overlap)).join(" ");
+ }
  return current+" "+next;
 }
 export function redactSensitiveConversationText(value){
