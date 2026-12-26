@@ -33,3 +33,10 @@ test("dashboard returns timeline, graph, conflicts and current work",()=>{const 
 
 test("classifies Kannada project records",()=>assert.equal(classifyMemoryDomain({title:"ನನ್ನ ಯೋಜನೆ",content:"ಪ್ರಾಜೆಕ್ಟ್ ಮುಂದುವರಿಕೆ"}),"project"));
 test("classifies Kannada decision records",()=>assert.equal(classifyMemoryDomain({title:"ಮುಂದಿನ ನಿರ್ಧಾರ",content:"ಆಯ್ಕೆ"}),"decision"));
+
+test("knowledge graph bounds pairwise analysis to the 200 most recent records",()=>{
+ const many=Array.from({length:201},(_,i)=>({memory_id:String(i),title:"unique title "+i,content:"unique body "+i,created_at:i,updated_at:i}));
+ many[0]={memory_id:"old",title:"shared legacy project",content:"same old link",created_at:1,updated_at:1};
+ many[200]={memory_id:"new",title:"shared legacy project",content:"same old link",created_at:999,updated_at:999};
+ assert.equal(buildKnowledgeLinks(many).length,0);
+});
