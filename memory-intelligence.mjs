@@ -3,7 +3,7 @@ const STOP_WORDS=new Set([
  "ನನ್ನ","ನನಗೆ","ನೀನು","ನೀವು","ಮತ್ತು","ಇದು","ಅದು","ಏನು","ಯಾವ","ಹೇಗೆ","ಒಂದು","ಇದೆ","ಆಗಿದೆ","ಮಾಡು","ಮಾಡಿದ"
 ]);
 export function tokenizeMemoryText(value){
- return (String(value||"").normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)||[])
+ return (String(value||"").normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu)||[])
   .filter(token=>!STOP_WORDS.has(token));
 }
 export function classifyMemoryDomain(record={}){
