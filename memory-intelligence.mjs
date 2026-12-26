@@ -72,6 +72,17 @@ export function buildProjectContinuity(records=[],limit=5){
   updated_at:timestampOf(record)
  }));
 }
+export function buildMemoryVersionHistory(records=[]){
+ const groups=new Map();
+ for(const record of records){
+  const groupId=String(record.version_group_id||record.memory_id||"");
+  if(!groupId)continue;
+  if(!groups.has(groupId))groups.set(groupId,[]);
+  groups.get(groupId).push({id:String(record.memory_id||""),version:Number.isInteger(Number(record.version_number))&&Number(record.version_number)>0?Number(record.version_number):1,title:String(record.title||"Untitled memory"),timestamp:timestampOf(record),previousId:String(record.previous_memory_id||"")});
+ }
+ return [...groups.entries()].map(([groupId,versions])=>({groupId,versions:versions.sort((a,b)=>a.version-b.version||a.timestamp-b.timestamp),latestVersion:Math.max(...versions.map(item=>item.version)),count:versions.length}))
+  .filter(group=>group.count>1).sort((a,b)=>b.versions[b.versions.length-1].timestamp-a.versions[a.versions.length-1].timestamp);
+}
 export function buildMemoryDashboard(records=[]){
  const counts={project:0,task:0,decision:0,preference:0,fact:0,conversation:0};
  for(const record of records)counts[classifyMemoryDomain(record)]++;
@@ -80,8 +91,9 @@ export function buildMemoryDashboard(records=[]){
   timeline:buildMemoryTimeline(records,12),
   links:buildKnowledgeLinks(records,12),
   conflicts:findMemoryConflicts(records).slice(0,8),
+  versionHistory:buildMemoryVersionHistory(records).slice(0,12),
   currentWork:buildProjectContinuity(records,5)
  };
 }
-const api=Object.freeze({tokenizeMemoryText,classifyMemoryDomain,buildMemoryTimeline,buildKnowledgeLinks,findMemoryConflicts,buildProjectContinuity,buildMemoryDashboard});
+const api=Object.freeze({tokenizeMemoryText,classifyMemoryDomain,buildMemoryTimeline,buildKnowledgeLinks,findMemoryConflicts,buildProjectContinuity,buildMemoryVersionHistory,buildMemoryDashboard});
 if(typeof window!=="undefined")window.jarvisMemoryIntelligence=api;
