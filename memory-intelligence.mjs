@@ -27,7 +27,8 @@ export function buildMemoryTimeline(records=[],limit=12){
  })).sort((a,b)=>b.timestamp-a.timestamp||a.title.localeCompare(b.title)).slice(0,Math.max(0,limit));
 }
 export function buildKnowledgeLinks(records=[],limit=12){
- const prepared=records.map(record=>({record,tokens:new Set(tokenizeMemoryText(String(record.title||"")+" "+String(record.content||"")))}));
+ const recent=records.slice().sort((a,b)=>timestampOf(b)-timestampOf(a)).slice(0,200);
+ const prepared=recent.map(record=>({record,tokens:new Set(tokenizeMemoryText(String(record.title||"")+" "+String(record.content||"")))}));
  const links=[];
  for(let i=0;i<prepared.length;i++){
   for(let j=i+1;j<prepared.length;j++){
