@@ -570,3 +570,73 @@ test("chat reports an empty Gemini candidate without making a duplicate request"
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("chat aborts the real Gemini fetch when the per-attempt timeout fires", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  let signalObserved = false;
+  let markFetchStarted;
+  const fetchStarted = new Promise(resolve => { markFetchStarted = resolve; });
+  globalThis.fetch = async (_url, options) => {
+    calls += 1;
+    return new Promise((_resolve, reject) => {
+      signalObserved = options.signal instanceof AbortSignal;
+      options.signal.addEventListener("abort", () => {
+        reject(new DOMException("The operation was aborted", "AbortError"));
+      }, { once: true });
+      markFetchStarted();
+    });
+  };
+  try {
+    const responsePromise = worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    await fetchStarted;
+    await t.mock.timers.tickAsync(25000);
+    const response = await responsePromise;
+    const data = await response.json();
+    assert.equal(response.status, 504);
+    assert.equal(data.timeout_ms, 25000);
+    assert.equal(data.attempt_count, 1);
+    assert.equal(data.retryable, true);
+    assert.equal(signalObserved, true);
+    assert.equal(calls, 1, "an aborted provider request must not be retried");
+  } finally {
+    globalThis.fetch = originalFetch;
+    t.mock.timers.reset();
+  }
+});
+
+test("chat parses an HTTP-date Retry-After and returns its remaining delay", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const fixedNow = 1700000000000;
+  let calls = 0;
+  Date.now = () => fixedNow;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return Response.json({ error: { message: "Temporary rate limit" } }, {
+      status: 429,
+      headers: { "Retry-After": new Date(fixedNow + 60000).toUTCString() }
+    });
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 429);
+    assert.equal(data.retry_after_seconds, 60);
+    assert.equal(data.retryable, true);
+    assert.equal(calls, 1, "a Retry-After outside the request budget must prevent an early retry");
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
