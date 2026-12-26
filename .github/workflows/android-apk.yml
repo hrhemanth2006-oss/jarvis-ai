@@ -21,6 +21,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Validate agent approval UI and device-auth boundaries
+        run: node --test tests/agent-execution-approval-ui.test.mjs
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
