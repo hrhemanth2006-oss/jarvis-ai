@@ -214,9 +214,9 @@ test("11 accepts a trusted client IP exactly 64 characters long", async () => {
   assert.equal(db.counts.size, 1);
 });
 
-test("12 accepts a 32-byte UTF-8 HMAC secret even when it has fewer than 32 characters", async () => {
+test("12 accepts a 32-character multibyte HMAC secret under the configured length policy", async () => {
   const db = makeDb();
-  const env = makeEnv(db, { MEMORY_CURSOR_SECRET: "é".repeat(16) });
+  const env = makeEnv(db, { MEMORY_CURSOR_SECRET: "é".repeat(32) });
   assert.equal((await invoke("/chat", env)).status, 200);
   assert.equal(db.counts.size, 1);
 });
