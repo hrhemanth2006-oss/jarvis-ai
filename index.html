@@ -354,6 +354,21 @@ input::placeholder{color:#6389a2}
  button{padding:12px 11px;font-size:10px}
 }
 
+
+#agentApprovals{margin:18px 0;border:1px solid rgba(0,220,255,.36);background:rgba(3,18,34,.92);padding:18px;border-radius:14px;box-shadow:0 0 22px rgba(0,190,255,.08)}
+#agentApprovals .agent-heading{color:#54eaff;font-weight:700;letter-spacing:2px;margin-bottom:8px}
+#agentApprovals .agent-copy{color:#a9c9d5;font-size:12px;line-height:1.55}
+#agentApprovals .agent-status{color:#75eaff;font-size:12px;min-height:20px;margin:10px 0}
+#agentApprovals .agent-card{border:1px solid #1677a1;background:#041729;border-radius:9px;padding:12px;margin:10px 0}
+#agentApprovals .agent-card h3{font-size:13px;color:#54eaff;margin:0 0 8px}
+#agentApprovals .agent-card pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:#c9e6f2;font-size:11px;background:#020d18;padding:9px;border-radius:6px}
+#agentApprovals .agent-meta{font-size:11px;color:#8db4c8;line-height:1.6}
+#agentApprovals button{margin:5px 5px 5px 0}
+#agentApprovals button.reject{border-color:#ed5275;color:#ffb4c5}
+#agentApprovals button:disabled{opacity:.4}
+#agentEnrollment{display:grid;gap:8px;margin:12px 0}
+#agentEnrollment input{box-sizing:border-box}
+
 #memoryPower{margin:18px 0;border:1px solid rgba(0,220,255,.32);background:rgba(3,18,34,.88);padding:18px;border-radius:14px;box-shadow:0 0 22px rgba(0,190,255,.08)}
 #memoryPower .memory-title{color:#54eaff;font-weight:700;letter-spacing:2px;margin-bottom:8px}
 #memoryPower p{color:#a9c9d5;font-size:13px;line-height:1.5}
@@ -454,6 +469,23 @@ Good evening. JARVIS systems are ready. How may I assist you?
 </div>
 
 
+
+<section class="panel corner" id="agentApprovals" aria-labelledby="agentApprovalHeading">
+ <div class="agent-heading" id="agentApprovalHeading">AGENT EXECUTION APPROVAL</div>
+ <p class="agent-copy">Device-bound approvals for the JARVIS TEST GATEWAY. Your private signing key stays inside Android Keystore. The Enrollment Secret is used only for registration and is never saved.</p>
+ <div id="agentEnrollment">
+  <label for="agentEnrollmentSecret">ONE-TIME DEVICE ENROLLMENT SECRET</label>
+  <input id="agentEnrollmentSecret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter secret privately in JARVIS">
+  <button type="button" class="primary" id="agentEnrollButton">REGISTER THIS DEVICE</button>
+ </div>
+ <div class="controls">
+  <button type="button" class="primary" id="agentRefreshButton">REFRESH APPROVALS</button>
+ </div>
+ <div class="agent-status" id="agentApprovalStatus" role="status" aria-live="polite">Device registration is required before approvals can be loaded.</div>
+ <div id="agentApprovalList" aria-live="polite"></div>
+ <p class="agent-copy">Approve may dispatch the selected task only if its agent policy is enabled and the test dispatcher is configured. Disabled agent policies remain disabled. Reject records the rejection without dispatching.</p>
+</section>
+
 <section class="panel corner" id="memoryPower">
  <div class="memory-title">JARVIS MEMORY POWER</div>
  <p>Cloud-synced vault. Memory text is encrypted on this device before it is sent to Cloudflare.</p>
@@ -531,6 +563,240 @@ Good evening. JARVIS systems are ready. How may I assist you?
 
 const API_URL =
 "https://jarvis-ai-brain.hrhemanth2507.workers.dev/";
+
+const AGENT_GATEWAY_URL = "https://jarvis-agent-gateway-test.hrhemanth2507.workers.dev";
+const AGENT_DEVICE_FLAG = "jarvis_agent_device_enrolled_v1";
+let agentAccessToken = "";
+let agentAccessTokenExpiresAt = 0;
+let agentDeviceIdentity = null;
+const agentStatus = document.getElementById("agentApprovalStatus");
+const agentList = document.getElementById("agentApprovalList");
+const agentEnrollment = document.getElementById("agentEnrollment");
+const agentEnrollmentSecret = document.getElementById("agentEnrollmentSecret");
+const agentEnrollButton = document.getElementById("agentEnrollButton");
+const agentRefreshButton = document.getElementById("agentRefreshButton");
+
+function agentSetStatus(message) {
+  if (agentStatus) agentStatus.textContent = String(message || "");
+}
+
+function agentNativePlugin() {
+  const plugin = window.Capacitor && window.Capacitor.Plugins
+    ? window.Capacitor.Plugins.JarvisDeviceKey : null;
+  if (!plugin || typeof plugin.getIdentity !== "function" || typeof plugin.sign !== "function") {
+    throw new Error("Secure Android device-key plugin is unavailable. Install the signed JARVIS Android APK.");
+  }
+  return plugin;
+}
+
+async function agentGetIdentity() {
+  if (agentDeviceIdentity) return agentDeviceIdentity;
+  const identity = await agentNativePlugin().getIdentity();
+  if (!identity || typeof identity.deviceId !== "string" || typeof identity.publicKey !== "string") {
+    throw new Error("Android Keystore returned an invalid device identity.");
+  }
+  agentDeviceIdentity = identity;
+  return identity;
+}
+
+async function agentAuthenticate() {
+  if (agentAccessToken && agentAccessTokenExpiresAt > Math.floor(Date.now() / 1000) + 30) {
+    return agentAccessToken;
+  }
+  const identity = await agentGetIdentity();
+  const challengeResponse = await fetch(AGENT_GATEWAY_URL + "/v1/auth/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deviceId: identity.deviceId })
+  });
+  const challenge = await challengeResponse.json().catch(() => ({}));
+  if (!challengeResponse.ok || typeof challenge.nonce !== "string") {
+    throw new Error(challenge.error || "Device is not enrolled. Register this device first.");
+  }
+  const signed = await agentNativePlugin().sign({ message: challenge.signingMessage });
+  if (!signed || typeof signed.signature !== "string") {
+    throw new Error("Android Keystore could not sign the gateway challenge.");
+  }
+  const verifyResponse = await fetch(AGENT_GATEWAY_URL + "/v1/auth/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      deviceId: identity.deviceId,
+      nonce: challenge.nonce,
+      signature: signed.signature
+    })
+  });
+  const verified = await verifyResponse.json().catch(() => ({}));
+  if (!verifyResponse.ok || typeof verified.accessToken !== "string") {
+    throw new Error(verified.error || "Device authentication failed.");
+  }
+  agentAccessToken = verified.accessToken;
+  agentAccessTokenExpiresAt = Number(verified.expiresAt) || 0;
+  return agentAccessToken;
+}
+
+async function agentRequest(path, options = {}) {
+  const token = await agentAuthenticate();
+  const headers = Object.assign({}, options.headers || {}, {
+    "Authorization": "Bearer " + token,
+    "Content-Type": "application/json"
+  });
+  const response = await fetch(AGENT_GATEWAY_URL + path, Object.assign({}, options, { headers }));
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || ("Gateway request failed (" + response.status + ")."));
+  return data;
+}
+
+function agentElement(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = String(text);
+  return node;
+}
+
+function agentRenderApprovals(approvals, policies) {
+  agentList.replaceChildren();
+  if (!Array.isArray(approvals) || approvals.length === 0) {
+    agentList.appendChild(agentElement("p", "agent-copy", "No pending execution approvals."));
+    return;
+  }
+  const policyMap = new Map((Array.isArray(policies) ? policies : []).map(item => [item.id, item]));
+  for (const item of approvals) {
+    if (!item || typeof item.taskId !== "string" || typeof item.approvalId !== "string" ||
+        typeof item.requestHash !== "string" || typeof item.agent !== "string" ||
+        typeof item.action !== "string") continue;
+    const policy = policyMap.get(item.agent);
+    const enabled = Boolean(policy && policy.enabled === true);
+    const card = agentElement("article", "agent-card");
+    card.appendChild(agentElement("h3", "", item.agent + " · " + item.action));
+    const expires = Number(item.expiresAt);
+    const expiresText = Number.isFinite(expires) ? new Date(expires * 1000).toLocaleString() : "Unknown";
+    card.appendChild(agentElement("div", "agent-meta", "Task: " + item.taskId + "\nExpires: " + expiresText + "\nPolicy: " + (enabled ? "ENABLED" : "DISABLED — approval blocked")));
+    const payload = agentElement("pre", "", JSON.stringify(item.payload ?? {}, null, 2));
+    card.appendChild(payload);
+    const approve = agentElement("button", "primary", enabled ? "APPROVE & DISPATCH" : "AGENT DISABLED");
+    approve.type = "button";
+    approve.disabled = !enabled;
+    approve.addEventListener("click", async () => {
+      const summary = "Approve execution for " + item.agent + " / " + item.action + "?\n\n" +
+        "Payload:\n" + JSON.stringify(item.payload ?? {}, null, 2) +
+        "\n\nIf this agent is enabled, approval can dispatch this task to the test dispatcher.";
+      if (!window.confirm(summary)) return;
+      approve.disabled = true;
+      reject.disabled = true;
+      agentSetStatus("Submitting approval…");
+      try {
+        const result = await agentRequest("/v1/tasks/" + encodeURIComponent(item.taskId) + "/execution-approval", {
+          method: "POST",
+          body: JSON.stringify({ decision: "approved", approvalId: item.approvalId, requestHash: item.requestHash })
+        });
+        agentSetStatus("Gateway response: " + (result.execution || result.status || "approval recorded") + ". Refreshing…");
+        await agentLoadApprovals();
+      } catch (error) {
+        agentSetStatus("Approval failed: " + error.message);
+        approve.disabled = !enabled;
+        reject.disabled = false;
+      }
+    });
+    const reject = agentElement("button", "reject", "REJECT");
+    reject.type = "button";
+    reject.addEventListener("click", async () => {
+      if (!window.confirm("Reject this " + item.agent + " / " + item.action + " task? It will not be dispatched.")) return;
+      approve.disabled = true;
+      reject.disabled = true;
+      agentSetStatus("Submitting rejection…");
+      try {
+        await agentRequest("/v1/tasks/" + encodeURIComponent(item.taskId) + "/execution-approval", {
+          method: "POST",
+          body: JSON.stringify({ decision: "rejected", approvalId: item.approvalId, requestHash: item.requestHash })
+        });
+        agentSetStatus("Task rejected. Refreshing approvals…");
+        await agentLoadApprovals();
+      } catch (error) {
+        agentSetStatus("Rejection failed: " + error.message);
+        approve.disabled = !enabled;
+        reject.disabled = false;
+      }
+    });
+    card.appendChild(approve);
+    card.appendChild(reject);
+    agentList.appendChild(card);
+  }
+}
+
+async function agentLoadApprovals() {
+  agentRefreshButton.disabled = true;
+  agentSetStatus("Authenticating this device and loading pending approvals…");
+  try {
+    const [pending, policyData] = await Promise.all([
+      agentRequest("/v1/tasks/pending-approvals"),
+      agentRequest("/v1/agents")
+    ]);
+    agentRenderApprovals(pending.approvals, policyData.agents);
+    agentSetStatus("Connected to JARVIS TEST GATEWAY · " + (pending.approvals || []).length + " pending approval(s).");
+  } catch (error) {
+    agentSetStatus("Could not load approvals: " + error.message);
+    if (/unknown_device|Device is not enrolled/i.test(error.message)) {
+      agentEnrollment.classList.remove("memory-hidden");
+      agentSetStatus("This phone is not registered yet. Enter the Enrollment Secret privately in this screen.");
+    }
+  } finally {
+    agentRefreshButton.disabled = false;
+  }
+}
+
+agentEnrollButton.addEventListener("click", async () => {
+  const secret = agentEnrollmentSecret.value;
+  if (!secret || !secret.trim()) {
+    agentSetStatus("Enter the Enrollment Secret in JARVIS. Do not send it in chat.");
+    return;
+  }
+  agentEnrollButton.disabled = true;
+  agentSetStatus("Creating or checking the Android Keystore device identity…");
+  try {
+    const identity = await agentGetIdentity();
+    const response = await fetch(AGENT_GATEWAY_URL + "/v1/auth/enroll", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-enrollment-secret": secret
+      },
+      body: JSON.stringify({ deviceId: identity.deviceId, publicKey: identity.publicKey })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !["enrolled", "already_enrolled"].includes(data.status)) {
+      throw new Error(data.error || "Device enrollment failed (" + response.status + ").");
+    }
+    try { localStorage.setItem(AGENT_DEVICE_FLAG, identity.deviceId); } catch (_) {}
+    agentEnrollmentSecret.value = "";
+    agentEnrollment.classList.add("memory-hidden");
+    agentAccessToken = "";
+    agentSetStatus("Device registered. Establishing signed authentication…");
+    await agentLoadApprovals();
+  } catch (error) {
+    agentSetStatus("Device registration failed: " + error.message);
+  } finally {
+    agentEnrollmentSecret.value = "";
+    agentEnrollButton.disabled = false;
+  }
+});
+
+agentRefreshButton.addEventListener("click", agentLoadApprovals);
+(async () => {
+  try {
+    const identity = await agentGetIdentity();
+    const registeredId = localStorage.getItem(AGENT_DEVICE_FLAG);
+    if (registeredId && registeredId === identity.deviceId) {
+      agentEnrollment.classList.add("memory-hidden");
+      await agentLoadApprovals();
+    } else {
+      agentSetStatus("Secure device key is ready. Register this phone to view execution approvals.");
+    }
+  } catch (error) {
+    agentSetStatus(error.message);
+  }
+})();
+
 
 const app = document.getElementById("app");
 const statusEl = document.getElementById("status");
