@@ -51,11 +51,12 @@ Tombstones are retained indefinitely. Do not purge them until a separately revie
 
 ## Validation evidence and limits
 
-- Migration/backfill, legacy insert sequencing, physical-delete archival, snapshot visibility before/after deletion, and vault cascade cleanup were exercised against a separate disposable Cloudflare D1 database. Production D1 was not changed.
-- Twenty concurrent D1 insert batches completed with unique per-vault sequence values in that disposable database.
+- Migration/backfill, legacy insert sequencing, physical-delete archival, snapshot visibility before/after deletion, vault cascade cleanup, and twenty concurrent per-vault sequence allocations were exercised against disposable Cloudflare D1 databases.
 - The tested query plan used the vault/sequence indexes and a `MERGE (UNION ALL)` plan, without a temporary ORDER BY B-tree. This is query-plan evidence, not a latency benchmark.
-- GitHub Actions run #72 passed **164/164 tests** (0 failures). Synthetic tests establish logic and boundary behavior; they are not real D1 load or latency benchmarks.
-- The client recall traversal remains capped at 50 pages / 5,000 records.
+- GitHub Actions run #79 passed **166 tests** (164 Node + 2 Python regression tests; 0 failures). Synthetic tests establish logic and boundary behavior; they are not real D1 load or latency benchmarks.
+- Staging Worker API integration passed authenticated vault creation/unlock, three-page snapshot pagination, exclusion of post-snapshot inserts, retention of a row deleted after the snapshot, and rejection of a tampered cursor (HTTP 400). The temporary test vault was deleted and verified absent from all six related tables; the staging workers.dev endpoint was disabled afterward.
+- Production D1 migration, the `MEMORY_CURSOR_SECRET` Worker secret, and production Worker source deployment were completed on 2026-12-25. Production health returned online. The staging API test is not a production pagination end-to-end test.
+- Android recall traversal remains capped at 50 pages / 5,000 records. The client now reports `status: "truncated"` and an explicit warning when this safety limit is reached; it does not claim the scan is complete.
 - The current edit flow saves a replacement record and then deletes the old record in separate requests. A snapshot begun between those requests can observe both records; this is a documented intermediate database state, not an atomic edit.
 - The migration `migrations/0002_memory_snapshot_pagination.sql` is a candidate and has not been applied to production. No Worker/Pages deployment or APK release was performed.
 
@@ -70,23 +71,22 @@ Tombstones are retained indefinitely. Do not purge them until a separately revie
 - After any restore, verify the expected schema, indexes, row counts, foreign keys, and representative authenticated memory reads before routing traffic back to the Worker.
 - Confirm the exact current Cloudflare restore command/API and the target database's retention window at execution time; do not copy a staging database ID or bookmark into a production procedure.
 
-## Production rollout gates
+## Current rollout status and remaining gates
 
-1. Identify and verify the exact production D1 database ID and binding used by the deployed JARVIS Worker.
-2. Review production tables, columns, foreign keys, indexes, and row counts using read-only queries.
-3. Capture and independently verify a pre-migration recovery point; record its database ID, bookmark/timestamp, retention expiry, and restoration operator/procedure.
-4. Apply the migration to a production-like staging database and repeat migration, trigger, cascade, concurrency, and query-plan checks.
-5. Configure a newly generated `MEMORY_CURSOR_SECRET` as a Worker secret; verify its length without printing or logging its value.
-6. Deploy the Worker only after the schema and secret are ready, with a tested rollback plan that coordinates Worker and D1 versions.
-7. Verify health, authenticated first-page and subsequent-page reads, legacy-client compatibility, insert/delete behavior, and error handling.
-8. Only then consider the Android APK rollout, preserving package ID `com.hemanth.jarvis.next` and the existing signing certificate.
+Production D1 migration, the Worker cursor secret, and Worker source deployment have been completed. The staging API integration test passed, but production pagination endpoints have not been exercised end-to-end and Android UI pagination has not yet been runtime-tested.
 
-No production migration, secret configuration, deployment, or APK release is authorized or performed by this review.
+Remaining gates before an APK release:
+1. Run the repository test workflow against the candidate branch and review the exact result.
+2. Build a signed APK using the existing signing secrets; verify package ID `com.hemanth.jarvis.next` and the signing certificate fingerprint against the installed/release identity.
+3. Install/update on the target Android device without uninstalling the existing app; verify first-page load, next-page load, refresh, delete, expired/tampered cursor recovery, and locked/expired session handling.
+4. Do not merge the PR or publish/install a new release without the user's separate approval.
+
+The current edit flow still saves a replacement record and then deletes the old record in separate requests. A snapshot begun between those requests can observe both records; this remains a documented intermediate state, not an atomic edit.
 
 
 ### Production schema compatibility check (read-only, 2026-12-25)
 
-The deployed Worker architecture confirms the production binding `MEMORY_DB` points to D1 database `jarvis-memory`. Read-only inspection of that exact binding found:
+The deployed Worker architecture confirms the production binding `MEMORY_DB` points to D1 database `jarvis-memory`. The following observations were made during the pre-migration review on 2026-12-25; they describe the then-current schema before migration and must not be read as the current post-migration schema:
 - The existing `jarvis_memories` table has `created_at TEXT NOT NULL` and `updated_at TEXT NOT NULL`, with a foreign key to `jarvis_vaults(vault_id)` using `ON DELETE CASCADE`.
 - The two existing timestamp values are stored as 12-character numeric epoch-second strings. Both rows had numeric-only timestamps, positive integral values, and no lexical-vs-numeric ordering disagreement. This is a two-row observation, not proof about all future/legacy data.
 - The deployed Worker writes epoch seconds using `Math.floor(Date.now()/1000)`; the migration's `ROW_NUMBER() ORDER BY created_at ASC, memory_id ASC` is therefore consistent with the observed fixed-width numeric strings. Keep timestamp representation consistent and test mixed/legacy formats before rollout.
@@ -95,3 +95,17 @@ The deployed Worker architecture confirms the production binding `MEMORY_DB` poi
 - A current D1 Time Travel bookmark was retrieved read-only. It is a recovery-point identifier, not evidence that a restore has been rehearsed for production.
 
 **Schema alignment issue to resolve before migration:** the live `jarvis_memories.created_at/updated_at` columns are TEXT, while the candidate `jarvis_memory_tombstones.created_at/updated_at` columns are declared INTEGER. SQLite can store/coerce values across affinities and the snapshot query orders by `memory_seq`, but the archive table should preferably mirror the live table's TEXT affinities, or the PR must include a targeted mixed-affinity migration/query test proving API response types remain stable. Do not infer compatibility solely from successful D1 execution.
+
+
+## Native agent execution approval panel (test-only)
+
+The Android approval panel is restored from the earlier native-client implementation and is included in the current candidate branch:
+
+- The panel is present in `index.html`, but it is removed from non-native public web sessions. It is shown only when the Capacitor native-platform check succeeds (with localhost retained for development).
+- Device identity persistence keeps the existing IndexedDB database/store/key names (`jarvis-gateway-device-v1`, `device-keys`, `active`) so an existing device identity can be reused after an app update.
+- The P-256 private key is generated as non-extractable and stored locally. Enrollment copy contains only the Device ID, public key and fingerprint; the bearer token remains in memory and requires re-authentication after app restart.
+- The client targets only the Test Gateway and Test Admin URLs. It does not call production agent endpoints or enable agent policies.
+- Pending approvals and execution decisions are device-bound. Approve/reject still require an explicit confirmation; disabled-agent responses are shown as blocked without claiming dispatch.
+- Static contract tests cover native-only visibility, test-only endpoints, key-storage continuity and disabled-agent handling. These are not a substitute for the next Galaxy A05 runtime test.
+
+The Test Gateway deployment is present, but the restored Android panel has not yet been re-tested on the device. Do not merge this candidate, deploy agent code, or enable any agent policy until the device flow and backend behavior are reviewed separately.

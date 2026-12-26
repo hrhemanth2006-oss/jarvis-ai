@@ -12,6 +12,7 @@ on:
       - "tests/memory-security.test.mjs"
       - "tests/memory-vault-crypto.test.mjs"
       - "tests/memory-client-crypto.test.mjs"
+      - "tests/agent-approval-ui.test.mjs"
       - ".github/workflows/memory-pagination-tests.yml"
   push:
     branches:
@@ -49,4 +50,4 @@ jobs:
       - name: Run SQLite tombstone timestamp regression tests
         run: python tests/memory-tombstone-timestamp.test.py
       - name: Run pagination, security, vault and browser crypto tests
-        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs tests/memory-vault-crypto.test.mjs tests/memory-client-crypto.test.mjs
+        run: node --experimental-default-type=module --test tests/memory-pagination.test.mjs tests/memory-security.test.mjs tests/memory-vault-crypto.test.mjs tests/memory-client-crypto.test.mjs tests/agent-approval-ui.test.mjs
