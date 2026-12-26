@@ -1667,9 +1667,9 @@ async function handleMessage(raw){
    setStatus(friendRequest?"FRIEND MODE · SPEAKING":"JARVIS · SPEAKING");
   }else{say(data.reply);}
  }catch(error){
-  void saveChatTranscriptTurn(message,"");
   console.error("JARVIS chat failed:",error);
   const detail=String(error?.message||error||"Unknown connection error").slice(0,260);
+  void saveChatTranscriptTurn(message,"AI connection failed. "+detail);
   setStatus("AI ERROR · "+detail.slice(0,90));
   say("AI connection failed. "+detail);
  }
@@ -1793,6 +1793,7 @@ document.getElementById("clear").onclick=()=>{
   if(savedConversationTurns.has(turnId))return {saved:true,duplicate:true};
   savedConversationTurns.add(turnId);
   const task=conversationSaveQueue.then(async()=>{
+   if(!conversationAutoSaveEnabled)return {saved:false,reason:"disabled"};
    if(!activeDek||!sessionToken)throw new Error("Memory Vault locked before transcript save completed.");
    const tools=window.jarvisConversationMemory||await import("./conversation-memory.mjs");
    const record=tools.createConversationRecord({source:input.source,turnId,startedAt:input.startedAt,userText:input.userText,assistantText:input.assistantText});
