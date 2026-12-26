@@ -160,3 +160,38 @@ test("JARVIS inline browser script parses after the UI changes",async()=>{
  assert.ok(match,"one inline application script should exist");
  assert.doesNotThrow(()=>new Function(match[1]));
 });
+
+test("primary HTTP 200 with missing candidates falls back to backup",async()=>{
+ const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>++n===1?Response.json({}):success("backup after empty");
+ try{const d=await (await worker.fetch(request("/chat",{message:"x"}),env())).json();assert.equal(d.model,BACKUP);assert.equal(d.fallback_used,true);assert.equal(d.fallback_reason,"empty_response");assert.deepEqual(d.attempt_history.map(x=>x.outcome),["empty_response","success"]);assert.equal(n,2);}finally{globalThis.fetch=old;}
+});
+
+test("primary HTTP 200 with empty text parts falls back to backup",async()=>{
+ const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>++n===1?Response.json({candidates:[{content:{parts:[{text:"   "}]},finishReason:"STOP"}]}):success("backup text");
+ try{const d=await (await worker.fetch(request("/chat",{message:"x"}),env())).json();assert.equal(d.reply,"backup text");assert.equal(d.fallback_reason,"empty_response");assert.equal(n,2);}finally{globalThis.fetch=old;}
+});
+
+test("primary prompt-level safety block never falls back",async()=>{
+ const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>{n++;return Response.json({promptFeedback:{blockReason:"SAFETY"}});};
+ try{const r=await worker.fetch(request("/chat",{message:"x"}),env());const d=await r.json();assert.equal(r.status,502);assert.equal(d.model,null);assert.equal(d.attempt_count,1);assert.equal(d.attempt_history[0].outcome,"blocked_response");assert.equal(n,1);}finally{globalThis.fetch=old;}
+});
+
+test("primary candidate SAFETY finish reason never falls back",async()=>{
+ const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>{n++;return Response.json({candidates:[{finishReason:"SAFETY",content:{parts:[]}}]});};
+ try{const d=await (await worker.fetch(request("/chat",{message:"x"}),env())).json();assert.equal(d.model,null);assert.equal(d.attempt_count,1);assert.equal(d.attempt_history[0].failure,"non_retryable");assert.equal(n,1);}finally{globalThis.fetch=old;}
+});
+
+test("primary RECITATION finish reason never falls back",async()=>{
+ const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>{n++;return Response.json({candidates:[{finishReason:"RECITATION",content:{parts:[]}}]});};
+ try{const d=await (await worker.fetch(request("/chat",{message:"x"}),env())).json();assert.equal(d.attempt_count,1);assert.equal(d.attempt_history[0].outcome,"blocked_response");assert.equal(n,1);}finally{globalThis.fetch=old;}
+});
+
+test("primary MAX_TOKENS response does not retry with backup",async()=>{
+ const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>{n++;return Response.json({candidates:[{finishReason:"MAX_TOKENS",content:{parts:[]}}]});};
+ try{const d=await (await worker.fetch(request("/chat",{message:"x"}),env())).json();assert.equal(d.attempt_count,1);assert.equal(d.attempt_history[0].outcome,"max_tokens");assert.equal(n,1);}finally{globalThis.fetch=old;}
+});
+
+test("backup HTTP 200 empty response fails without falsely reporting a model",async()=>{
+ const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>{n++;return n===1?failure(503,"temporary"):Response.json({candidates:[{content:{parts:[]}}]});};
+ try{const r=await worker.fetch(request("/chat",{message:"x"}),env());const d=await r.json();assert.equal(r.status,502);assert.equal(d.model,null);assert.equal(d.attempt_count,2);assert.equal(d.attempt_history[1].outcome,"empty_response");assert.equal(n,2);}finally{globalThis.fetch=old;}
+});

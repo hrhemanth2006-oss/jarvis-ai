@@ -61,14 +61,28 @@ async function generateGeminiWithFallback(env,requestPayload,timeoutMs=13500) {
     body:JSON.stringify(requestPayload),signal:controller.signal
    });
    const data=await readGeminiResponse(response);
-   const reply=response.ok?data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim():"";
+   const candidates=Array.isArray(data?.candidates)?data.candidates:[];
+   const reply=response.ok?candidates.flatMap(candidate=>Array.isArray(candidate?.content?.parts)?candidate.content.parts:[]).map(part=>typeof part?.text==="string"?part.text:"").join("").trim():"";
    if(response.ok&&reply){
     history.push({model,http_status:response.status,outcome:"success",elapsed_ms:Date.now()-started});
     return {ok:true,reply,model,fallback_used:index===1,fallback_reason:index===1?primaryFailure:null,status:200,attempt_history:history};
    }
+   if(response.ok){
+    const blockReason=String(data?.promptFeedback?.blockReason||"").toUpperCase();
+    const finishReasons=candidates.map(candidate=>String(candidate?.finishReason||"").toUpperCase());
+    const blocked=!!blockReason||finishReasons.some(reason=>["SAFETY","RECITATION","BLOCKLIST","PROHIBITED_CONTENT","SPII","IMAGE_SAFETY"].includes(reason));
+    const truncated=finishReasons.includes("MAX_TOKENS");
+    if(blocked||truncated){
+     history.push({model,http_status:response.status,outcome:blocked?"blocked_response":"max_tokens",failure:"non_retryable",elapsed_ms:Date.now()-started});
+     return {ok:false,status:502,error:blocked?"Gemini response was blocked by provider safety controls":"Gemini response reached the output token limit",model:null,fallback_used:false,fallback_reason:null,attempt_history:history};
+    }
+    history.push({model,http_status:response.status,outcome:"empty_response",failure:"empty_response",elapsed_ms:Date.now()-started});
+    if(index===1)return {ok:false,status:502,error:"Gemini returned an empty response",model:null,fallback_used:false,fallback_reason:null,attempt_history:history};
+    primaryFailure="empty_response";
+    continue;
+   }
    const failure=classifyGeminiFailure(response.status,data,null);
    history.push({model,http_status:response.status,outcome:"http_error",failure,elapsed_ms:Date.now()-started});
-   if(response.ok)return {ok:false,status:502,error:"Gemini returned an empty response",model:null,fallback_used:false,fallback_reason:null,attempt_history:history};
    if(failure==="non_retryable"||index===1)return {ok:false,status:response.status,error:"Gemini request failed ("+failure+")",model:null,fallback_used:false,fallback_reason:null,quota_exhausted:failure==="quota",attempt_history:history};
    primaryFailure=failure;
   }catch(error){

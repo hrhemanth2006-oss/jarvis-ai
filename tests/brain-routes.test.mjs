@@ -519,7 +519,7 @@ test("chat does not retry a non-transient Gemini 400 response", async () => {
   }
 });
 
-test("chat rejects an empty Gemini candidate without trying another model", async () => {
+test("chat retries an empty Gemini candidate with backup and reports failure when both are empty", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -535,8 +535,9 @@ test("chat rejects an empty Gemini candidate without trying another model", asyn
     const data = await response.json();
     assert.equal(response.status, 502);
     assert.match(data.details, /empty response/);
-    assert.equal(data.attempt_count, 1);
-    assert.equal(calls, 1);
+    assert.equal(data.attempt_count, 2);
+    assert.equal(data.model, null);
+    assert.equal(calls, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }
