@@ -48,3 +48,5 @@ test("rejects missing or oversized turn identifiers",()=>{
  assert.throws(()=>createConversationRecord({source:"chat",turnId:""}),/turn ID is required/i);
  assert.throws(()=>createConversationRecord({source:"chat",turnId:"x".repeat(129)}),/turn ID is required/i);
 });
+
+test("merge removes word overlap between adjacent partial transcription chunks",()=>assert.equal(mergeTranscriptChunk("hello there","there friend"),"hello there friend"));
