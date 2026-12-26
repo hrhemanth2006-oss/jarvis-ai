@@ -57,6 +57,183 @@ jobs:
           npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
           npx cap add android
           npx cap sync android
+          mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
+          cat > android/app/src/main/java/com/hemanth/jarvis/next/JarvisDeviceKeyPlugin.java <<'JAVA'
+          package com.hemanth.jarvis.next;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.security.keystore.KeyGenParameterSpec;
+          import android.security.keystore.KeyProperties;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.math.BigInteger;
+          import java.nio.charset.StandardCharsets;
+          import java.security.Key;
+          import java.security.KeyPairGenerator;
+          import java.security.KeyStore;
+          import java.security.Signature;
+          import java.security.interfaces.ECPublicKey;
+          import java.security.spec.ECGenParameterSpec;
+          import java.util.Base64;
+          import java.util.UUID;
+
+          @CapacitorPlugin(name = "JarvisDeviceKey")
+          public class JarvisDeviceKeyPlugin extends Plugin {
+              private static final String KEY_ALIAS = "jarvis-agent-device-p256-v1";
+              private static final String PREFS = "jarvis_agent_device";
+
+              private KeyStore keyStore() throws Exception {
+                  KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+                  store.load(null);
+                  return store;
+              }
+
+              private void ensureKeyPair() throws Exception {
+                  KeyStore store = keyStore();
+                  if (store.containsAlias(KEY_ALIAS)) return;
+                  KeyPairGenerator generator = KeyPairGenerator.getInstance(
+                      KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+                  KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                      KEY_ALIAS, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                      .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                      .setDigests(KeyProperties.DIGEST_SHA256)
+                      .setUserAuthenticationRequired(false)
+                      .build();
+                  generator.initialize(spec);
+                  generator.generateKeyPair();
+              }
+
+              private static byte[] fixed32(BigInteger value) {
+                  byte[] source = value.toByteArray();
+                  int start = source.length > 32 && source[0] == 0 ? 1 : 0;
+                  int length = source.length - start;
+                  if (length > 32) throw new IllegalArgumentException("Invalid P-256 coordinate");
+                  byte[] out = new byte[32];
+                  System.arraycopy(source, start, out, 32 - length, length);
+                  return out;
+              }
+
+              private static String b64url(byte[] value) {
+                  return Base64.getUrlEncoder().withoutPadding().encodeToString(value);
+              }
+
+              private static int[] readDerLength(byte[] der, int offset) {
+                  int first = der[offset++] & 0xff;
+                  if (first < 0x80) return new int[] { first, offset };
+                  int count = first & 0x7f;
+                  if (count < 1 || count > 2 || offset + count > der.length) {
+                      throw new IllegalArgumentException("Invalid DER length");
+                  }
+                  int length = 0;
+                  for (int i = 0; i < count; i++) length = (length << 8) | (der[offset++] & 0xff);
+                  return new int[] { length, offset };
+              }
+
+              private static byte[] integerTo32(byte[] der, int offset, int length) {
+                  while (length > 0 && der[offset] == 0) { offset++; length--; }
+                  if (length < 1 || length > 32) throw new IllegalArgumentException("Invalid ECDSA integer");
+                  byte[] out = new byte[32];
+                  System.arraycopy(der, offset, out, 32 - length, length);
+                  return out;
+              }
+
+              private static byte[] derToP1363(byte[] der) {
+                  int cursor = 0;
+                  if (der[cursor++] != 0x30) throw new IllegalArgumentException("Invalid ECDSA sequence");
+                  int[] sequence = readDerLength(der, cursor);
+                  cursor = sequence[1];
+                  if (sequence[0] != der.length - cursor || der[cursor++] != 0x02) {
+                      throw new IllegalArgumentException("Invalid ECDSA r value");
+                  }
+                  int[] r = readDerLength(der, cursor);
+                  cursor = r[1];
+                  byte[] rawR = integerTo32(der, cursor, r[0]);
+                  cursor += r[0];
+                  if (der[cursor++] != 0x02) throw new IllegalArgumentException("Invalid ECDSA s value");
+                  int[] s = readDerLength(der, cursor);
+                  cursor = s[1];
+                  byte[] rawS = integerTo32(der, cursor, s[0]);
+                  byte[] raw = new byte[64];
+                  System.arraycopy(rawR, 0, raw, 0, 32);
+                  System.arraycopy(rawS, 0, raw, 32, 32);
+                  return raw;
+              }
+
+              @PluginMethod
+              public void getIdentity(PluginCall call) {
+                  try {
+                      ensureKeyPair();
+                      KeyStore store = keyStore();
+                      ECPublicKey publicKey = (ECPublicKey) store.getCertificate(KEY_ALIAS).getPublicKey();
+                      byte[] raw = new byte[65];
+                      raw[0] = 4;
+                      System.arraycopy(fixed32(publicKey.getW().getAffineX()), 0, raw, 1, 32);
+                      System.arraycopy(fixed32(publicKey.getW().getAffineY()), 0, raw, 33, 32);
+                      SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                      String deviceId = prefs.getString("device_id", null);
+                      if (deviceId == null) {
+                          deviceId = "jarvis-" + UUID.randomUUID().toString().replace("-", "");
+                          if (!prefs.edit().putString("device_id", deviceId).commit()) {
+                              throw new IllegalStateException("Could not persist device identity");
+                          }
+                      }
+                      JSObject result = new JSObject();
+                      result.put("deviceId", deviceId);
+                      result.put("publicKey", b64url(raw));
+                      call.resolve(result);
+                  } catch (Exception error) {
+                      call.reject("Android Keystore identity error: " + error.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void sign(PluginCall call) {
+                  try {
+                      String message = call.getString("message");
+                      if (message == null || message.length() < 1 || message.length() > 2048) {
+                          call.reject("Invalid signing message");
+                          return;
+                      }
+                      ensureKeyPair();
+                      KeyStore store = keyStore();
+                      Key key = store.getKey(KEY_ALIAS, null);
+                      if (key == null) throw new IllegalStateException("Device private key is unavailable");
+                      Signature signer = Signature.getInstance("SHA256withECDSA");
+                      signer.initSign((java.security.PrivateKey) key);
+                      signer.update(message.getBytes(StandardCharsets.UTF_8));
+                      byte[] signature = derToP1363(signer.sign());
+                      JSObject result = new JSObject();
+                      result.put("signature", b64url(signature));
+                      call.resolve(result);
+                  } catch (Exception error) {
+                      call.reject("Android Keystore signing error: " + error.getMessage());
+                  }
+              }
+          }
+          JAVA
+
+          python3 - <<'PY'
+          from pathlib import Path
+          main = Path("android/app/src/main/java/com/hemanth/jarvis/next/MainActivity.java")
+          source = main.read_text()
+          if "JarvisDeviceKeyPlugin" not in source:
+              source = source.replace(
+                  "package com.hemanth.jarvis.next;",
+                  "package com.hemanth.jarvis.next;\n\nimport android.os.Bundle;"
+              )
+              source = source.replace(
+                  "public class MainActivity extends BridgeActivity {",
+                  "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(JarvisDeviceKeyPlugin.class);\n        super.onCreate(savedInstanceState);\n    }"
+              )
+              main.write_text(source)
+          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in main.read_text():
+              raise SystemExit("Could not register JarvisDeviceKeyPlugin.")
+          print("Android Keystore P-256 plugin created and registered.")
+          PY
 
           python3 - <<'PY'
           from pathlib import Path
