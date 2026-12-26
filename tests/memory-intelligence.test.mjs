@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {tokenizeMemoryText,classifyMemoryDomain,buildMemoryTimeline,buildKnowledgeLinks,findMemoryConflicts,buildProjectContinuity,buildMemoryDashboard} from "../memory-intelligence.mjs";
+const records=[
+ {memory_id:"1",title:"JARVIS Android project",content:"Current task: test Gemini voice on Galaxy Android",category:"working",created_at:100,updated_at:120},
+ {memory_id:"2",title:"JARVIS voice decision",content:"Decision: use Orus voice for Android project testing",category:"semantic",created_at:90,updated_at:110},
+ {memory_id:"3",title:"Preferred language",content:"Kannada and English",category:"semantic",created_at:80,updated_at:80},
+ {memory_id:"4",title:"Chat conversation · 2026",content:"YOU: test JARVIS Android voice",category:"episodic",record_type:"conversation",source:"chat",created_at:130,updated_at:130}
+];
+test("tokenizer preserves Kannada and English tokens",()=>{const tokens=tokenizeMemoryText("JARVIS ಕೆಲಸ ಮುಂದುವರಿಸು");assert.ok(tokens.includes("jarvis"));assert.ok(tokens.includes("ಕೆಲಸ"));});
+test("tokenizer removes common stop words",()=>assert.deepEqual(tokenizeMemoryText("the JARVIS project and the app"),["jarvis","project","app"]));
+test("classifies conversation records separately",()=>assert.equal(classifyMemoryDomain(records[3]),"conversation"));
+test("classifies active work as a task",()=>assert.equal(classifyMemoryDomain(records[0]),"task"));
+test("classifies project records",()=>assert.equal(classifyMemoryDomain({title:"Android project",content:"release"}),"project"));
+test("classifies decision records",()=>assert.equal(classifyMemoryDomain(records[1]),"decision"));
+test("classifies preferences",()=>assert.equal(classifyMemoryDomain(records[2]),"preference"));
+test("defaults unknown records to facts",()=>assert.equal(classifyMemoryDomain({title:"Capital city",content:"Bengaluru"}),"fact"));
+test("timeline sorts newest records first",()=>assert.equal(buildMemoryTimeline(records)[0].id,"4"));
+test("timeline applies the requested limit",()=>assert.equal(buildMemoryTimeline(records,2).length,2));
+test("timeline reports inferred memory domains",()=>assert.equal(buildMemoryTimeline(records)[0].domain,"conversation"));
+test("knowledge graph links records with at least two shared terms",()=>assert.ok(buildKnowledgeLinks(records).some(link=>link.fromId==="1"&&link.toId==="2")));
+test("knowledge graph exposes shared terms for explainability",()=>assert.ok(buildKnowledgeLinks(records).some(link=>link.sharedTerms.length>=2)));
+test("knowledge graph ignores unrelated records",()=>assert.equal(buildKnowledgeLinks([{memory_id:"a",title:"red apple",content:"fruit"},{memory_id:"b",title:"blue car",content:"vehicle"}]).length,0));
+test("knowledge graph respects maximum link count",()=>assert.ok(buildKnowledgeLinks([...records,...records.map((r,i)=>({...r,memory_id:"x"+i}))],2).length<=2));
+test("conflict detector flags same-title different-content versions",()=>assert.equal(findMemoryConflicts([{memory_id:"a",title:"Decision",content:"Use Orus"},{memory_id:"b",title:"Decision",content:"Use another voice"}])[0].versions,2));
+test("conflict detector ignores exact duplicate content",()=>assert.equal(findMemoryConflicts([{title:"Decision",content:"Use Orus"},{title:"Decision",content:"Use Orus"}]).length,0));
+test("conflict detector normalizes title punctuation and case",()=>assert.equal(findMemoryConflicts([{title:"JARVIS: Voice",content:"A"},{title:"jarvis voice",content:"B"}]).length,1));
+test("project continuity returns active tasks and projects",()=>assert.equal(buildProjectContinuity(records).length,2));
+test("project continuity sorts newest work first",()=>assert.equal(buildProjectContinuity(records)[0].id,"1"));
+test("dashboard reports loaded-record count and domain counts",()=>{const d=buildMemoryDashboard(records);assert.equal(d.total,4);assert.equal(d.counts.conversation,1);assert.equal(d.counts.task,1);});
+test("dashboard returns timeline, graph, conflicts and current work",()=>{const d=buildMemoryDashboard(records);assert.ok(Array.isArray(d.timeline));assert.ok(Array.isArray(d.links));assert.ok(Array.isArray(d.conflicts));assert.ok(Array.isArray(d.currentWork));});
