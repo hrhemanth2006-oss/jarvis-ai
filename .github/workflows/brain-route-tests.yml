@@ -9,6 +9,7 @@ on:
       - "tests/gemini-failover.test.mjs"
       - "migrations/0003_ai_rate_limits.sql"
       - "tests/brain-routes.test.mjs"
+      - "tests/contact-intent-route.test.mjs"
       - ".github/workflows/brain-route-tests.yml"
   push:
     branches:
@@ -19,6 +20,7 @@ on:
       - "tests/gemini-failover.test.mjs"
       - "migrations/0003_ai_rate_limits.sql"
       - "tests/brain-routes.test.mjs"
+      - "tests/contact-intent-route.test.mjs"
       - ".github/workflows/brain-route-tests.yml"
 
 permissions:
@@ -36,4 +38,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run Brain route regressions
-        run: node --experimental-default-type=module --test tests/brain-routes.test.mjs tests/gemini-failover.test.mjs
+        run: node --experimental-default-type=module --test tests/brain-routes.test.mjs tests/gemini-failover.test.mjs tests/contact-intent-route.test.mjs
