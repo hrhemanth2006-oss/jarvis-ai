@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
 import { webcrypto } from "node:crypto";
@@ -7,6 +7,12 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const VAULT = "a".repeat(64);
 const NOW = 1_700_000_000;
+
+// Give every test a deterministic clock; node:test restores the mock after each test.
+const test = (name, fn) => nodeTest(name, (t) => {
+  t.mock.method(Date, "now", () => NOW * 1000);
+  return fn(t);
+});
 const B64 = "abcdefghijklmnop";
 const KEY = new Uint8Array(32).fill(7);
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -326,13 +332,11 @@ test("45 rejects malformed stored PIN verifier and records failed authentication
   assert.equal((await call(env,"/memory/unlock",{vault_id:VAULT,challenge_id:"bad-pin-key",proof:B64})).status,401);
   assert.equal(env.__state.vault.failed_attempts,1);
 });
-test("46 treats an unlock challenge expiring at the current second as expired", async (t) => {
-  t.mock.method(Date, "now", () => NOW * 1000);
+test("46 treats an unlock challenge expiring at the current second as expired", async () => {
   const env = makeEnv({ vault: existingVault(), challenge: { challenge_id:"boundary-unlock", vault_id:VAULT, challenge:"5".repeat(64), expires_at:Math.floor(Date.now()/1000), used:0 } });
   assert.equal((await call(env,"/memory/unlock",{vault_id:VAULT,challenge_id:"boundary-unlock",proof:B64})).status,400);
 });
-test("47 treats a recovery challenge expiring at the current second as expired", async (t) => {
-  t.mock.method(Date, "now", () => NOW * 1000);
+test("47 treats a recovery challenge expiring at the current second as expired", async () => {
   const env = makeEnv({ vault: existingVault(), challenge: { challenge_id:"boundary-recovery", vault_id:VAULT, challenge:"4".repeat(64), expires_at:Math.floor(Date.now()/1000), used:0 } });
   const body = { vault_id:VAULT, challenge_id:"boundary-recovery", proof:B64, pin_salt:B64, pin_verifier:B64, wrapped_key_pin:B64, pin_wrap_iv:B64 };
   assert.equal((await call(env,"/memory/recover",body)).status,400);
