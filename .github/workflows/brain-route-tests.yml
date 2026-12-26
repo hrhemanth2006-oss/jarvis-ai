@@ -15,6 +15,8 @@ on:
       - main
     paths:
       - "worker.js"
+      - "index.html"
+      - "tests/gemini-failover.test.mjs"
       - "migrations/0003_ai_rate_limits.sql"
       - "tests/brain-routes.test.mjs"
       - ".github/workflows/brain-route-tests.yml"
