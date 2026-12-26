@@ -203,7 +203,7 @@ test("11 ignores RSS items without a title", async () => {
 
 test("12 ignores RSS items without a link", async () => {
   const feed = rss([
-    rssItem({ title: "No link headline", link: undefined }),
+    rssItem({ title: "No link headline", link: "" }),
     rssItem({ title: "Kept headline", link: "https://news.example/kept" })
   ]);
   const { response, data } = await callNews({ query: "technology" }, async () => new Response(feed, { status: 200 }));
