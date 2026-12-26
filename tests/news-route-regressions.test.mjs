@@ -82,7 +82,7 @@ test("01 uses Google News RSS first for a valid English topic", async () => {
     requestedUrl = String(url);
     return new Response(rss([story]), { status: 200 });
   });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, "Unexpected /news response: " + JSON.stringify(data));
   assert.match(requestedUrl, /^https:\/\/news\.google\.com\/rss\/search\?/);
   assert.equal(data.provider, "Google News RSS");
   assert.equal(data.news, true);
