@@ -676,30 +676,3 @@ test("chat preserves the first transient HTTP failure when the second attempt ti
     globalThis.fetch = originalFetch;
   }
 });
-
-test("chat does not retry a timeout even when it occurs after a retryable HTTP response", async () => {
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    if (calls === 1) {
-      return Response.json({ error: { message: "Gemini overloaded" } }, { status: 503 });
-    }
-    throw new DOMException("simulated timeout", "AbortError");
-  };
-  try {
-    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
-      GEMINI_API_KEY: "gemini-test-key",
-      MEMORY_DB: makeDb(),
-      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
-    });
-    const data = await response.json();
-    assert.equal(response.status, 504);
-    assert.equal(data.attempt_history.filter(item => item.outcome === "timeout").length, 1);
-    assert.equal(data.retry_performed, true, "only the first HTTP 503 triggered a retry");
-    assert.equal(calls, 2, "the timed-out second attempt must not trigger a third request");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
