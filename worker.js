@@ -101,6 +101,42 @@ export default {
   const rateLimitResponse=await enforceAiRateLimit(env,request,path,origin);
   if(rateLimitResponse)return rateLimitResponse;
 
+  if(path==="/diagnostics/gemini-model") {
+   if(!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY is missing",diagnostic:"gemini_model_access",model:TEXT_MODEL},503,origin);
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+   try{
+    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(TEXT_MODEL),{
+     method:"GET",
+     headers:{"x-goog-api-key":env.GEMINI_API_KEY},
+     signal:controller.signal
+    });
+    const data=await readGeminiResponse(response);
+    if(!response.ok){
+     return json({
+      error:"Gemini model access check failed",
+      diagnostic:"gemini_model_access",
+      model:TEXT_MODEL,
+      upstream_http_status:response.status,
+      upstream_status:typeof data.error?.status==="string"?data.error.status:null,
+      upstream_code:Number.isInteger(data.error?.code)?data.error.code:null
+     },502,origin);
+    }
+    return json({
+     diagnostic:"gemini_model_access",
+     accessible:true,
+     model:TEXT_MODEL,
+     display_name:typeof data.displayName==="string"?data.displayName:null,
+     supported_generation_methods:Array.isArray(data.supportedGenerationMethods)?data.supportedGenerationMethods.filter(value=>typeof value==="string").slice(0,20):[]
+    },200,origin);
+   }catch(error){
+    return json({
+     error:"Gemini model access check could not complete",
+     diagnostic:"gemini_model_access",
+     model:TEXT_MODEL,
+     outcome:error?.name==="AbortError"?"timeout":"network_error"
+    },error?.name==="AbortError"?504:502,origin);
+   }finally{clearTimeout(timer);}
+  }
   if(path.startsWith("/memory/")) {
    if(!env.MEMORY_DB) return json({error:"Memory database is unavailable"},503,origin);
    let body; try{body=await request.json();}catch{return json({error:"Invalid JSON request"},400,origin);}
