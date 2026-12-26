@@ -865,7 +865,7 @@ function updateModelIndicator(data){
  if(!indicator)return;
  const metadata=lastTextModelMetadata;
  const model=metadata&&typeof metadata.model==="string"&&metadata.model.trim()?metadata.model:"Model unknown";
- const textState=model==="Model unknown"?"TEXT MODEL · MODEL UNKNOWN":"TEXT MODEL · "+model+(metadata.fallback_used?" · BACKUP USED":" · PRIMARY");
+ const textState=model==="Model unknown"?"TEXT MODEL · MODEL UNKNOWN":"TEXT MODEL · "+model+(metadata.fallback_used?" · BACKUP USED · "+String(metadata.fallback_reason||"fallback"):" · PRIMARY");
  indicator.textContent=liveActive?textState+" · LIVE VOICE · models/gemini-3.8-live":textState;
 }
 
@@ -1554,6 +1554,7 @@ async function handleMessage(raw){
  }
 
  setStatus(friendModeEnabled?"JARVIS FRIEND MODE · THINKING...":"JARVIS · THINKING...");
+ updateModelIndicator({});
  try{
   let requestMessage=message;
   let memoryNotice="Memory context: unavailable.";
