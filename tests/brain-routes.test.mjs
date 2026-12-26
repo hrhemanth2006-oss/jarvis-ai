@@ -676,3 +676,59 @@ test("chat preserves the first transient HTTP failure when the second attempt ti
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Gemini model-access diagnostic verifies key and model without generating content", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), method: options.method, headers: options.headers });
+    return Response.json({
+      name: "models/gemini-3.8-flash",
+      displayName: "Gemini 3.8 Flash",
+      supportedGenerationMethods: ["generateContent", "countTokens"]
+    });
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/diagnostics/gemini-model", {}), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.diagnostic, "gemini_model_access");
+    assert.equal(data.accessible, true);
+    assert.equal(data.model, "gemini-3.8-flash");
+    assert.deepEqual(data.supported_generation_methods, ["generateContent", "countTokens"]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "GET");
+    assert.match(calls[0].url, /\/v1beta\/models\/gemini-3\.8-flash$/);
+    assert.equal(calls[0].headers["x-goog-api-key"], "gemini-test-key");
+    assert.equal("contents" in JSON.parse(calls[0].body || "{}"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Gemini model-access diagnostic reports upstream 404 without exposing provider details", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({
+    error: { code: 404, status: "NOT_FOUND", message: "Sensitive provider detail" }
+  }, { status: 404 });
+  try {
+    const response = await worker.fetch(makeRequest("/diagnostics/gemini-model", {}), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(data.upstream_http_status, 404);
+    assert.equal(data.upstream_status, "NOT_FOUND");
+    assert.equal(data.upstream_code, 404);
+    assert.equal("message" in data, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
