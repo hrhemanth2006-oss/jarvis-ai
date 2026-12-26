@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {tokenizeMemoryText,classifyMemoryDomain,buildMemoryTimeline,buildKnowledgeLinks,findMemoryConflicts,buildProjectContinuity,buildMemoryDashboard} from "../memory-intelligence.mjs";
+import {tokenizeMemoryText,classifyMemoryDomain,buildMemoryTimeline,buildKnowledgeLinks,findMemoryConflicts,buildProjectContinuity,buildMemoryVersionHistory,buildMemoryDashboard} from "../memory-intelligence.mjs";
 const records=[
  {memory_id:"1",title:"JARVIS Android project",content:"Current task: test Gemini voice on Galaxy Android",category:"working",created_at:100,updated_at:120},
  {memory_id:"2",title:"JARVIS voice decision",content:"Decision: use Orus voice for Android project testing",category:"semantic",created_at:90,updated_at:110},
@@ -39,4 +39,26 @@ test("knowledge graph bounds pairwise analysis to the 200 most recent records",(
  many[0]={memory_id:"old",title:"shared legacy project",content:"same old link",created_at:0,updated_at:0};
  many[200]={memory_id:"new",title:"shared legacy project",content:"same old link",created_at:999,updated_at:999};
  assert.equal(buildKnowledgeLinks(many).length,0);
+});
+
+test("version history groups revisions without losing earlier versions",()=>{
+ const history=buildMemoryVersionHistory([
+  {memory_id:"v1",version_group_id:"root",version_number:1,title:"Decision v1",created_at:10},
+  {memory_id:"v2",version_group_id:"root",version_number:2,previous_memory_id:"v1",title:"Decision v2",created_at:20},
+  {memory_id:"other",title:"Independent note",created_at:30}
+ ]);
+ assert.equal(history.length,1);assert.equal(history[0].count,2);assert.equal(history[0].latestVersion,2);
+ assert.deepEqual(history[0].versions.map(item=>item.id),["v1","v2"]);
+});
+test("version history treats unversioned memories as independent records",()=>{
+ assert.equal(buildMemoryVersionHistory([{memory_id:"a",title:"A"},{memory_id:"b",title:"B"}]).length,0);
+});
+test("version history sorts groups by latest revision timestamp",()=>{
+ const history=buildMemoryVersionHistory([
+  {memory_id:"a1",version_group_id:"a",version_number:1,created_at:1},
+  {memory_id:"a2",version_group_id:"a",version_number:2,created_at:2},
+  {memory_id:"b1",version_group_id:"b",version_number:1,created_at:5},
+  {memory_id:"b2",version_group_id:"b",version_number:2,created_at:9}
+ ]);
+ assert.equal(history[0].groupId,"b");
 });
