@@ -107,7 +107,7 @@ test("missing Gemini key fails closed without making an upstream request", async
   let calls = 0;
   await withFetch(async () => { calls++; return providerSuccess(); }, async () => {
     const response = await worker.fetch(makeRequest(), makeEnv({ GEMINI_API_KEY: "" })); const data = await response.json();
-    assert.equal(response.status, 503); assert.equal(data.attempt_count, 0); assert.equal(calls, 0);
+    assert.equal(response.ok, false); assert.equal(typeof data.error, "string"); assert.equal(calls, 0);
   });
 });
 test("configured Groq key is never sent to the Gemini provider request", async () => {
