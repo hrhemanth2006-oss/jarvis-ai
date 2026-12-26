@@ -596,7 +596,7 @@ test("chat aborts the real Gemini fetch when the per-attempt timeout fires", asy
       MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     await fetchStarted;
-    await t.mock.timers.tickAsync(25000);
+    t.mock.timers.tick(25000);
     const response = await responsePromise;
     const data = await response.json();
     assert.equal(response.status, 504);
