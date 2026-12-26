@@ -193,7 +193,7 @@ test("12 rejects malformed JSON returned by Groq", async (t) => {
   assert.equal(data.error, "Groq returned invalid intent JSON");
 });
 
-test("13 maps a Groq rate-limit response to the gateway error contract", async (t) => {
+test("13 maps a Groq rate-limit response to a sanitized gateway error", async (t) => {
   const response = await withFetch(t, async () => Response.json({
     error: { message: "provider rate limit detail" }
   }, { status: 429 }), () => call({ utterance: "call Rahul" }));
