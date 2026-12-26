@@ -560,7 +560,7 @@ const shareMemoryContextToggle = document.getElementById("shareMemoryContext");
 const memoryPrivacyStatus = document.getElementById("memoryPrivacyStatus");
 const conversationAutoSaveToggle = document.getElementById("autoSaveConversations");
 const conversationMemoryStatus = document.getElementById("conversationMemoryStatus");
-const MEMORY_SHARING_KEY = "jarvis_memory_context_sharing";
+const MEMORY_SHARING_KEY = "jarvis_memory_context_sharing_v2";
 let memoryContextSharingEnabled = false;
 try {
  memoryContextSharingEnabled = localStorage.getItem(MEMORY_SHARING_KEY) === "enabled";
@@ -570,7 +570,12 @@ try {
 if (shareMemoryContextToggle) {
  shareMemoryContextToggle.checked = memoryContextSharingEnabled;
  shareMemoryContextToggle.addEventListener("change", () => {
-  memoryContextSharingEnabled = shareMemoryContextToggle.checked;
+  const requestedEnabled = shareMemoryContextToggle.checked;
+  if (requestedEnabled && !window.confirm("Allow selected decrypted memories to be sent to Gemini or Groq with future AI requests? This shares private memory content outside this device.")) {
+   shareMemoryContextToggle.checked = false;
+   return;
+  }
+  memoryContextSharingEnabled = requestedEnabled;
   try {
    if (memoryContextSharingEnabled) localStorage.setItem(MEMORY_SHARING_KEY, "enabled");
    else localStorage.removeItem(MEMORY_SHARING_KEY);
@@ -580,7 +585,7 @@ if (shareMemoryContextToggle) {
   }
   if (memoryPrivacyStatus) {
    memoryPrivacyStatus.textContent = memoryContextSharingEnabled
-    ? "AI memory sharing is ON. Selected decrypted memories may be sent to Gemini or Groq."
+    ? "AI memory sharing is ON by your confirmation. Selected decrypted memories may be sent to Gemini or Groq."
     : "AI memory sharing is OFF. No saved memory content will be attached to chat requests.";
   }
  });
