@@ -607,6 +607,11 @@ function mergeLiveTranscript(existing, incoming) {
  if(!next||current===next||current.endsWith(next))return current;
  if(next.startsWith(current))return next;
  if(current.startsWith(next)||next.endsWith(current))return current;
+ const left=current.split(/\s+/),right=next.split(/\s+/);
+ const normalize=token=>token.toLocaleLowerCase().replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu,"");
+ for(let overlap=Math.min(left.length,right.length);overlap>0;overlap--){
+  if(left.slice(-overlap).map(normalize).join(" ")===right.slice(0,overlap).map(normalize).join(" "))return left.concat(right.slice(overlap)).join(" ");
+ }
  return current+" "+next;
 }
 function collectLiveTranscript(role,value) {
