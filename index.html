@@ -489,6 +489,19 @@ Good evening. JARVIS systems are ready. How may I assist you?
  </div>
  <div id="memoryTools" class="memory-hidden">
   <div class="panel-title">PRIVATE MEMORY NOTES</div>
+  <div class="panel corner" id="memoryIntelligencePanel">
+   <div class="panel-title">MEMORY INTELLIGENCE · ON-DEVICE</div>
+   <p>Timeline, related-memory links, current work and possible conflicts are calculated on this device from decrypted records already loaded in the Memory Manager.</p>
+   <small id="memoryIntelligenceStats" role="status">Unlock Memory Power to analyze your saved memories.</small>
+   <div class="panel-title">PROJECT CONTINUITY</div>
+   <div id="memoryProjectContinuity"></div>
+   <div class="panel-title">MEMORY TIMELINE</div>
+   <div id="memoryTimeline"></div>
+   <div class="panel-title">KNOWLEDGE GRAPH · RELATED MEMORIES</div>
+   <div id="memoryKnowledgeLinks"></div>
+   <div class="panel-title">POSSIBLE CONFLICTS · REVIEW REQUIRED</div>
+   <div id="memoryConflicts"></div>
+  </div>
   <div class="panel corner">
    <label for="shareMemoryContext"><input id="shareMemoryContext" type="checkbox"> ALLOW SAVED MEMORY CONTEXT IN AI REQUESTS</label>
    <p>OFF by default. When ON, selected decrypted memories are included in requests sent to Gemini or Groq. This is not local-only processing. Turning it OFF affects future requests; it cannot retract data already sent.</p>
@@ -1804,7 +1817,11 @@ document.getElementById("clear").onclick=()=>{
    const record=tools.createConversationRecord({source:input.source,turnId,startedAt:input.startedAt,userText:input.userText,assistantText:input.assistantText});
    if(!record.content)return {saved:false,reason:"empty_transcript"};
    const encrypted=await encryptRecord(record);
-   await request("items/save",encrypted,sessionToken);
+   const saved=await request("items/save",encrypted,sessionToken);
+   if(saved.memory_id&&Array.isArray(memoryIntelligenceRecords)){
+    memoryIntelligenceRecords.unshift({memory_id:saved.memory_id,title:record.title,content:record.content,category:record.category,record_type:record.record_type,source:record.source,created_at:Number(saved.created_at)||Math.floor(Date.now()/1000),updated_at:Number(saved.created_at)||Math.floor(Date.now()/1000),saved_at:record.saved_at});
+    void renderMemoryIntelligence();
+   }
    if(conversationMemoryStatus)conversationMemoryStatus.textContent="Transcript encrypted and saved · "+record.source.toUpperCase()+" · "+new Date(record.saved_at).toLocaleTimeString();
    return {saved:true,source:record.source};
   });
@@ -1849,12 +1866,44 @@ document.getElementById("clear").onclick=()=>{
   const detail=[exact.length?"Possible duplicate(s): "+exact.map(match=>match.title).join(", "):"",conflicts.length?"Same-title different-content conflict(s): "+conflicts.map(match=>match.title).join(", "):""].filter(Boolean).join("\n");
   return confirm(detail+"\n\nSave another copy anyway? Existing memories will not be changed or deleted.");
  };
+ let memoryIntelligenceRecords=[];
+ const renderMemoryIntelligence=async()=>{
+  const stats=$("memoryIntelligenceStats"),continuity=$("memoryProjectContinuity"),timeline=$("memoryTimeline"),links=$("memoryKnowledgeLinks"),conflicts=$("memoryConflicts");
+  if(!stats||!continuity||!timeline||!links||!conflicts)return;
+  try{
+   const intelligence=window.jarvisMemoryIntelligence||await import("./memory-intelligence.mjs");
+   const dashboard=intelligence.buildMemoryDashboard(memoryIntelligenceRecords);
+   stats.textContent="LOADED "+dashboard.total+" · PROJECTS "+dashboard.counts.project+" · TASKS "+dashboard.counts.task+" · DECISIONS "+dashboard.counts.decision+" · PREFERENCES "+dashboard.counts.preference+" · FACTS "+dashboard.counts.fact+" · CONVERSATIONS "+dashboard.counts.conversation;
+   const renderTextList=(node,items,formatter,empty)=>{
+    node.replaceChildren();
+    if(!items.length){const p=document.createElement("p");p.textContent=empty;node.append(p);return;}
+    for(const item of items){const p=document.createElement("p");p.textContent=formatter(item);node.append(p);}
+   };
+   renderTextList(continuity,dashboard.currentWork,item=>item.title+" · "+item.category.toUpperCase()+" · "+item.content.slice(0,180),"No active project/task memory in the loaded records.");
+   renderTextList(timeline,dashboard.timeline,item=>new Date(item.timestamp*1000).toLocaleString()+" · "+item.domain.toUpperCase()+" · "+item.title,"No timeline entries in the loaded records.");
+   links.replaceChildren();
+   if(!dashboard.links.length){const p=document.createElement("p");p.textContent="No strong relationships found yet. Load more records to expand the graph.";links.append(p);}
+   for(const link of dashboard.links){
+    const button=document.createElement("button");button.type="button";
+    button.textContent=link.fromTitle+" ↔ "+link.toTitle+" · shared: "+link.sharedTerms.join(", ");
+    button.addEventListener("click",()=>{
+     const cards=Array.from($("memoryList").querySelectorAll("[data-memory-id]"));
+     const target=cards.find(card=>card.dataset.memoryId===link.fromId)||cards.find(card=>card.dataset.memoryId===link.toId);
+     if(target)target.scrollIntoView({behavior:"smooth",block:"center"});
+    });
+    links.append(button);
+   }
+   renderTextList(conflicts,dashboard.conflicts,item=>"REVIEW · "+item.title+" · "+item.versions+" different versions. Nothing was overwritten.", "No same-title content conflicts found in the loaded records.");
+  }catch(error){
+   stats.textContent="Memory intelligence unavailable: "+String(error.message||error).slice(0,120);
+  }
+ };
  let memoryListCursor=null,memoryListLoading=false;
  const loadMemories=async(append=false)=>{
   if(!sessionToken||!activeDek)return;
   if(memoryListLoading)return;
   const list=$("memoryList");
-  if(!append){memoryListCursor=null;list.textContent="Loading encrypted memories…";}
+  if(!append){memoryListCursor=null;memoryIntelligenceRecords=[];list.textContent="Loading encrypted memories…";}
   else{const oldMore=list.querySelector("[data-memory-load-more]");if(oldMore)oldMore.remove();}
   memoryListLoading=true;
   try{
@@ -1862,10 +1911,13 @@ document.getElementById("clear").onclick=()=>{
    const result=await request("items/list",payload,sessionToken);
    if(!append)list.replaceChildren();
    const items=Array.isArray(result.items)?result.items:[];
-   if(!items.length&&!append){list.textContent="No saved memories yet.";memoryListCursor=null;return;}
+   if(!items.length&&!append){list.textContent="No saved memories yet.";memoryListCursor=null;await renderMemoryIntelligence();return;}
    for(const item of items){
     try{
-     const record=await decryptRecord(item),category=normalizeMemoryCategory(record.category||inferMemoryCategory(record.title,record.content)),card=document.createElement("div");card.className="panel corner";
+     const record=await decryptRecord(item),category=normalizeMemoryCategory(record.category||inferMemoryCategory(record.title,record.content)),card=document.createElement("div");card.className="panel corner";card.dataset.memoryId=item.memory_id;
+     if(!memoryIntelligenceRecords.some(existing=>existing.memory_id===item.memory_id)){
+      memoryIntelligenceRecords.push({memory_id:item.memory_id,title:String(record.title||"Untitled memory"),content:String(record.content||""),category,record_type:String(record.record_type||""),source:String(record.source||""),created_at:Number(item.created_at)||0,updated_at:Number(item.updated_at)||0,saved_at:String(record.saved_at||"")});
+     }
      const heading=document.createElement("strong");heading.textContent=record.title||"Untitled memory";
      const body=document.createElement("p");body.textContent=record.content||"";
      const meta=document.createElement("small");meta.textContent="TYPE · "+category.toUpperCase()+(record.category?"":" · inferred")+"  |  SAVED "+new Date(Number(item.created_at)*1000).toLocaleString();
@@ -1902,6 +1954,7 @@ document.getElementById("clear").onclick=()=>{
      actions.append(edit,del);card.append(heading,body,meta,actions);list.append(card);
     }catch(decryptError){console.warn("Skipping an unreadable encrypted memory in the manager:",decryptError);}
    }
+   await renderMemoryIntelligence();
    memoryListCursor=result.next_cursor||null;
    if(memoryListCursor){
     const more=document.createElement("button");more.type="button";more.textContent="LOAD MORE MEMORIES";more.dataset.memoryLoadMore="true";
