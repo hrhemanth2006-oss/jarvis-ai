@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
+import { readFile } from "node:fs/promises";
 
 const PRIMARY="gemini-3.5-flash-lite";
 const BACKUP="gemini-3.1-flash-lite";
@@ -134,4 +135,28 @@ test("backup model metadata diagnostic reports missing key without provider call
 test("Gemini response history identifies both models without exposing credential headers",async()=>{
  const old=globalThis.fetch;let n=0;globalThis.fetch=async()=>++n===1?failure(503,"temporary"):success("backup");
  try{const d=await (await worker.fetch(request("/chat",{message:"x"}),env())).json();assert.deepEqual(d.attempt_history.map(x=>x.model),[PRIMARY,BACKUP]);assert.equal(JSON.stringify(d).includes(SECRET),false);assert.equal(d.model,BACKUP);}finally{globalThis.fetch=old;}
+});
+
+test("JARVIS UI displays model identity from response metadata and distinguishes Live Voice",async()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ assert.match(html,/id="modelIndicator"/);
+ assert.match(html,/metadata\.model/);
+ assert.match(html,/metadata\.fallback_used/);
+ assert.match(html,/LIVE VOICE · models\/gemini-3\.8-live/);
+ assert.match(html,/Model unknown/);
+});
+
+test("JARVIS UI no longer exposes collaboration controls or routes",async()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ assert.equal(html.includes("collaborate_project"),false);
+ assert.equal(html.includes("collaborationStages"),false);
+ assert.equal(html.includes('API_URL+"collaborate"'),false);
+ assert.equal(html.includes("DUAL AI"),false);
+});
+
+test("JARVIS inline browser script parses after the UI changes",async()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const match=html.match(/<script>([\s\S]*?)<\/script>/);
+ assert.ok(match,"one inline application script should exist");
+ assert.doesNotThrow(()=>new Function(match[1]));
 });
