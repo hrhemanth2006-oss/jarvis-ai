@@ -1946,12 +1946,11 @@ document.getElementById("clear").onclick=()=>{
        save.disabled=true;cancel.disabled=true;status.textContent="Encrypting updated memory…";
        let replacementId=null;
        try{
-        const encrypted=await encryptRecord({...record,title,content,category:normalizeMemoryCategory(categoryInput.value),saved_at:record.saved_at||new Date().toISOString()});
+        const nextVersion=Math.max(1,Number(record.version_number)||1)+1;
+        const encrypted=await encryptRecord({...record,title,content,category:normalizeMemoryCategory(categoryInput.value),version_group_id:String(record.version_group_id||item.memory_id),version_number:nextVersion,previous_memory_id:String(item.memory_id),saved_at:new Date().toISOString()});
         const saved=await request("items/save",encrypted,sessionToken);replacementId=saved.memory_id;
-        if(!replacementId)throw new Error("New encrypted copy was saved, but the server did not return its memory ID. Original memory was kept.");
-        try{await request("items/delete",{memory_id:item.memory_id},sessionToken);}
-        catch(deleteError){status.textContent="Updated copy saved, but the old copy could not be deleted. You may see both entries. Error: "+deleteError.message;await loadMemories();return;}
-        status.textContent="Memory updated. New encrypted copy saved and old copy deleted.";await loadMemories();
+        if(!replacementId)throw new Error("New version save was not confirmed by the server. The previous version was kept.");
+        status.textContent="New memory version "+nextVersion+" saved. Previous versions are preserved.";await loadMemories();
        }catch(error){status.textContent=(replacementId?"Updated copy was saved; old copy may remain. ":"Update failed; original memory was kept. ")+error.message;save.disabled=false;cancel.disabled=false;await loadMemories();}
       });
       cancel.addEventListener("click",()=>loadMemories());titleInput.focus();
