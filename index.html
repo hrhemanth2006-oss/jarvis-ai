@@ -232,24 +232,7 @@ h1{
  margin:12px 0 5px;
  min-height:20px;
 }
-.collaboration-stages{
-  width:min(100%,420px);
-  margin:8px auto 4px;
-  padding:9px 11px;
-  border:1px solid #087da866;
-  border-radius:7px;
-  background:#041a29cc;
-  color:#9bc8d8;
-  text-align:left;
-  font-size:10px;
-  line-height:1.7;
-  letter-spacing:.5px;
-}
-.collaboration-stages[hidden]{display:none}
-.collaboration-stages .trace-title{color:#63eaff;font-weight:bold;letter-spacing:1.5px;margin-bottom:3px}
-.collaboration-stages .trace-completed{color:#72ffba}
-.collaboration-stages .trace-failed{color:#ff8888}
-.collaboration-stages .trace-skipped,.collaboration-stages .trace-unverified{color:#ffce79}
+.model-indicator{color:#83cfe5;font-size:9px;letter-spacing:1.2px;margin:3px auto 7px;max-width:95%;overflow-wrap:anywhere;text-align:center;opacity:.9}
 .wave{
  height:36px;
  display:flex;
@@ -430,7 +413,7 @@ input::placeholder{color:#6389a2}
  </div>
  <div class="reactor-label">ARC REACTOR · POWER CORE</div>
  <div class="status" id="status">SYSTEM ONLINE · READY</div>
- <div class="collaboration-stages" id="collaborationStages" aria-live="polite" hidden></div>
+ <div class="model-indicator" id="modelIndicator" aria-live="polite">TEXT MODEL · UNKNOWN</div>
  <div class="wave">
   <i></i><i></i><i></i><i></i><i></i>
   <i></i><i></i><i></i><i></i><i></i>
@@ -875,48 +858,16 @@ function setStatus(text){
  statusEl.textContent=text;
 }
 
-function renderCollaborationStages(stages,diagnostic,timings){
-  const panel=document.getElementById("collaborationStages");
-  if(!panel)return;
-  panel.replaceChildren();
-  const heading=document.createElement("div");
-  heading.className="trace-title";
-  heading.textContent=stages?"COLLABORATION EXECUTION TRACE":"STAGE VERIFICATION UNAVAILABLE";
-  panel.appendChild(heading);
-  const items=[
-   ["gemini_draft","Gemini independent draft"],
-   ["groq_draft","Groq independent draft"],
-   ["groq_review","Groq review of Gemini"],
-   ["gemini_review","Gemini review of Groq"],
-   ["final_synthesis","Gemini final synthesis"]
-  ];
-  for(const [key,label] of items){
-   const state=stages&&typeof stages[key]==="string"?stages[key]:"unverified";
-   const line=document.createElement("div");
-   line.className="trace-"+state;
-   line.textContent=label+" · "+state.toUpperCase();
-   panel.appendChild(line);
-   if(timings&&Number.isFinite(timings[key])){
-    const timing=document.createElement("div");
-    timing.className="trace-unverified";
-    timing.textContent="   Duration: "+(timings[key]/1000).toFixed(1)+"s";
-    panel.appendChild(timing);
-   }
-  }
-  if(diagnostic){
-   const note=document.createElement("div");
-   note.className="trace-unverified";
-   note.textContent="Provider diagnostic: "+String(diagnostic).slice(0,600);
-   panel.appendChild(note);
-  }
-  if(!stages){
-   const note=document.createElement("div");
-   note.className="trace-unverified";
-   note.textContent="The final answer alone does not prove that both AI providers completed their stages.";
-   panel.appendChild(note);
-  }
-  panel.hidden=false;
- }
+let lastTextModelMetadata=null;
+function updateModelIndicator(data){
+ if(data!==undefined)lastTextModelMetadata=data;
+ const indicator=document.getElementById("modelIndicator");
+ if(!indicator)return;
+ const metadata=lastTextModelMetadata;
+ const model=metadata&&typeof metadata.model==="string"&&metadata.model.trim()?metadata.model:"Model unknown";
+ const textState=model==="Model unknown"?"TEXT MODEL · MODEL UNKNOWN":"TEXT MODEL · "+model+(metadata.fallback_used?" · BACKUP USED":" · PRIMARY");
+ indicator.textContent=liveActive?textState+" · LIVE VOICE · models/gemini-3.8-live":textState;
+}
 
 function say(text){
   answer.textContent = text;
@@ -1064,6 +1015,7 @@ async function startLive(){
   return;
  }
  liveActive=true;
+ updateModelIndicator(lastTextModelMetadata);
  micMuted=false;
  setupReady=false;
  nextPlayTime=0;
@@ -1117,11 +1069,6 @@ updateButtons();
      },
      tools:[{
   functionDeclarations:[
-    {
-      name:"collaborate_project",
-      description:"Send a project, coding, planning, or technical question to JARVIS Dual-AI collaboration. When both providers are available, Groq and Gemini independently answer, cross-review, and synthesize; otherwise the response clearly identifies the single-provider fallback.",
-      parameters:{type:"OBJECT",properties:{request:{type:"STRING",description:"The user's project task or question."}},required:["request"]}
-    },
     {
       name:"recall_memory",
       description:"Search the user's unlocked, encrypted JARVIS Memory Power vault for relevant saved preferences, project decisions, or facts. Call this before answering questions that depend on prior conversations or saved information. This tool only retrieves memories; it never saves, edits, or deletes them. If the vault is locked or unavailable, tell the user.",
@@ -1325,41 +1272,6 @@ if(msg.toolCall?.functionCalls){
     });
    }
 
-   else if(fc.name === "collaborate_project"){
-    const projectRequest=String(args.request||"").trim();
-    if(!projectRequest) throw new Error("Project request is empty.");
-    let collaborationMessage=projectRequest;
-    if(memoryContextSharingEnabled&&window.jarvisRecallMemories){
-     const recalled=await window.jarvisRecallMemories(projectRequest);
-     if(recalled.available&&recalled.memories.length){
-      const context=recalled.memories.map(m=>"- "+m.title+" ["+m.category+"]: "+m.content).join("\n").slice(0,Math.max(0,3900-projectRequest.length));
-      if(context)collaborationMessage+="\n\nRELEVANT USER-APPROVED SAVED MEMORIES (use only when relevant):\n"+context;
-     }
-    }
-    const voiceRequestController=new AbortController();
-    const voiceRequestTimer=window.setTimeout(()=>voiceRequestController.abort(),120000);
-    let collaborationResponse,collaborationRawResponse;
-    try{
-     collaborationResponse=await fetch(API_URL+"collaborate",{
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:collaborationMessage}),signal:voiceRequestController.signal
-     });
-     collaborationRawResponse=await collaborationResponse.text();
-    }catch(networkError){
-     if(networkError?.name==="AbortError")throw new Error("Live Voice collaboration exceeded the 120-second client limit. Provider stages may have timed out; retry once.");
-     throw new Error("Live Voice could not reach the JARVIS Worker. Check the internet connection and retry.");
-    }finally{window.clearTimeout(voiceRequestTimer);}
-    let collaborationData={};
-    try{collaborationData=JSON.parse(collaborationRawResponse);}catch{
-     throw new Error("Live Voice Worker returned a non-JSON response (HTTP "+collaborationResponse.status+").");
-    }
-    if(!collaborationResponse.ok||!collaborationData.reply)throw new Error(collaborationData.details||collaborationData.error||"Dual-AI collaboration failed.");
-    renderCollaborationStages(collaborationData.stages,collaborationData.reason||collaborationData.warning||"",collaborationData.stageTimings);
-    if(collaborationData.provider==="dual_ai")setStatus("DUAL AI · CROSS-REVIEWED");
-    else if(collaborationData.provider==="gemini_fallback")setStatus("GEMINI FALLBACK · ONLINE");
-    else if(collaborationData.provider==="groq_fallback")setStatus("GROQ FALLBACK · ONLINE");
-    responses.push({id:fc.id,name:fc.name,response:{success:true,reply:collaborationData.reply,provider:collaborationData.provider||"unknown",fallback:!!collaborationData.fallback,warning:collaborationData.warning||""}});
-   }
    else{
     throw new Error("Unknown JARVIS function.");
    }
@@ -1387,6 +1299,7 @@ if(msg.toolCall?.functionCalls){
 
     if(msg.setupComplete){
      setupReady=true;
+     updateModelIndicator(lastTextModelMetadata);
      await startMicrophone();
      setStatus("JARVIS LIVE · LISTENING");
      transcript.textContent="Live conversation connected. Speak now.";
@@ -1468,6 +1381,7 @@ if(msg.toolCall?.functionCalls){
 
 function stopLive(){
  liveActive=false;
+ updateModelIndicator(lastTextModelMetadata);
  setupReady=false;
  micMuted=false;
 
@@ -1604,7 +1518,7 @@ function toggleFriendMode(){
  friendModeButton.textContent=friendModeEnabled?"FRIEND MODE: ON":"FRIEND MODE: OFF";
  friendModeButton.setAttribute("aria-pressed",String(friendModeEnabled));
  friendConversation=[];
- setStatus(friendModeEnabled?"FRIEND MODE · GEMINI BRAIN":"DUAL-AI COLLABORATION MODE");
+ setStatus(friendModeEnabled?"FRIEND MODE · GEMINI BRAIN":"JARVIS MODE · STANDARD");
  if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
   const instruction=friendModeEnabled?"For all following voice turns, use Friend Mode: speak naturally and warmly like a trusted conversational companion, in the user's language, without pretending to be human. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.":"Return to your standard concise JARVIS assistant style. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.";
   socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:instruction}]}],turnComplete:true}}));
@@ -1639,7 +1553,7 @@ async function handleMessage(raw){
   return;
  }
 
- setStatus(friendModeEnabled?"JARVIS FRIEND MODE · THINKING...":"JARVIS DUAL AI · THINKING...");
+ setStatus(friendModeEnabled?"JARVIS FRIEND MODE · THINKING...":"JARVIS · THINKING...");
  try{
   let requestMessage=message;
   let memoryNotice="Memory context: unavailable.";
@@ -1657,18 +1571,18 @@ async function handleMessage(raw){
   setStatus(memoryNotice);
   const friendRequest=friendModeEnabled;
   const requestController=new AbortController();
-  const requestLimit=friendRequest?45000:120000;
+  const requestLimit=friendRequest?45000:35000;
   const requestTimer=window.setTimeout(()=>requestController.abort(),requestLimit);
   let response,rawResponse;
   try{
-   response=await fetch(API_URL+(friendRequest?"friend-chat":"collaborate"),{
+   response=await fetch(API_URL+(friendRequest?"friend-chat":"chat"),{
     method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify(friendRequest?{message:requestMessage,history:friendConversation}:{message:requestMessage}),
     signal:requestController.signal
    });
    rawResponse=await response.text();
   }catch(networkError){
-   if(networkError?.name==="AbortError")throw new Error((friendRequest?"Friend chat":"Collaboration")+" request exceeded the "+(requestLimit/1000)+"-second client limit.");
+   if(networkError?.name==="AbortError")throw new Error((friendRequest?"Friend chat":"Chat")+" request exceeded the "+(requestLimit/1000)+"-second client limit.");
    throw new Error("Network connection to the JARVIS Worker failed before a response arrived. Check the internet connection and retry.");
   }finally{window.clearTimeout(requestTimer);}
   let data={};
@@ -1678,16 +1592,15 @@ async function handleMessage(raw){
   if(friendRequest){
    friendConversation.push({role:"user",content:message},{role:"assistant",content:data.reply});
    friendConversation=friendConversation.slice(-FRIEND_HISTORY_LIMIT);
-   setStatus((data.provider==="gemini"?"FRIEND MODE · GEMINI BRAIN":"FRIEND MODE · GROQ FALLBACK")+" · "+memoryNotice);
+   setStatus("FRIEND MODE · GEMINI BRAIN · "+(data.fallback_used?"BACKUP USED":"PRIMARY")+" · "+memoryNotice);
   }else{
-   renderCollaborationStages(data.stages,data.reason||data.warning||data.geminiError||data.error||"",data.stageTimings);
-   const verifiedDual=data.provider==="dual_ai"&&data.stages&&["gemini_draft","groq_draft","groq_review","gemini_review","final_synthesis"].every(key=>data.stages[key]==="completed");
-   setStatus(verifiedDual?"DUAL AI · ALL 5 STAGES VERIFIED":data.provider==="dual_ai"?"DUAL AI · TRACE INCOMPLETE":data.provider==="gemini_fallback"?"GEMINI FALLBACK · ONLINE":data.provider==="groq_fallback"?"GROQ FALLBACK · ONLINE":"AI · ONLINE");
+   setStatus("JARVIS · GEMINI · "+(data.fallback_used?"BACKUP USED":"PRIMARY")+" · "+memoryNotice);
   }
+  updateModelIndicator(data);
   if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
-   const voiceIntro=friendRequest?"JARVIS Friend Mode has prepared this reply. Speak it faithfully using your existing Orus voice. Do not add or change factual claims:\n\n":"The Groq and Gemini collaboration system has completed this request. Read the following final answer to the user faithfully. Do not add claims or change technical instructions:\n\n";
+   const voiceIntro=friendRequest?"JARVIS Friend Mode has prepared this reply. Speak it faithfully using your existing Orus voice. Do not add or change factual claims:\n\n":"JARVIS has prepared this reply. Read it faithfully using your existing Orus voice. Do not add claims or change technical instructions:\n\n";
    socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:voiceIntro+data.reply}]}],turnComplete:true}}));
-   setStatus(friendRequest?"FRIEND MODE · SPEAKING":"JARVIS DUAL AI · SPEAKING");
+   setStatus(friendRequest?"FRIEND MODE · SPEAKING":"JARVIS · SPEAKING");
   }else{say(data.reply);}
  }catch(error){
   console.error("JARVIS chat failed:",error);
