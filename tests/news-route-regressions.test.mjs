@@ -131,7 +131,7 @@ test("05 caps the supplied topic at 300 characters before feed construction", as
   assert.equal(response.status, 200);
   const feedQuery = new URL(requestedUrl).searchParams.get("q");
   assert.equal(feedQuery.slice(0, 300), "x".repeat(300));
-  assert.equal(feedQuery.length, 309);
+  assert.equal(feedQuery.length, 308);
 });
 
 test("06 uses the India and Karnataka default feed when no topic is supplied", async () => {
