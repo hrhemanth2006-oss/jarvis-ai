@@ -10,9 +10,9 @@ export function classifyMemoryDomain(record={}){
  if(String(record.record_type||"")==="conversation"||String(record.source||"")==="voice"||String(record.source||"")==="chat")return "conversation";
  const text=(String(record.title||"")+" "+String(record.content||"")).normalize("NFKC").toLocaleLowerCase();
  if(record.category==="working"||/\b(task|todo|pending|next step)\b/u.test(text)||["ಬಾಕಿ","ಮುಂದಿನ ಹಂತ","ಕೆಲಸ"].some(term=>text.includes(term)))return "task";
- if(/\bproject\b/u.test(text)||text.includes("ಯೋಜನೆ")||text.includes("ಪ್ರಾಜೆಕ್ಟ್"))return "project";
  if(/\b(decision|decided)\b/u.test(text)||["ನಿರ್ಧಾರ","ತೀರ್ಮಾನ","ಆಯ್ಕೆ"].some(term=>text.includes(term)))return "decision";
- if(/\b(preference|prefer|i like)\b/u.test(text)||["ಇಷ್ಟ","ಆದ್ಯತೆ"].some(term=>text.includes(term)))return "preference";
+ if(/\b(preference|prefer|preferred|i like)\b/u.test(text)||["ಇಷ್ಟ","ಆದ್ಯತೆ"].some(term=>text.includes(term)))return "preference";
+ if(/\bproject\b/u.test(text)||text.includes("ಯೋಜನೆ")||text.includes("ಪ್ರಾಜೆಕ್ಟ್"))return "project";
  return "fact";
 }
 function timestampOf(record){
