@@ -2,7 +2,7 @@ const SECRET_ASSIGNMENT = /\b(password|passcode|pin|recovery\s*code|api[_ -]?key
 const BEARER_TOKEN = /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi;
 const EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const PAYMENT_CARD = /\b(?:\d[ -]*?){13,19}\b/g;
-const PRIVATE_KEY_BLOCK = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )? PRIVATE KEY-----/g;
+const PRIVATE_KEY_BLOCK = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g;
 const COMMON_API_KEYS = /\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,})\b/g;
 export function mergeTranscriptChunk(existing,incoming){
  const current=String(existing||"").trim(),next=String(incoming||"").trim();
