@@ -29,3 +29,6 @@ test("project continuity returns active tasks and projects",()=>assert.equal(bui
 test("project continuity sorts newest work first",()=>assert.equal(buildProjectContinuity(records)[0].id,"1"));
 test("dashboard reports loaded-record count and domain counts",()=>{const d=buildMemoryDashboard(records);assert.equal(d.total,4);assert.equal(d.counts.conversation,1);assert.equal(d.counts.task,1);});
 test("dashboard returns timeline, graph, conflicts and current work",()=>{const d=buildMemoryDashboard(records);assert.ok(Array.isArray(d.timeline));assert.ok(Array.isArray(d.links));assert.ok(Array.isArray(d.conflicts));assert.ok(Array.isArray(d.currentWork));});
+
+test("classifies Kannada project records",()=>assert.equal(classifyMemoryDomain({title:"ನನ್ನ ಯೋಜನೆ",content:"ಪ್ರಾಜೆಕ್ಟ್ ಮುಂದುವರಿಕೆ"}),"project"));
+test("classifies Kannada decision records",()=>assert.equal(classifyMemoryDomain({title:"ಮುಂದಿನ ನಿರ್ಧಾರ",content:"ಆಯ್ಕೆ"}),"decision"));
