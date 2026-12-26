@@ -70,13 +70,14 @@ test("chat uses Gemini as the only provider even when Groq is configured", async
   }
 });
 
-test("Friend Mode does not fall back to Groq when Gemini fails", async () => {
+test("Friend Mode uses Gemini backup instead of Groq when primary Gemini fails", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url) => {
     calls.push(String(url));
     assert.match(String(url), /generativelanguage\.googleapis\.com/);
-    return Response.json({ error: { message: "Gemini overloaded" } }, { status: 503 });
+    if(calls.length===1)return Response.json({ error: { message: "Gemini overloaded" } }, { status: 503 });
+    return Response.json({ candidates:[{content:{parts:[{text:"Backup friend reply"}]}}] });
   };
   try {
     const response = await worker.fetch(makeRequest("/friend-chat", { message: "ನನ್ನ ಜೊತೆ ಮಾತಾಡು" }), {
@@ -86,15 +87,18 @@ test("Friend Mode does not fall back to Groq when Gemini fails", async () => {
       MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     const data = await response.json();
-    assert.equal(response.status, 503);
-    assert.match(data.error, /Groq fallback is disabled/);
-    assert.equal(calls.length, 1);
+    assert.equal(response.status, 200);
+    assert.equal(data.reply,"Backup friend reply");
+    assert.equal(data.model,"gemini-3.1-flash-lite");
+    assert.equal(data.fallback_used,true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls.some(url=>url.includes("api.groq.com")),false);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("daily Gemini free-tier quota is not retried and is reported explicitly", async () => {
+test("daily Gemini free-tier quota fails over to the backup model", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -116,7 +120,9 @@ test("daily Gemini free-tier quota is not retried and is reported explicitly", a
     const data = await response.json();
     assert.equal(response.status, 429);
     assert.equal(data.quota_exhausted, true);
-    assert.equal(calls, 1);
+    assert.equal(calls, 2);
+    assert.equal(data.attempt_count, 2);
+    assert.equal(data.attempt_history[1].model, "gemini-3.1-flash-lite");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -235,7 +241,7 @@ test("rate limiter fails closed when the HMAC secret or trusted client IP is abs
 });
 
 
-test("chat honors a long Gemini Retry-After instead of retrying early", async () => {
+test("chat tries backup model when primary Gemini Retry-After exceeds the wait budget", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -253,41 +259,9 @@ test("chat honors a long Gemini Retry-After instead of retrying early", async ()
     });
     const data = await response.json();
     assert.equal(response.status, 429);
-    assert.equal(data.retry_after_seconds, 30);
-    assert.equal(data.retryable, true);
-    assert.equal(calls, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-
-test("collaboration does not retry Gemini before a long Retry-After", async () => {
-  const originalFetch = globalThis.fetch;
-  let geminiCalls = 0;
-  globalThis.fetch = async (url) => {
-    if (String(url).includes("generativelanguage.googleapis.com")) {
-      geminiCalls += 1;
-      return Response.json({ error: { message: "Temporary rate limit" } }, {
-        status: 429,
-        headers: { "Retry-After": "3600" }
-      });
-    }
-    return Response.json({ choices: [{ message: { content: "Independent Groq analysis" } }] });
-  };
-  try {
-    const response = await worker.fetch(makeRequest("/collaborate", { message: "Review this safely" }), {
-      GEMINI_API_KEY: "gemini-test-key",
-      GROQ_API_KEY: "groq-test-key",
-      MEMORY_DB: makeDb(),
-      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
-    });
-    const data = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(data.provider, "groq_fallback");
-    assert.equal(data.fallback, true);
-    assert.equal(data.stages.gemini_draft, "failed");
-    assert.equal(geminiCalls, 1, "a one-hour Retry-After must stop the Gemini retry loop after the first attempt");
+    assert.equal(data.attempt_count, 2);
+    assert.equal(data.attempt_history[1].model, "gemini-3.1-flash-lite");
+    assert.equal(calls, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -372,7 +346,7 @@ test("rate limiter fails closed when D1 returns an invalid request counter", asy
 });
 
 
-test("chat does not repeat a long Gemini timeout and reports the configured budget", async () => {
+test("chat tries backup after a primary Gemini timeout", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -388,19 +362,17 @@ test("chat does not repeat a long Gemini timeout and reports the configured budg
     const data = await response.json();
     assert.equal(response.status, 504);
     assert.equal(data.provider, "gemini");
-    assert.equal(data.model, "gemini-3.5-flash-lite");
+    assert.equal(data.model, null);
     assert.equal(data.thinking_level, "low");
-    assert.equal(data.attempt_count, 1);
-    assert.equal(data.timeout_ms, 25000);
-    assert.equal(data.total_budget_ms, 30000);
-    assert.match(data.details, /timeout retries are disabled/);
-    assert.equal(calls, 1);
+    assert.equal(data.attempt_count, 2);
+    assert.equal(data.total_budget_ms, 29000);
+    assert.equal(calls, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("chat returns a single-attempt timeout diagnostic with request timing", async () => {
+test("chat returns timeout diagnostics after both Gemini models time out", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -416,14 +388,12 @@ test("chat returns a single-attempt timeout diagnostic with request timing", asy
     const data = await response.json();
     assert.equal(response.status, 504);
     assert.equal(data.provider, "gemini");
-    assert.equal(data.model, "gemini-3.5-flash-lite");
+    assert.equal(data.model, null);
     assert.equal(data.thinking_level, "low");
-    assert.equal(data.attempt_count, 1);
-    assert.equal(data.timeout_ms, 25000);
+    assert.equal(data.attempt_count, 2);
     assert.equal(typeof data.elapsed_ms, "number");
-    assert.equal(data.total_budget_ms, 30000);
-    assert.equal(data.request_id, "unavailable");
-    assert.equal(calls, 1);
+    assert.equal(data.total_budget_ms, 29000);
+    assert.equal(calls, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -453,7 +423,7 @@ test("chat retries a first-attempt network error and returns the Gemini answer",
   }
 });
 
-test("chat returns 502 with attempt diagnostics after repeated network errors", async () => {
+test("chat returns 502 with attempt diagnostics after both models have network errors", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -470,7 +440,7 @@ test("chat returns 502 with attempt diagnostics after repeated network errors", 
     assert.equal(response.status, 502);
     assert.equal(data.provider, "gemini");
     assert.equal(data.attempt_count, 2);
-    assert.match(data.details, /connection reset/);
+    assert.match(data.details, /network_error/);
     assert.equal(calls, 2);
   } finally {
     globalThis.fetch = originalFetch;
@@ -549,7 +519,7 @@ test("chat does not retry a non-transient Gemini 400 response", async () => {
   }
 });
 
-test("chat reports an empty Gemini candidate without making a duplicate request", async () => {
+test("chat rejects an empty Gemini candidate without trying another model", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -564,7 +534,7 @@ test("chat reports an empty Gemini candidate without making a duplicate request"
     });
     const data = await response.json();
     assert.equal(response.status, 502);
-    assert.match(data.details, /empty answer/);
+    assert.match(data.details, /empty response/);
     assert.equal(data.attempt_count, 1);
     assert.equal(calls, 1);
   } finally {
@@ -573,7 +543,7 @@ test("chat reports an empty Gemini candidate without making a duplicate request"
 });
 
 
-test("chat aborts the real Gemini fetch when the per-attempt timeout fires", async (t) => {
+test("chat aborts each model fetch when the per-model timeout fires", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const originalFetch = globalThis.fetch;
   let calls = 0;
@@ -597,22 +567,20 @@ test("chat aborts the real Gemini fetch when the per-attempt timeout fires", asy
       MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
     });
     await fetchStarted;
-    t.mock.timers.tick(25000);
+    t.mock.timers.tick(30000);
     const response = await responsePromise;
     const data = await response.json();
     assert.equal(response.status, 504);
-    assert.equal(data.timeout_ms, 25000);
-    assert.equal(data.attempt_count, 1);
-    assert.equal(data.retryable, true);
+    assert.equal(data.attempt_count, 2);
     assert.equal(signalObserved, true);
-    assert.equal(calls, 1, "an aborted provider request must not be retried");
+    assert.equal(calls, 2, "primary timeout must trigger one backup attempt");
   } finally {
     globalThis.fetch = originalFetch;
     t.mock.timers.reset();
   }
 });
 
-test("chat parses an HTTP-date Retry-After and returns its remaining delay", async () => {
+test("chat uses backup model instead of waiting for primary HTTP-date Retry-After", async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const fixedNow = 1700000000000;
@@ -633,16 +601,16 @@ test("chat parses an HTTP-date Retry-After and returns its remaining delay", asy
     });
     const data = await response.json();
     assert.equal(response.status, 429);
-    assert.equal(data.retry_after_seconds, 60);
-    assert.equal(data.retryable, true);
-    assert.equal(calls, 1, "a Retry-After outside the request budget must prevent an early retry");
+    assert.equal(data.attempt_count, 2);
+    assert.equal(data.attempt_history[1].model, "gemini-3.1-flash-lite");
+    assert.equal(calls, 2);
   } finally {
     globalThis.fetch = originalFetch;
     Date.now = originalNow;
   }
 });
 
-test("chat preserves the first transient HTTP failure when the second attempt times out", async () => {
+test("chat preserves primary failure metadata when backup times out", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -661,17 +629,12 @@ test("chat preserves the first transient HTTP failure when the second attempt ti
     const data = await response.json();
     assert.equal(response.status, 504);
     assert.equal(data.provider, "gemini");
-    assert.equal(data.model, "gemini-3.5-flash-lite");
+    assert.equal(data.model, null);
     assert.equal(data.thinking_level, "low");
     assert.equal(data.attempt_count, 2);
-    assert.equal(data.retry_performed, true);
-    assert.equal(data.retry_policy, "transient_http_or_network_only");
     assert.equal(data.attempt_history.length, 2);
-    assert.deepEqual(data.attempt_history.map(item => item.http_status), [503, null]);
-    assert.deepEqual(data.attempt_history.map(item => item.outcome), ["http_error", "timeout"]);
-    assert.equal(data.attempt_history[0].retry_reason, "transient_http_503");
-    assert.equal(data.attempt_history[1].retry_reason, "timeout_retry_disabled");
-    assert.equal(data.attempt_history[1].timeout_ms, 25000);
+    assert.deepEqual(data.attempt_history.map(item => item.model), ["gemini-3.5-flash-lite","gemini-3.1-flash-lite"]);
+    assert.deepEqual(data.attempt_history.map(item => item.outcome), ["http_error","timeout"]);
     assert.equal(calls, 2);
   } finally {
     globalThis.fetch = originalFetch;
