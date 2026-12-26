@@ -1997,7 +1997,7 @@ document.getElementById("clear").onclick=()=>{
   }
   return value;
  };
- const memoryTokens=value=>String(value||"").toLocaleLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]{2,}/gu)||[];
+ const memoryTokens=value=>String(value||"").toLocaleLowerCase().normalize("NFKC").match(/[\p{L}\p{M}\p{N}]{2,}/gu)||[];
  const expandMemoryQuery=words=>{
   const expanded=new Set();
   for(const word of words){
