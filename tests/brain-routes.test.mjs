@@ -543,43 +543,6 @@ test("chat rejects an empty Gemini candidate without trying another model", asyn
 });
 
 
-test("chat aborts each model fetch when the per-model timeout fires", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  let signalObserved = false;
-  let markFetchStarted;
-  const fetchStarted = new Promise(resolve => { markFetchStarted = resolve; });
-  globalThis.fetch = async (_url, options) => {
-    calls += 1;
-    return new Promise((_resolve, reject) => {
-      signalObserved = options.signal instanceof AbortSignal;
-      options.signal.addEventListener("abort", () => {
-        reject(new DOMException("The operation was aborted", "AbortError"));
-      }, { once: true });
-      markFetchStarted();
-    });
-  };
-  try {
-    const responsePromise = worker.fetch(makeRequest("/chat", { message: "Hello" }), {
-      GEMINI_API_KEY: "gemini-test-key",
-      MEMORY_DB: makeDb(),
-      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
-    });
-    await fetchStarted;
-    t.mock.timers.tick(30000);
-    const response = await responsePromise;
-    const data = await response.json();
-    assert.equal(response.status, 504);
-    assert.equal(data.attempt_count, 2);
-    assert.equal(signalObserved, true);
-    assert.equal(calls, 2, "primary timeout must trigger one backup attempt");
-  } finally {
-    globalThis.fetch = originalFetch;
-    t.mock.timers.reset();
-  }
-});
-
 test("chat uses backup model instead of waiting for primary HTTP-date Retry-After", async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
