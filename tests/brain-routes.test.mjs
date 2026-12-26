@@ -640,3 +640,39 @@ test("chat parses an HTTP-date Retry-After and returns its remaining delay", asy
     Date.now = originalNow;
   }
 });
+
+test("chat preserves the first transient HTTP failure when the second attempt times out", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return Response.json({ error: { message: "Gemini temporarily overloaded" } }, { status: 503 });
+    }
+    throw new DOMException("simulated timeout", "AbortError");
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 504);
+    assert.equal(data.provider, "gemini");
+    assert.equal(data.model, "gemini-3.8-flash");
+    assert.equal(data.thinking_level, "low");
+    assert.equal(data.attempt_count, 2);
+    assert.equal(data.retry_performed, true);
+    assert.equal(data.retry_policy, "transient_http_or_network_only");
+    assert.equal(data.attempt_history.length, 2);
+    assert.deepEqual(data.attempt_history.map(item => item.http_status), [503, null]);
+    assert.deepEqual(data.attempt_history.map(item => item.outcome), ["http_error", "timeout"]);
+    assert.equal(data.attempt_history[0].retry_reason, "transient_http_503");
+    assert.equal(data.attempt_history[1].retry_reason, "timeout_retry_disabled");
+    assert.equal(data.attempt_history[1].timeout_ms, 25000);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

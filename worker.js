@@ -534,11 +534,26 @@ export default {
     const maxAttempts=2;
     const perAttemptTimeoutMs=25000;
     const minRetryWindowMs=8000;
+    const attemptHistory=[];
+    let retryPerformed=false;
+    const diagnostics=()=>({
+     provider:"gemini",
+     model:TEXT_MODEL,
+     thinking_level:"low",
+     attempt_count:attemptHistory.length,
+     request_id:requestId,
+     elapsed_ms:Date.now()-startedAt,
+     total_budget_ms:totalBudgetMs,
+     retry_performed:retryPerformed,
+     retry_policy:"transient_http_or_network_only",
+     attempt_history:attemptHistory
+    });
     for(let attempt=0;attempt<maxAttempts;attempt++){
      const remainingBeforeAttempt=deadline-Date.now();
      if(remainingBeforeAttempt<1500){
-      return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt,request_id:requestId,elapsed_ms:Date.now()-startedAt,total_budget_ms:totalBudgetMs,retryable:true},504,origin);
+      return json({error:"Gemini text request failed",details:lastError,...diagnostics(),retryable:true},504,origin);
      }
+     const attemptStartedAt=Date.now();
      const attemptTimeoutMs=Math.min(perAttemptTimeoutMs,remainingBeforeAttempt-1000);
      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),attemptTimeoutMs);
      try{
@@ -549,47 +564,61 @@ export default {
        signal:controller.signal
       });
       const data=await readGeminiResponse(response);
+      const attemptElapsedMs=Date.now()-attemptStartedAt;
       if(response.ok){
        const reply=data.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
-       if(reply)return json({reply,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt+1,request_id:requestId,elapsed_ms:Date.now()-startedAt,total_budget_ms:totalBudgetMs},200,origin);
+       attemptHistory.push({attempt:attempt+1,http_status:response.status,outcome:reply?"success":"empty_response",elapsed_ms:attemptElapsedMs,timeout_ms:attemptTimeoutMs});
+       if(reply)return json({reply,...diagnostics()},200,origin);
        lastError="Gemini returned an empty answer";
-       return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt+1,request_id:requestId,elapsed_ms:Date.now()-startedAt,total_budget_ms:totalBudgetMs,retryable:false},502,origin);
+       return json({error:"Gemini text request failed",details:lastError,...diagnostics(),retryable:false},502,origin);
       }
-      const detail=data.error?.message||JSON.stringify(data);
+      const rawDetail=data.error?.message||JSON.stringify(data);
+      const detail=String(rawDetail).slice(0,500);
       lastError="Gemini HTTP "+response.status+": "+detail;
       const quotaText=(detail+" "+JSON.stringify(data.error?.details||[])).toLowerCase();
       const dailyQuota=response.status===429&&((quotaText.includes("generate_content_free_tier_requests")&&/(per day|requests per day|daily)/.test(quotaText))||quotaText.includes("generaterequestsperdaypermodel-freetier"));
       const retryable=[429,500,502,503,504].includes(response.status);
-      const elapsedMs=Date.now()-startedAt;
+      const historyEntry={attempt:attempt+1,http_status:response.status,outcome:"http_error",elapsed_ms:attemptElapsedMs,timeout_ms:attemptTimeoutMs};
+      attemptHistory.push(historyEntry);
       if(dailyQuota||!retryable||attempt===maxAttempts-1){
-       return json({error:"Gemini text request failed",details:detail,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt+1,request_id:requestId,elapsed_ms:elapsedMs,total_budget_ms:totalBudgetMs,quota_exhausted:dailyQuota,retryable:retryable&&!dailyQuota},response.status,origin);
+       return json({error:"Gemini text request failed",details:detail,...diagnostics(),quota_exhausted:dailyQuota,retryable:retryable&&!dailyQuota},response.status,origin);
       }
       const retryHeader=response.headers.get("retry-after");
       let retryMs=0;
-      if(retryHeader&&/^\d+(?:\.\d+)?$/.test(retryHeader))retryMs=Number(retryHeader)*1000;
+      if(retryHeader&&/^[0-9]+(?:[.][0-9]+)?$/.test(retryHeader))retryMs=Number(retryHeader)*1000;
       else if(retryHeader){const retryDate=Date.parse(retryHeader);if(Number.isFinite(retryDate))retryMs=Math.max(0,retryDate-Date.now());}
       const remainingAfterResponse=deadline-Date.now();
       if(remainingAfterResponse<minRetryWindowMs||retryMs>remainingAfterResponse-minRetryWindowMs){
-       if(retryMs>0)return json({error:"Gemini request temporarily rate limited",details:detail,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt+1,request_id:requestId,elapsed_ms:elapsedMs,total_budget_ms:totalBudgetMs,quota_exhausted:false,retryable:true,retry_after_seconds:Math.ceil(retryMs/1000)},429,origin);
-       return json({error:"Gemini text request failed",details:detail,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt+1,request_id:requestId,elapsed_ms:elapsedMs,total_budget_ms:totalBudgetMs,quota_exhausted:false,retryable:true},response.status,origin);
+       if(retryMs>0)return json({error:"Gemini request temporarily rate limited",details:detail,...diagnostics(),quota_exhausted:false,retryable:true,retry_after_seconds:Math.ceil(retryMs/1000)},429,origin);
+       return json({error:"Gemini text request failed",details:detail,...diagnostics(),quota_exhausted:false,retryable:true},response.status,origin);
       }
       const retryDelayMs=retryMs||500+Math.floor(Math.random()*201);
+      historyEntry.retry_reason="transient_http_"+response.status;
+      historyEntry.retry_delay_ms=retryDelayMs;
+      retryPerformed=true;
       if(retryDelayMs>0)await new Promise(resolve=>setTimeout(resolve,retryDelayMs));
      }catch(error){
-      const elapsedMs=Date.now()-startedAt;
+      const attemptElapsedMs=Date.now()-attemptStartedAt;
       if(error?.name==="AbortError"){
        lastError="Gemini request timed out after "+Math.round(attemptTimeoutMs/1000)+" seconds; timeout retries are disabled to avoid duplicate long waits";
-       return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt+1,request_id:requestId,elapsed_ms:elapsedMs,total_budget_ms:totalBudgetMs,timeout_ms:attemptTimeoutMs,retryable:true},504,origin);
+       attemptHistory.push({attempt:attempt+1,http_status:null,outcome:"timeout",elapsed_ms:attemptElapsedMs,timeout_ms:attemptTimeoutMs,retry_reason:"timeout_retry_disabled"});
+       return json({error:"Gemini text request failed",details:lastError,...diagnostics(),timeout_ms:attemptTimeoutMs,retryable:true},504,origin);
       }
-      lastError=error?.message||String(error);
+      lastError=String(error?.message||error||"Gemini network request failed").slice(0,300);
+      const historyEntry={attempt:attempt+1,http_status:null,outcome:"network_error",elapsed_ms:attemptElapsedMs,timeout_ms:attemptTimeoutMs};
+      attemptHistory.push(historyEntry);
       const remainingAfterError=deadline-Date.now();
       if(attempt===maxAttempts-1||remainingAfterError<minRetryWindowMs){
-       return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:attempt+1,request_id:requestId,elapsed_ms:elapsedMs,total_budget_ms:totalBudgetMs,retryable:true},502,origin);
+       return json({error:"Gemini text request failed",details:lastError,...diagnostics(),retryable:true},502,origin);
       }
-      await new Promise(resolve=>setTimeout(resolve,500+Math.floor(Math.random()*201)));
+      const retryDelayMs=500+Math.floor(Math.random()*201);
+      historyEntry.retry_reason="transient_network_error";
+      historyEntry.retry_delay_ms=retryDelayMs;
+      retryPerformed=true;
+      await new Promise(resolve=>setTimeout(resolve,retryDelayMs));
      }finally{clearTimeout(timer);}
     }
-    return json({error:"Gemini text request failed",details:lastError,provider:"gemini",model:TEXT_MODEL,thinking_level:"low",attempt_count:maxAttempts,request_id:requestId,elapsed_ms:Date.now()-startedAt,total_budget_ms:totalBudgetMs,retryable:true},502,origin);
+    return json({error:"Gemini text request failed",details:lastError,...diagnostics(),retryable:true},502,origin);
    }catch(error){
     return json({error:"AI chat request failed",details:error?.message||String(error)},500,origin);
    }
