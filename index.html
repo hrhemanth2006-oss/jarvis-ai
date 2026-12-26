@@ -1817,7 +1817,7 @@ document.getElementById("clear").onclick=()=>{
    return {saved:false,reason:"save_failed",error:error.message||"Save failed"};
   }
  };
- window.jarvisSaveConversationTurn=saveConversationTurn;
+ if(typeof window!=="undefined")window.jarvisSaveConversationTurn=saveConversationTurn;
  const decryptRecord=async(item)=>{
   const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
   return JSON.parse(dec.decode(plain));
