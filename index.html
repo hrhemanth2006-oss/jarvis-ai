@@ -494,6 +494,12 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <p>OFF by default. When ON, selected decrypted memories are included in requests sent to Gemini or Groq. This is not local-only processing. Turning it OFF affects future requests; it cannot retract data already sent.</p>
    <small id="memoryPrivacyStatus" role="status">AI memory sharing is OFF. No saved memory content will be attached to chat requests.</small>
   </div>
+  <div class="panel corner" id="conversationMemorySettings">
+   <div class="panel-title">CONTINUOUS CONVERSATION MEMORY</div>
+   <label for="autoSaveConversations"><input id="autoSaveConversations" type="checkbox" checked> AUTO-SAVE CHAT + LIVE VOICE TRANSCRIPTS</label>
+   <p>Stores conversation text only. Original microphone audio is never saved. Transcript content is encrypted on this device before upload. Auto-save works only while the Memory Vault is unlocked. Obvious credentials and payment details are redacted.</p>
+   <small id="conversationMemoryStatus" role="status">Auto-save is ON. Unlock Memory Power to begin encrypted transcript storage.</small>
+  </div>
   <div id="memorySuggestion" class="memory-hidden" aria-live="polite">
    <strong>MEMORY SUGGESTION · REVIEW REQUIRED</strong>
    <p>JARVIS detected a possible long-term preference or project decision. Nothing is saved until you approve it.</p>
@@ -539,6 +545,8 @@ const transcript = document.getElementById("transcript");
 const command = document.getElementById("command");
 const shareMemoryContextToggle = document.getElementById("shareMemoryContext");
 const memoryPrivacyStatus = document.getElementById("memoryPrivacyStatus");
+const conversationAutoSaveToggle = document.getElementById("autoSaveConversations");
+const conversationMemoryStatus = document.getElementById("conversationMemoryStatus");
 const MEMORY_SHARING_KEY = "jarvis_memory_context_sharing";
 let memoryContextSharingEnabled = false;
 try {
@@ -592,6 +600,47 @@ let lastVoiceCommand = "";
 let friendModeEnabled = true;
 let friendConversation = [];
 const FRIEND_HISTORY_LIMIT = 12;
+let liveTranscriptTurn = { turnId: "", startedAt: "", userText: "", assistantText: "" };
+function mergeLiveTranscript(existing, incoming) {
+ const current=String(existing||"").trim(),next=String(incoming||"").trim();
+ if(!current)return next;
+ if(!next||current===next||current.endsWith(next))return current;
+ if(next.startsWith(current))return next;
+ if(current.startsWith(next)||next.endsWith(current))return current;
+ return current+" "+next;
+}
+function collectLiveTranscript(role,value) {
+ const text=String(value||"").trim();
+ if(!text||!liveActive)return;
+ if(!liveTranscriptTurn.turnId){
+  liveTranscriptTurn.turnId=crypto.randomUUID?crypto.randomUUID():"voice-"+Date.now()+"-"+Math.random().toString(16).slice(2);
+  liveTranscriptTurn.startedAt=new Date().toISOString();
+ }
+ if(role==="user")liveTranscriptTurn.userText=mergeLiveTranscript(liveTranscriptTurn.userText,text);
+ if(role==="assistant")liveTranscriptTurn.assistantText=mergeLiveTranscript(liveTranscriptTurn.assistantText,text);
+}
+async function flushLiveTranscriptTurn() {
+ const pending=liveTranscriptTurn;
+ liveTranscriptTurn={turnId:"",startedAt:"",userText:"",assistantText:""};
+ if(!pending.userText&&!pending.assistantText)return;
+ if(typeof window.jarvisSaveConversationTurn!=="function"){
+  if(conversationMemoryStatus)conversationMemoryStatus.textContent="Transcript not saved: Memory Power storage is unavailable in this app version.";
+  return;
+ }
+ await window.jarvisSaveConversationTurn({source:"voice",turnId:pending.turnId,startedAt:pending.startedAt,userText:pending.userText,assistantText:pending.assistantText});
+}
+async function saveChatTranscriptTurn(userText,assistantText) {
+ if(typeof window.jarvisSaveConversationTurn!=="function")return;
+ try{
+  await window.jarvisSaveConversationTurn({
+   source:"chat",
+   turnId:crypto.randomUUID?crypto.randomUUID():"chat-"+Date.now()+"-"+Math.random().toString(16).slice(2),
+   startedAt:new Date().toISOString(),
+   userText:String(userText||""),
+   assistantText:String(assistantText||"")
+  });
+ }catch(error){console.warn("Conversation transcript was not saved:",error);}
+}
 const friendModeButton = document.getElementById("friendMode");
 
 let waStage = "idle";
@@ -871,6 +920,7 @@ function updateModelIndicator(data){
 
 function say(text){
   answer.textContent = text;
+  if(liveActive)collectLiveTranscript("assistant",text);
 
   if (!liveActive || waLocalTurn) {
     if (window.jarvisSpeak) {
@@ -1308,6 +1358,7 @@ if(msg.toolCall?.functionCalls){
     }
 
     if(msg.inputTranscription?.text){
+     collectLiveTranscript("user",msg.inputTranscription.text);
      transcript.textContent="YOU: "+msg.inputTranscription.text;
 
      if (waStage === "idle" && callStage === "idle") {
@@ -1317,6 +1368,7 @@ if(msg.toolCall?.functionCalls){
      runVoiceCommand(msg.inputTranscription.text);
     }
     if(msg.outputTranscription?.text && !waLocalTurn){
+    collectLiveTranscript("assistant",msg.outputTranscription.text);
     answer.textContent+="\nJARVIS: "+msg.outputTranscription.text;
     }
 
@@ -1328,6 +1380,7 @@ if(msg.toolCall?.functionCalls){
      }
      if(content.inputTranscription?.text){
  const spokenText = content.inputTranscription.text;
+ collectLiveTranscript("user",spokenText);
  transcript.textContent = "YOU: " + spokenText;
 
  if (waStage === "idle" && callStage === "idle") {
@@ -1337,6 +1390,7 @@ if(msg.toolCall?.functionCalls){
  runVoiceCommand(spokenText);
      }
      if(content.outputTranscription?.text && !waLocalTurn){
+     collectLiveTranscript("assistant",content.outputTranscription.text);
      answer.textContent=content.outputTranscription.text;
      }
      const parts=content.modelTurn?.parts||[];
@@ -1348,6 +1402,7 @@ if(msg.toolCall?.functionCalls){
       if(part.text && !waLocalTurn) answer.textContent+=part.text;
      }
      if(content.turnComplete){
+     void flushLiveTranscriptTurn().catch(error=>console.warn("Voice transcript flush failed:",error));
      setStatus("JARVIS LIVE · LISTENING");
      app.classList.remove("talking");
     
@@ -1380,6 +1435,7 @@ if(msg.toolCall?.functionCalls){
 }
 
 function stopLive(){
+ void flushLiveTranscriptTurn().catch(error=>console.warn("Final voice transcript save failed:",error));
  liveActive=false;
  updateModelIndicator(lastTextModelMetadata);
  setupReady=false;
@@ -1533,21 +1589,27 @@ async function handleMessage(raw){
  const q=message.toLowerCase();
 
  if(q.includes("what time")||q==="time"){
-  say("The current time is "+new Date().toLocaleTimeString());
+  const localReply="The current time is "+new Date().toLocaleTimeString();
+  void saveChatTranscriptTurn(message,localReply);
+  say(localReply);
   return;
  }
  if(q.includes("today")||q.includes("date")){
-  say("Today is "+new Date().toLocaleDateString("en-IN",{
+  const localReply="Today is "+new Date().toLocaleDateString("en-IN",{
    weekday:"long",year:"numeric",month:"long",day:"numeric"
-  }));
+  });
+  void saveChatTranscriptTurn(message,localReply);
+  say(localReply);
   return;
  }
  if(q.includes("open youtube")){
+  void saveChatTranscriptTurn(message,"Opening YouTube.");
   say("Opening YouTube.");
   window.open("https://m.youtube.com","_blank");
   return;
  }
  if(q.includes("open google")){
+  void saveChatTranscriptTurn(message,"Opening Google.");
   say("Opening Google.");
   window.open("https://www.google.com","_blank");
   return;
@@ -1590,6 +1652,7 @@ async function handleMessage(raw){
   try{data=JSON.parse(rawResponse);}catch{throw new Error("Worker returned a non-JSON response (HTTP "+response.status+").");}
   if(!response.ok)throw new Error("HTTP "+response.status+": "+String(data.details||data.error||"AI request failed").slice(0,220));
   if(!data.reply)throw new Error("Worker returned no AI reply.");
+  void saveChatTranscriptTurn(message,data.reply);
   if(friendRequest){
    friendConversation.push({role:"user",content:message},{role:"assistant",content:data.reply});
    friendConversation=friendConversation.slice(-FRIEND_HISTORY_LIMIT);
@@ -1604,6 +1667,7 @@ async function handleMessage(raw){
    setStatus(friendRequest?"FRIEND MODE · SPEAKING":"JARVIS · SPEAKING");
   }else{say(data.reply);}
  }catch(error){
+  void saveChatTranscriptTurn(message,"");
   console.error("JARVIS chat failed:",error);
   const detail=String(error?.message||error||"Unknown connection error").slice(0,260);
   setStatus("AI ERROR · "+detail.slice(0,90));
@@ -1642,6 +1706,22 @@ document.getElementById("clear").onclick=()=>{
  const $=id=>document.getElementById(id);
  const status=$("memoryStatus"),setup=$("memorySetup"),link=$("memoryLink"),unlock=$("memoryUnlock"),recovery=$("memoryRecovery"),display=$("recoveryDisplay"),tools=$("memoryTools");
  const api=API_URL+"memory/",enc=new TextEncoder(),dec=new TextDecoder();
+ const CONVERSATION_AUTO_SAVE_KEY="jarvis_conversation_auto_save";
+ let conversationAutoSaveEnabled=true;
+ try{conversationAutoSaveEnabled=localStorage.getItem(CONVERSATION_AUTO_SAVE_KEY)!=="disabled";}catch(_){conversationAutoSaveEnabled=true;}
+ if(conversationAutoSaveToggle){
+  conversationAutoSaveToggle.checked=conversationAutoSaveEnabled;
+  conversationAutoSaveToggle.addEventListener("change",()=>{
+   conversationAutoSaveEnabled=conversationAutoSaveToggle.checked;
+   try{localStorage.setItem(CONVERSATION_AUTO_SAVE_KEY,conversationAutoSaveEnabled?"enabled":"disabled");}catch(_){}
+   if(conversationMemoryStatus)conversationMemoryStatus.textContent=conversationAutoSaveEnabled
+    ?"Auto-save is ON. Chat and Live Voice transcripts will be encrypted while the vault is unlocked."
+    :"Auto-save is OFF. New chat and voice transcripts will not be stored.";
+  });
+ }
+ if(conversationMemoryStatus)conversationMemoryStatus.textContent=conversationAutoSaveEnabled
+  ?"Auto-save is ON. Unlock Memory Power to begin encrypted transcript storage."
+  :"Auto-save is OFF. New chat and voice transcripts will not be stored.";
  let activeDek=null,sessionToken=null;
  const b64u=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
  const unb64u=value=>{let s=String(value||"").replace(/-/g,"+").replace(/_/g,"/");s+="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
@@ -1700,6 +1780,38 @@ document.getElementById("clear").onclick=()=>{
   const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);
   return {encrypted_payload:b64u(cipher),iv:b64u(iv)};
  };
+ const savedConversationTurns=new Set();
+ let conversationSaveQueue=Promise.resolve();
+ const saveConversationTurn=async(input)=>{
+  if(!conversationAutoSaveEnabled)return {saved:false,reason:"disabled"};
+  if(!activeDek||!sessionToken){
+   if(conversationMemoryStatus)conversationMemoryStatus.textContent="Transcript not saved: unlock Memory Power first. Plaintext is not queued.";
+   return {saved:false,reason:"vault_locked"};
+  }
+  const turnId=String(input?.turnId||"").trim();
+  if(!turnId||turnId.length>128)return {saved:false,reason:"invalid_turn_id"};
+  if(savedConversationTurns.has(turnId))return {saved:true,duplicate:true};
+  savedConversationTurns.add(turnId);
+  const task=conversationSaveQueue.then(async()=>{
+   if(!activeDek||!sessionToken)throw new Error("Memory Vault locked before transcript save completed.");
+   const tools=window.jarvisConversationMemory||await import("./conversation-memory.mjs");
+   const record=tools.createConversationRecord({source:input.source,turnId,startedAt:input.startedAt,userText:input.userText,assistantText:input.assistantText});
+   if(!record.content)return {saved:false,reason:"empty_transcript"};
+   const encrypted=await encryptRecord(record);
+   await request("items/save",encrypted,sessionToken);
+   if(conversationMemoryStatus)conversationMemoryStatus.textContent="Transcript encrypted and saved · "+record.source.toUpperCase()+" · "+new Date(record.saved_at).toLocaleTimeString();
+   return {saved:true,source:record.source};
+  });
+  conversationSaveQueue=task.catch(()=>{});
+  try{return await task;}
+  catch(error){
+   savedConversationTurns.delete(turnId);
+   if(/session|locked|expired/i.test(error.message||""))lockVault();
+   if(conversationMemoryStatus)conversationMemoryStatus.textContent="Transcript save failed: "+String(error.message||"Memory service unavailable").slice(0,140);
+   return {saved:false,reason:"save_failed",error:error.message||"Save failed"};
+  }
+ };
+ window.jarvisSaveConversationTurn=saveConversationTurn;
  const decryptRecord=async(item)=>{
   const key=await aesKey(activeDek),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},key,unb64u(item.encrypted_payload));
   return JSON.parse(dec.decode(plain));
@@ -1964,5 +2076,6 @@ document.getElementById("clear").onclick=()=>{
 })();;
 updateButtons();
 </script>
+<script type="module" src="./conversation-memory.mjs"></script>
 </body>
 </html>
