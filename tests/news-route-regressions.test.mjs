@@ -58,6 +58,7 @@ async function callNews(body, fetchImpl) {
       body: JSON.stringify(body)
     });
     const response = await worker.fetch(request, {
+      GEMINI_API_KEY: "gemini-test-key",
       MEMORY_DB: makeRateLimitDb(),
       MEMORY_CURSOR_SECRET: "news-route-test-secret-with-at-least-32-bytes"
     });
