@@ -5,7 +5,8 @@ const records=[
  {memory_id:"1",title:"JARVIS Android project",content:"Current task: test Gemini voice on Galaxy Android",category:"working",created_at:100,updated_at:120},
  {memory_id:"2",title:"JARVIS voice decision",content:"Decision: use Orus voice for Android project testing",category:"semantic",created_at:90,updated_at:110},
  {memory_id:"3",title:"Preferred language",content:"Kannada and English",category:"semantic",created_at:80,updated_at:80},
- {memory_id:"4",title:"Chat conversation · 2026",content:"YOU: test JARVIS Android voice",category:"episodic",record_type:"conversation",source:"chat",created_at:130,updated_at:130}
+ {memory_id:"4",title:"Chat conversation · 2026",content:"YOU: test JARVIS Android voice",category:"episodic",record_type:"conversation",source:"chat",created_at:130,updated_at:130},
+ {memory_id:"5",title:"Android project roadmap",content:"Project milestones and delivery",category:"semantic",created_at:70,updated_at:70}
 ];
 test("tokenizer preserves Kannada and English tokens",()=>{const tokens=tokenizeMemoryText("JARVIS ಕೆಲಸ ಮುಂದುವರಿಸು");assert.ok(tokens.includes("jarvis"));assert.ok(tokens.includes("ಕೆಲಸ"));});
 test("tokenizer removes common stop words",()=>assert.deepEqual(tokenizeMemoryText("the JARVIS project and the app"),["jarvis","project","app"]));
@@ -27,7 +28,7 @@ test("conflict detector ignores exact duplicate content",()=>assert.equal(findMe
 test("conflict detector normalizes title punctuation and case",()=>assert.equal(findMemoryConflicts([{title:"JARVIS: Voice",content:"A"},{title:"jarvis voice",content:"B"}]).length,1));
 test("project continuity returns active tasks and projects",()=>assert.equal(buildProjectContinuity(records).length,2));
 test("project continuity sorts newest work first",()=>assert.equal(buildProjectContinuity(records)[0].id,"1"));
-test("dashboard reports loaded-record count and domain counts",()=>{const d=buildMemoryDashboard(records);assert.equal(d.total,4);assert.equal(d.counts.conversation,1);assert.equal(d.counts.task,1);});
+test("dashboard reports loaded-record count and domain counts",()=>{const d=buildMemoryDashboard(records);assert.equal(d.total,5);assert.equal(d.counts.conversation,1);assert.equal(d.counts.task,1);assert.equal(d.counts.project,1);});
 test("dashboard returns timeline, graph, conflicts and current work",()=>{const d=buildMemoryDashboard(records);assert.ok(Array.isArray(d.timeline));assert.ok(Array.isArray(d.links));assert.ok(Array.isArray(d.conflicts));assert.ok(Array.isArray(d.currentWork));});
 
 test("classifies Kannada project records",()=>assert.equal(classifyMemoryDomain({title:"ನನ್ನ ಯೋಜನೆ",content:"ಪ್ರಾಜೆಕ್ಟ್ ಮುಂದುವರಿಕೆ"}),"project"));
