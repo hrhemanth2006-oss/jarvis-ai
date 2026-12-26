@@ -371,32 +371,7 @@ test("rate limiter fails closed when D1 returns an invalid request counter", asy
 });
 
 
-test("chat retries a first-attempt Gemini timeout and succeeds on the second attempt", async () => {
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    if (calls === 1) throw new DOMException("simulated timeout", "AbortError");
-    return Response.json({ candidates: [{ content: { parts: [{ text: "Recovered Gemini answer" }] } }] });
-  };
-  try {
-    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
-      GEMINI_API_KEY: "gemini-test-key",
-      MEMORY_DB: makeDb(),
-      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
-    });
-    const data = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(data.provider, "gemini");
-    assert.equal(data.reply, "Recovered Gemini answer");
-    assert.equal(data.attempt_count, 2);
-    assert.equal(calls, 2);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("chat returns a diagnostic 504 after both Gemini attempts time out", async () => {
+test("chat does not repeat a long Gemini timeout and reports the configured budget", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -413,10 +388,41 @@ test("chat returns a diagnostic 504 after both Gemini attempts time out", async 
     assert.equal(response.status, 504);
     assert.equal(data.provider, "gemini");
     assert.equal(data.model, "gemini-3.8-flash");
-    assert.equal(data.attempt_count, 2);
-    assert.match(data.details, /12 seconds/);
+    assert.equal(data.thinking_level, "low");
+    assert.equal(data.attempt_count, 1);
+    assert.equal(data.timeout_ms, 25000);
+    assert.equal(data.total_budget_ms, 30000);
+    assert.match(data.details, /timeout retries are disabled/);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("chat returns a single-attempt timeout diagnostic with request timing", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new DOMException("simulated timeout", "AbortError");
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 504);
+    assert.equal(data.provider, "gemini");
+    assert.equal(data.model, "gemini-3.8-flash");
+    assert.equal(data.thinking_level, "low");
+    assert.equal(data.attempt_count, 1);
+    assert.equal(data.timeout_ms, 25000);
+    assert.equal(typeof data.elapsed_ms, "number");
+    assert.equal(data.total_budget_ms, 30000);
     assert.equal(data.request_id, "unavailable");
-    assert.equal(calls, 2);
+    assert.equal(calls, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -562,5 +568,75 @@ test("chat reports an empty Gemini candidate without making a duplicate request"
     assert.equal(calls, 1);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("chat aborts the real Gemini fetch when the per-attempt timeout fires", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  let signalObserved = false;
+  let markFetchStarted;
+  const fetchStarted = new Promise(resolve => { markFetchStarted = resolve; });
+  globalThis.fetch = async (_url, options) => {
+    calls += 1;
+    return new Promise((_resolve, reject) => {
+      signalObserved = options.signal instanceof AbortSignal;
+      options.signal.addEventListener("abort", () => {
+        reject(new DOMException("The operation was aborted", "AbortError"));
+      }, { once: true });
+      markFetchStarted();
+    });
+  };
+  try {
+    const responsePromise = worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    await fetchStarted;
+    t.mock.timers.tick(25000);
+    const response = await responsePromise;
+    const data = await response.json();
+    assert.equal(response.status, 504);
+    assert.equal(data.timeout_ms, 25000);
+    assert.equal(data.attempt_count, 1);
+    assert.equal(data.retryable, true);
+    assert.equal(signalObserved, true);
+    assert.equal(calls, 1, "an aborted provider request must not be retried");
+  } finally {
+    globalThis.fetch = originalFetch;
+    t.mock.timers.reset();
+  }
+});
+
+test("chat parses an HTTP-date Retry-After and returns its remaining delay", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const fixedNow = 1700000000000;
+  let calls = 0;
+  Date.now = () => fixedNow;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return Response.json({ error: { message: "Temporary rate limit" } }, {
+      status: 429,
+      headers: { "Retry-After": new Date(fixedNow + 60000).toUTCString() }
+    });
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/chat", { message: "Hello" }), {
+      GEMINI_API_KEY: "gemini-test-key",
+      MEMORY_DB: makeDb(),
+      MEMORY_CURSOR_SECRET: "test-rate-limit-secret-with-at-least-32-bytes"
+    });
+    const data = await response.json();
+    assert.equal(response.status, 429);
+    assert.equal(data.retry_after_seconds, 60);
+    assert.equal(data.retryable, true);
+    assert.equal(calls, 1, "a Retry-After outside the request budget must prevent an early retry");
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
   }
 });
