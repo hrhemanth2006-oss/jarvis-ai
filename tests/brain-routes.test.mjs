@@ -46,6 +46,7 @@ test("chat uses Gemini as the only provider even when Groq is configured", async
   globalThis.fetch = async (url, options) => {
     calls.push(String(url));
     assert.match(String(url), /generativelanguage\.googleapis\.com/);
+    assert.match(String(url), /\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
     assert.equal(options.headers["x-goog-api-key"], "gemini-test-key");
     const payload = JSON.parse(options.body);
     assert.deepEqual(payload.generationConfig.thinkingConfig, { thinkingLevel: "low" });
@@ -387,7 +388,7 @@ test("chat does not repeat a long Gemini timeout and reports the configured budg
     const data = await response.json();
     assert.equal(response.status, 504);
     assert.equal(data.provider, "gemini");
-    assert.equal(data.model, "gemini-3.8-flash");
+    assert.equal(data.model, "gemini-3.5-flash-lite");
     assert.equal(data.thinking_level, "low");
     assert.equal(data.attempt_count, 1);
     assert.equal(data.timeout_ms, 25000);
@@ -415,7 +416,7 @@ test("chat returns a single-attempt timeout diagnostic with request timing", asy
     const data = await response.json();
     assert.equal(response.status, 504);
     assert.equal(data.provider, "gemini");
-    assert.equal(data.model, "gemini-3.8-flash");
+    assert.equal(data.model, "gemini-3.5-flash-lite");
     assert.equal(data.thinking_level, "low");
     assert.equal(data.attempt_count, 1);
     assert.equal(data.timeout_ms, 25000);
@@ -660,7 +661,7 @@ test("chat preserves the first transient HTTP failure when the second attempt ti
     const data = await response.json();
     assert.equal(response.status, 504);
     assert.equal(data.provider, "gemini");
-    assert.equal(data.model, "gemini-3.8-flash");
+    assert.equal(data.model, "gemini-3.5-flash-lite");
     assert.equal(data.thinking_level, "low");
     assert.equal(data.attempt_count, 2);
     assert.equal(data.retry_performed, true);
@@ -684,7 +685,7 @@ test("Gemini model-access diagnostic verifies key and model without generating c
   globalThis.fetch = async (url, options) => {
     calls.push({ url: String(url), method: options.method, headers: options.headers });
     return Response.json({
-      name: "models/gemini-3.8-flash",
+      name: "models/gemini-3.5-flash-lite",
       displayName: "Gemini 3.8 Flash",
       supportedGenerationMethods: ["generateContent", "countTokens"]
     });
@@ -699,7 +700,7 @@ test("Gemini model-access diagnostic verifies key and model without generating c
     assert.equal(response.status, 200);
     assert.equal(data.diagnostic, "gemini_model_access");
     assert.equal(data.accessible, true);
-    assert.equal(data.model, "gemini-3.8-flash");
+    assert.equal(data.model, "gemini-3.5-flash-lite");
     assert.deepEqual(data.supported_generation_methods, ["generateContent", "countTokens"]);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].method, "GET");
