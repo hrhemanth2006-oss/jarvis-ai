@@ -6,6 +6,8 @@ const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const workflow = readFileSync(new URL("../.github/workflows/android-apk.yml", import.meta.url), "utf8");
 const service = readFileSync(new URL("../android-native/JarvisWakeWordService.kt", import.meta.url), "utf8");
 const plugin = readFileSync(new URL("../android-native/JarvisAlwaysOnPlugin.java", import.meta.url), "utf8");
+const vaultCrypto = readFileSync(new URL("../android-native/JarvisVaultCrypto.java", import.meta.url), "utf8");
+const vaultPlugin = readFileSync(new URL("../android-native/JarvisVaultBridgePlugin.java", import.meta.url), "utf8");
 const bridge = readFileSync(new URL("../jarvis-always-on.js", import.meta.url), "utf8");
 
 test("browser SpeechRecognition wake-word fallback is removed", () => {
@@ -109,6 +111,36 @@ test("detector cleanup releases recorder, KWS stream, spotter, and partial wake 
   assert.match(cleanup, /stream\?\.release\(\)/);
   assert.match(cleanup, /spotter\?\.release\(\)/);
   assert.match(cleanup, /wakeLock\?\.let[\s\S]*it\.release\(\)/);
+});
+
+test("native Memory DEK wrapping uses an Android Keystore AES-256-GCM key", () => {
+  assert.match(vaultCrypto, /KeyStore\.getInstance\(ANDROID_KEYSTORE\)/);
+  assert.match(vaultCrypto, /KeyProperties\.KEY_SIZE/);
+  assert.match(vaultCrypto, /setKeySize\(256\)/);
+  assert.match(vaultCrypto, /AES\/GCM\/NoPadding/);
+  assert.match(vaultCrypto, /JARVIS-DEK-WRAP-v1/);
+  assert.match(vaultCrypto, /dek\.length != 32/);
+  assert.match(vaultCrypto, /Arrays\.fill\(dek, \(byte\) 0\)/);
+});
+
+test("native transcript encryption preserves the existing Memory Power AES-GCM payload format", () => {
+  assert.match(vaultCrypto, /static EncryptedTranscript encryptTranscript/);
+  assert.match(vaultCrypto, /cipher\.doFinal\(plaintext\)/);
+  assert.doesNotMatch(vaultCrypto, /updateAAD\(TRANSCRIPT_AAD\)/);
+  assert.match(vaultPlugin, /put\("encrypted_payload", encrypted\.ciphertext\)/);
+  assert.match(vaultPlugin, /put\("iv", encrypted\.iv\)/);
+  assert.doesNotMatch(vaultPlugin, /put\("encryption"/);
+});
+
+test("Memory Power uses the native Keystore bridge in Android and clears key references on vault lock", () => {
+  assert.match(bridge, /registerPlugin\("JarvisVaultBridge"\)/);
+  assert.match(workflow, /JarvisVaultCrypto\.java/);
+  assert.match(workflow, /JarvisVaultBridgePlugin\.java/);
+  assert.match(workflow, /registerPlugin\(JarvisVaultBridgePlugin\.class\)/);
+  assert.match(html, /JarvisVaultBridge\.wrapDek\(\{dek:b64u\(activeDek\)\}\)/);
+  assert.match(html, /JarvisVaultBridge\.encryptTranscript\(/);
+  assert.match(html, /if\(activeDek\)activeDek\.fill\(0\)/);
+  assert.match(html, /if\(saveDek\)saveDek\.fill\(0\)/);
 });
 
 test("native wake detection does not persist raw microphone PCM", () => {
