@@ -89,3 +89,10 @@ test("APK workflow registers Android Keystore P-256 plugin", () => {
     assert.ok(workflow.includes(token), token);
   }
 });
+
+test("custom Android Keystore plugin is registered in JavaScript and bundled before user interaction", () => {
+  assert.ok(appScript.includes("window.JarvisDeviceKey"));
+  assert.ok(workflow.includes("agent-device-key.js"));
+  assert.ok(workflow.includes("agent-device-key.bundle.js"));
+  assert.ok(workflow.includes("registerPlugin"));
+});
