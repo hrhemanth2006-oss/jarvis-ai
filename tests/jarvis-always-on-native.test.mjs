@@ -63,6 +63,15 @@ test("wake handoff is persisted and checked when the app becomes visible", () =>
   assert.match(html, /checkNativeWakeHandoff/);
 });
 
+test("clearing a wake event preserves Always-On enabled state during Gemini handoff", () => {
+  const clear = plugin.slice(plugin.indexOf("public void clearWakeDetected"), plugin.indexOf("@PluginMethod", plugin.indexOf("public void clearWakeDetected") + 1));
+  assert.match(clear, /putString\("status", "handoff"\)/);
+  assert.match(clear, /putBoolean\("enabled", true\)/);
+  assert.match(clear, /remove\("keyword"\)/);
+  assert.doesNotMatch(clear, /putBoolean\("enabled", false\)/);
+  assert.match(html, /state\.status==="wake_detected"[\s\S]*clearWakeDetected\(\)[\s\S]*startLive\(\)/);
+});
+
 test("native foreground service survives wake detection and releases its detector microphone", () => {
   assert.match(service, /updateNotification\("Wake detected · Open JARVIS to talk"\)/);
   assert.match(service, /finally\s*\{\s*synchronized\(lifecycleLock\) \{ releaseDetectorResources\(\) \}\s*\}/);
