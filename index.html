@@ -1998,7 +1998,7 @@ document.getElementById("clear").onclick=()=>{
  if(conversationMemoryStatus)conversationMemoryStatus.textContent=conversationAutoSaveEnabled
   ?"Auto-save is ON. Unlock Memory Power to begin encrypted transcript storage."
   :"Auto-save is OFF. New chat and voice transcripts will not be stored.";
- let activeDek=null,sessionToken=null;
+ let activeDek=null,sessionToken=null,nativeWrappedDek=null;
  const b64u=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
  const unb64u=value=>{let s=String(value||"").replace(/-/g,"+").replace(/_/g,"/");s+="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
  const random=n=>crypto.getRandomValues(new Uint8Array(n));
@@ -2013,7 +2013,7 @@ document.getElementById("clear").onclick=()=>{
  const showUnlock=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.remove("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showLink=()=>{link.classList.remove("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
- const lockVault=()=>{memoryVaultEpoch++;activeDek=null;sessionToken=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
+ const lockVault=()=>{memoryVaultEpoch++;if(activeDek)activeDek.fill(0);activeDek=null;sessionToken=null;nativeWrappedDek=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
  const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
  const cleanRecoveryCode=value=>String(value||"").normalize("NFKC").replace(/[\s\\u200B-\\u200D\\uFEFF\\u2060]/g,"");
  const validRecoveryCode=code=>/^[A-Za-z0-9_-]{43}$/.test(code);
@@ -2047,8 +2047,18 @@ document.getElementById("clear").onclick=()=>{
   const auth=await request("unlock",{vault_id:vaultId,challenge_id:ch.challenge_id,proof:b64u(proof)});
   const key=await aesKey(pinRaw);
   const dek=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(ch.pin_wrap_iv)},key,unb64u(ch.wrapped_key_pin));
-  memoryVaultEpoch++;activeDek=new Uint8Array(dek);sessionToken=auth.token;
-  showTools();status.textContent="Vault unlocked. Memory content is encrypted on this device.";
+  memoryVaultEpoch++;activeDek=new Uint8Array(dek);sessionToken=auth.token;nativeWrappedDek=null;
+  if(window.JarvisVaultBridge&&typeof window.JarvisVaultBridge.wrapDek==="function"){
+   try{
+    nativeWrappedDek=await window.JarvisVaultBridge.wrapDek({dek:b64u(activeDek)});
+   }catch(error){
+    activeDek.fill(0);activeDek=null;sessionToken=null;memoryVaultEpoch++;
+    throw new Error("Android Keystore could not protect Memory Power's key: "+(error?.message||error));
+   }
+  }
+  showTools();status.textContent=nativeWrappedDek
+   ?"Vault unlocked. Memory DEK is protected by Android Keystore; transcript encryption runs natively."
+   :"Vault unlocked. Memory content is encrypted on this device.";
   await loadMemories();
  };
  const encryptRecord=async(value,keyBytes=activeDek)=>{
@@ -2067,10 +2077,11 @@ document.getElementById("clear").onclick=()=>{
   }
   const turnId=String(input?.turnId||"").trim();
   if(!turnId||turnId.length>128)return {saved:false,reason:"invalid_turn_id"};
-  const saveDek=activeDek?new Uint8Array(activeDek):null;
+  const saveWrappedDek=nativeWrappedDek?{wrappedDek:nativeWrappedDek.wrappedDek,wrapIv:nativeWrappedDek.wrapIv}:null;
+  const saveDek=!saveWrappedDek&&activeDek?new Uint8Array(activeDek):null;
   const saveToken=sessionToken;
   const saveEpoch=memoryVaultEpoch;
-  if(!saveDek||!saveToken)return {saved:false,reason:"vault_locked"};
+  if((!saveDek&&!saveWrappedDek)||!saveToken)return {saved:false,reason:"vault_locked"};
   if(savedConversationTurns.has(turnId))return {saved:true,duplicate:true};
   savedConversationTurns.add(turnId);
   const task=conversationSaveQueue.then(async()=>{
@@ -2079,7 +2090,9 @@ document.getElementById("clear").onclick=()=>{
    const tools=window.jarvisConversationMemory||await import("./conversation-memory.mjs");
    const record=tools.createConversationRecord({source:input.source,turnId,startedAt:input.startedAt,userText:input.userText,assistantText:input.assistantText});
    if(!record.content)return {saved:false,reason:"empty_transcript"};
-   const encrypted=await encryptRecord(record,saveDek);
+   const encrypted=saveWrappedDek&&window.JarvisVaultBridge&&typeof window.JarvisVaultBridge.encryptTranscript==="function"
+    ?await window.JarvisVaultBridge.encryptTranscript({wrappedDek:saveWrappedDek.wrappedDek,wrapIv:saveWrappedDek.wrapIv,transcriptJson:JSON.stringify(record)})
+    :await encryptRecord(record,saveDek);
    if(memoryVaultEpoch!==saveEpoch||!activeDek||!sessionToken)throw new Error("Memory Vault changed or locked before transcript upload.");
    const saved=await request("items/save",encrypted,saveToken);
    if(saved.memory_id&&Array.isArray(memoryIntelligenceRecords)){
@@ -2089,8 +2102,9 @@ document.getElementById("clear").onclick=()=>{
    if(conversationMemoryStatus)conversationMemoryStatus.textContent="Transcript encrypted and saved · "+record.source.toUpperCase()+" · "+new Date(record.saved_at).toLocaleTimeString();
    return {saved:true,source:record.source};
   });
-  conversationSaveQueue=task.catch(()=>{});
-  try{return await task;}
+  const securedTask=task.finally(()=>{if(saveDek)saveDek.fill(0);});
+  conversationSaveQueue=securedTask.catch(()=>{});
+  try{return await securedTask;}
   catch(error){
    savedConversationTurns.delete(turnId);
    if(/session|locked|expired/i.test(error.message||""))lockVault();
