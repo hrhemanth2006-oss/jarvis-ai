@@ -43,6 +43,7 @@ class JarvisWakeWordService : Service() {
     private var stream: OnlineStream? = null
     private var worker: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private val lifecycleLock = Any()
 
     override fun onCreate() {
         super.onCreate()
@@ -87,6 +88,8 @@ class JarvisWakeWordService : Service() {
     }
 
     private fun startDetector() {
+        synchronized(lifecycleLock) {
+        if (running) return
         val modelConfig = requireNotNull(getKwsModelConfig(type = 1)) {
             "English wake-word model configuration is unavailable"
         }
@@ -134,6 +137,7 @@ class JarvisWakeWordService : Service() {
             processAudio(recorder, requireNotNull(spotter), requireNotNull(stream))
         }
         broadcastStatus("listening")
+        }
     }
 
     private fun processAudio(recorder: AudioRecord, kws: KeywordSpotter, kwsStream: OnlineStream) {
@@ -164,7 +168,22 @@ class JarvisWakeWordService : Service() {
                 broadcastStatus("error")
                 stopSelf()
             }
+        } finally {
+            synchronized(lifecycleLock) { releaseDetectorResources() }
         }
+    }
+
+    private fun releaseDetectorResources() {
+        val recorder = audioRecord
+        try { recorder?.stop() } catch (_: Exception) {}
+        try { recorder?.release() } catch (_: Exception) {}
+        audioRecord = null
+        try { stream?.release() } catch (_: Exception) {}
+        stream = null
+        try { spotter?.release() } catch (_: Exception) {}
+        spotter = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
     }
 
     private fun onWakeDetected(keyword: String) {
@@ -190,8 +209,9 @@ class JarvisWakeWordService : Service() {
             .build()
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .notify(NOTIFICATION_ID + 1, alert)
-        // Release the microphone so the interactive Gemini session can take ownership.
-        stopSelf()
+        // Keep this foreground service alive across the wake handoff. The audio loop
+        // exits immediately and releases AudioRecord in processAudio's finally block.
+        updateNotification("Wake detected · Open JARVIS to talk")
     }
 
     private fun broadcastStatus(status: String) {
@@ -248,27 +268,20 @@ class JarvisWakeWordService : Service() {
 
     override fun onDestroy() {
         running = false
-        val recorder = audioRecord
-        try { recorder?.stop() } catch (_: Exception) {}
+        running = false
+        try { audioRecord?.stop() } catch (_: Exception) {}
         worker?.interrupt()
         if (worker !== Thread.currentThread()) {
             try { worker?.join(2000) } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
         }
-        try { recorder?.release() } catch (_: Exception) {}
-        audioRecord = null
         if (worker?.isAlive != true) {
-            try { stream?.release() } catch (_: Exception) {}
-            stream = null
-            try { spotter?.release() } catch (_: Exception) {}
-            spotter = null
+            synchronized(lifecycleLock) { releaseDetectorResources() }
         } else {
             Log.e(TAG, "KWS worker did not stop; retaining native objects to avoid use-after-free")
         }
         worker = null
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
         val savedStatus = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
             .getString("status", "")
         if (savedStatus != "wake_detected" && savedStatus != "error") broadcastStatus("stopped")
