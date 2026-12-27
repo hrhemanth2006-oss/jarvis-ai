@@ -895,7 +895,7 @@ let micMuted = false;
 let setupReady = false;
 let nextPlayTime = 0;
 let playbackSources = [];
-let wakeEnabled = false;
+let wakeEnabled = (()=>{try{return localStorage.getItem("jarvis_always_on_enabled")==="true";}catch(_){return false;}})();
 
 let lastVoiceCommand = "";
 
@@ -1792,10 +1792,12 @@ async function startWakeWord(){
  try{
   const result=await window.JarvisAlwaysOn.start();
   wakeEnabled=true;
+  try{localStorage.setItem("jarvis_always_on_enabled","true");}catch(_){}
   document.getElementById("wake").textContent="24/7 ALWAYS ON: ON";
   setStatus(result.status==="starting"?"STARTING OFFLINE HEY JARVIS DETECTOR":"LISTENING LOCALLY FOR HEY JARVIS");
  }catch(error){
   wakeEnabled=false;
+  try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
   document.getElementById("wake").textContent="24/7 ALWAYS ON: OFF";
   setStatus("ALWAYS-ON ERROR · "+String(error?.message||error).slice(0,100));
  }
@@ -1805,6 +1807,7 @@ async function toggleWakeWord(){
  const btn=document.getElementById("wake");
  if(wakeEnabled){
   wakeEnabled=false;
+  try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
   try{await window.JarvisAlwaysOn?.stop();}catch(error){console.error("Could not stop Always-On service:",error);}
   btn.textContent="24/7 ALWAYS ON: OFF";
   setStatus("ALWAYS LISTENING OFF");
@@ -1836,6 +1839,7 @@ document.addEventListener("visibilitychange",()=>{
  if(document.visibilityState==="visible")void checkNativeWakeHandoff();
 });
 window.setInterval(()=>void checkNativeWakeHandoff(),2000);
+if(wakeEnabled)window.setTimeout(()=>void startWakeWord(),1200);
 
 function toggleMute(){
  if(!liveActive)return;
