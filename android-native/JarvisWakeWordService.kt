@@ -268,7 +268,6 @@ class JarvisWakeWordService : Service() {
 
     override fun onDestroy() {
         running = false
-        running = false
         try { audioRecord?.stop() } catch (_: Exception) {}
         worker?.interrupt()
         if (worker !== Thread.currentThread()) {
