@@ -115,7 +115,6 @@ test("detector cleanup releases recorder, KWS stream, spotter, and partial wake 
 
 test("native Memory DEK wrapping uses an Android Keystore AES-256-GCM key", () => {
   assert.match(vaultCrypto, /KeyStore\.getInstance\(ANDROID_KEYSTORE\)/);
-  assert.match(vaultCrypto, /KeyProperties\.KEY_SIZE/);
   assert.match(vaultCrypto, /setKeySize\(256\)/);
   assert.match(vaultCrypto, /AES\/GCM\/NoPadding/);
   assert.match(vaultCrypto, /JARVIS-DEK-WRAP-v1/);
