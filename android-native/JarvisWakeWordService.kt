@@ -52,6 +52,8 @@ class JarvisWakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+                    .edit().putString("status", "stopped").putBoolean("enabled", false).apply()
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -62,6 +64,8 @@ class JarvisWakeWordService : Service() {
                         startDetector()
                     } catch (error: Exception) {
                         Log.e(TAG, "Could not start wake-word service", error)
+                        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+                            .edit().putString("status", "error").putBoolean("enabled", false).apply()
                         stopSelf()
                     }
                 }
@@ -123,6 +127,8 @@ class JarvisWakeWordService : Service() {
         }
 
         running = true
+        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+            .edit().putBoolean("enabled", true).putString("status", "listening").apply()
         startForegroundCompat(buildNotification("Listening locally for “Hey JARVIS”"))
         worker = thread(name = "JarvisKwsAudio", isDaemon = true) {
             processAudio(recorder, requireNotNull(spotter), requireNotNull(stream))
@@ -153,6 +159,8 @@ class JarvisWakeWordService : Service() {
         } catch (error: Exception) {
             if (running) {
                 Log.e(TAG, "Wake-word audio loop failed", error)
+                getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+                    .edit().putString("status", "error").putBoolean("enabled", false).apply()
                 broadcastStatus("error")
                 stopSelf()
             }
@@ -263,7 +271,7 @@ class JarvisWakeWordService : Service() {
         wakeLock = null
         val savedStatus = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
             .getString("status", "")
-        if (savedStatus != "wake_detected") broadcastStatus("stopped")
+        if (savedStatus != "wake_detected" && savedStatus != "error") broadcastStatus("stopped")
         super.onDestroy()
     }
 
