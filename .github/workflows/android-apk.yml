@@ -137,6 +137,8 @@ jobs:
           rm -f "$MODEL_DIR"/*.int8.onnx "$MODEL_DIR"/README.md "$MODEL_DIR"/bpe.model "$MODEL_DIR"/keywords_raw.txt
           cp android-native/JarvisWakeWordService.kt android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisAlwaysOnPlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisVaultCrypto.java android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisVaultBridgePlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
 
           mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
           cat > android/app/src/main/java/com/hemanth/jarvis/next/JarvisDeviceKeyPlugin.java <<'JAVA'
@@ -319,8 +321,15 @@ jobs:
               )
               main.write_text(source)
           source = main.read_text()
-          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in source or "registerPlugin(JarvisAlwaysOnPlugin.class)" not in source:
-              raise SystemExit("Could not register both native JARVIS plugins.")
+          if "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
+              source = source.replace(
+                  "registerPlugin(JarvisAlwaysOnPlugin.class);",
+                  "registerPlugin(JarvisAlwaysOnPlugin.class);\\n        registerPlugin(JarvisVaultBridgePlugin.class);"
+              )
+              main.write_text(source)
+          source = main.read_text()
+          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in source or "registerPlugin(JarvisAlwaysOnPlugin.class)" not in source or "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
+              raise SystemExit("Could not register all native JARVIS plugins.")
           print("Android Keystore and Always-On plugins registered.")
           PY
 
