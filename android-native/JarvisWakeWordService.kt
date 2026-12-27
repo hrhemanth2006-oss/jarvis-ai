@@ -135,12 +135,10 @@ class JarvisWakeWordService : Service() {
         try {
             while (running && !Thread.currentThread().isInterrupted) {
                 val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
-                if (count <= 0) {
-                    if (count == AudioRecord.ERROR_DEAD_OBJECT) {
-                        throw IllegalStateException("Microphone audio device was lost")
-                    }
-                    continue
+                if (count < 0) {
+                    throw IllegalStateException("AudioRecord.read failed with code $count")
                 }
+                if (count == 0) continue
                 val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
                 kwsStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
                 while (kws.isReady(kwsStream)) {
@@ -162,6 +160,7 @@ class JarvisWakeWordService : Service() {
     }
 
     private fun onWakeDetected(keyword: String) {
+        running = false
         Log.i(TAG, "Wake word detected: $keyword")
         broadcastStatus("wake_detected")
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
@@ -244,11 +243,20 @@ class JarvisWakeWordService : Service() {
         try { audioRecord?.stop() } catch (_: Exception) {}
         try { audioRecord?.release() } catch (_: Exception) {}
         audioRecord = null
-        try { stream?.release() } catch (_: Exception) {}
-        stream = null
-        try { spotter?.release() } catch (_: Exception) {}
-        spotter = null
         worker?.interrupt()
+        if (worker !== Thread.currentThread()) {
+            try { worker?.join(2000) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        if (worker?.isAlive != true) {
+            try { stream?.release() } catch (_: Exception) {}
+            stream = null
+            try { spotter?.release() } catch (_: Exception) {}
+            spotter = null
+        } else {
+            Log.e(TAG, "KWS worker did not stop; retaining native objects to avoid use-after-free")
+        }
         worker = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
