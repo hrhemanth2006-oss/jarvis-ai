@@ -13,6 +13,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 @CapacitorPlugin(
     name = "JarvisAlwaysOn",
@@ -31,8 +32,8 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         startService(call);
     }
 
-    @SuppressWarnings("unused")
-    private void microphonePermissionCallback(PluginCall call) {
+    @PermissionCallback
+    public void microphonePermissionCallback(PluginCall call) {
         if (getPermissionState("microphone") != PermissionState.GRANTED) {
             call.reject("Microphone permission was not granted.");
             return;
