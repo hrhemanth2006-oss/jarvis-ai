@@ -336,7 +336,8 @@ jobs:
             '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
             '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />',
             '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
-            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />'
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />',
+            '    <uses-permission android:name="android.permission.WAKE_LOCK" />'
           ]
 
           for permission in permissions:
