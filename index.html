@@ -440,7 +440,7 @@ input::placeholder{color:#6389a2}
 
 <div class="controls">
  <button id="mute" disabled>🎤 MUTE MIC</button>
- <button id="wake">👂 ENABLE HEY JARVIS</button>
+ <button id="wake">24/7 ALWAYS ON: OFF</button>
 </div>
 
 <div class="panel corner">
@@ -459,7 +459,6 @@ Good evening. JARVIS systems are ready. How may I assist you?
  <div class="panel-title">COMMAND CENTER</div>
  <input id="command" placeholder="Enter a command for JARVIS...">
  <div class="controls">
-  <button class="primary" id="friendMode" type="button" aria-pressed="true">FRIEND MODE: ON</button>
   <button class="primary" id="send">SEND MESSAGE ➤</button>
   <button id="clear">CLEAR</button>
  </div>
@@ -896,13 +895,11 @@ let micMuted = false;
 let setupReady = false;
 let nextPlayTime = 0;
 let playbackSources = [];
-let wakeRecognition = null;
 let wakeEnabled = false;
-let wakePending = false;
 
 let lastVoiceCommand = "";
 
-let friendModeEnabled = true;
+const friendModeEnabled = true;
 let friendConversation = [];
 const FRIEND_HISTORY_LIMIT = 12;
 let liveTranscriptTurn = { turnId: "", startedAt: "", userText: "", assistantText: "" };
@@ -951,8 +948,6 @@ async function saveChatTranscriptTurn(userText,assistantText) {
   });
  }catch(error){console.warn("Conversation transcript was not saved:",error);}
 }
-const friendModeButton = document.getElementById("friendMode");
-
 let waStage = "idle";
 let waLocalTurn = false;
 let waContact = "";
@@ -1369,7 +1364,9 @@ async function startMicrophone(){
 
 async function startLive(){
  if(liveActive)return;
- stopWakeRecognition();
+ if(wakeEnabled&&window.JarvisAlwaysOn){
+  try{await window.JarvisAlwaysOn.stop();}catch(error){console.warn("Could not stop wake detector before Live Voice:",error);}
+ }
  if(!navigator.mediaDevices?.getUserMedia){
   say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
   return;
@@ -1783,90 +1780,63 @@ function stopLive(){
  updateButtons();
  if(wakeEnabled)window.setTimeout(startWakeWord,1000);
 }
-function stopWakeRecognition(){
- if(wakeRecognition){
-  const old=wakeRecognition;
-  wakeRecognition=null;
-  old.onend=null;
-  try{old.stop();}catch(e){}
- }
-}
-
-function startWakeWord(){
- if(!wakeEnabled||liveActive||wakeRecognition)return;
-
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- const btn=document.getElementById("wake");
-
- if(!SR){
+async function startWakeWord(){
+ if(!wakeEnabled||liveActive)return;
+ if(!window.JarvisAlwaysOn){
   wakeEnabled=false;
-  btn.textContent="👂 ENABLE HEY JARVIS";
-  setStatus("WAKE WORD NOT SUPPORTED · TRY CHROME");
+  const btn=document.getElementById("wake");
+  btn.textContent="24/7 ALWAYS ON: OFF";
+  setStatus("NATIVE WAKE SERVICE UNAVAILABLE · ANDROID APK REQUIRED");
   return;
  }
-
- const recognition=new SR();
- wakeRecognition=recognition;
- recognition.lang="en-IN";
- recognition.continuous=true;
- recognition.interimResults=true;
-
- recognition.onresult=event=>{
-  let heard="";
-  for(let i=event.resultIndex;i<event.results.length;i++){
-   heard+=event.results[i][0].transcript+" ";
-  }
-  setStatus("HEARD: "+heard);
-  if(/hey\s+jarvis|a\s+jarvis|hey\s+travis/i.test(heard)){
-   wakePending=true;
-   setStatus("HEY JARVIS DETECTED");
-   recognition.stop();
-  }
- };
-
- recognition.onerror=event=>{
-  console.log("Wake error:",event.error);
-  if(event.error==="not-allowed"){
-   wakeEnabled=false;
-   btn.textContent="👂 ENABLE HEY JARVIS";
-   setStatus("MICROPHONE PERMISSION DENIED");
-  }
- };
-
- recognition.onend=()=>{
-  if(wakeRecognition===recognition)wakeRecognition=null;
-  if(wakePending){
-   wakePending=false;
-   startLive();
-  }else if(wakeEnabled&&!liveActive){
-   window.setTimeout(startWakeWord,1000);
-  }
- };
-
  try{
-  recognition.start();
-  setStatus("LISTENING FOR HEY JARVIS");
- }catch(e){
-  wakeRecognition=null;
-  setStatus("WAKE WORD START FAILED");
+  const result=await window.JarvisAlwaysOn.start();
+  wakeEnabled=true;
+  document.getElementById("wake").textContent="24/7 ALWAYS ON: ON";
+  setStatus(result.status==="starting"?"STARTING OFFLINE HEY JARVIS DETECTOR":"LISTENING LOCALLY FOR HEY JARVIS");
+ }catch(error){
+  wakeEnabled=false;
+  document.getElementById("wake").textContent="24/7 ALWAYS ON: OFF";
+  setStatus("ALWAYS-ON ERROR · "+String(error?.message||error).slice(0,100));
  }
 }
 
-function toggleWakeWord(){
+async function toggleWakeWord(){
  const btn=document.getElementById("wake");
-
  if(wakeEnabled){
   wakeEnabled=false;
-  wakePending=false;
-  stopWakeRecognition();
-  btn.textContent="👂 ENABLE HEY JARVIS";
-  setStatus("WAKE WORD OFF");
+  try{await window.JarvisAlwaysOn?.stop();}catch(error){console.error("Could not stop Always-On service:",error);}
+  btn.textContent="24/7 ALWAYS ON: OFF";
+  setStatus("ALWAYS LISTENING OFF");
  }else{
   wakeEnabled=true;
-  btn.textContent="🔕 DISABLE WAKE WORD";
-  startWakeWord();
+  await startWakeWord();
  }
 }
+
+async function checkNativeWakeHandoff(){
+ if(!wakeEnabled||liveActive||document.visibilityState!=="visible"||!window.JarvisAlwaysOn)return;
+ try{
+  const state=await window.JarvisAlwaysOn.getStatus();
+  if(state.status==="wake_detected"){
+   await window.JarvisAlwaysOn.clearWakeDetected();
+   setStatus("HEY JARVIS DETECTED · CONNECTING TO GEMINI");
+   await startLive();
+  }else if(state.status==="error"){
+   wakeEnabled=false;
+   document.getElementById("wake").textContent="24/7 ALWAYS ON: OFF";
+   setStatus("WAKE SERVICE ERROR · CHECK MICROPHONE");
+  }
+ }catch(error){
+  console.warn("Native wake status check failed:",error);
+ }
+}
+
+document.addEventListener("visibilitychange",()=>{
+ if(document.visibilityState==="visible")void checkNativeWakeHandoff();
+});
+window.setInterval(()=>void checkNativeWakeHandoff(),2000);
+
 function toggleMute(){
  if(!liveActive)return;
  micMuted=!micMuted;
@@ -1878,19 +1848,6 @@ function toggleMute(){
   }));
  }
 }
-
-function toggleFriendMode(){
- friendModeEnabled=!friendModeEnabled;
- friendModeButton.textContent=friendModeEnabled?"FRIEND MODE: ON":"FRIEND MODE: OFF";
- friendModeButton.setAttribute("aria-pressed",String(friendModeEnabled));
- friendConversation=[];
- setStatus(friendModeEnabled?"FRIEND MODE · GEMINI BRAIN":"JARVIS MODE · STANDARD");
- if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
-  const instruction=friendModeEnabled?"For all following voice turns, use Friend Mode: speak naturally and warmly like a trusted conversational companion, in the user's language, without pretending to be human. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.":"Return to your standard concise JARVIS assistant style. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.";
-  socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:instruction}]}],turnComplete:true}}));
- }
-}
-friendModeButton.addEventListener("click",toggleFriendMode);
 
 async function handleMessage(raw){
  const message=raw.trim();
@@ -1988,7 +1945,7 @@ async function handleMessage(raw){
 startBtn.addEventListener("click",startLive);
 stopBtn.addEventListener("click",stopLive);
 muteBtn.addEventListener("click",toggleMute);
-document.getElementById("wake").addEventListener("click",toggleWakeWord);
+document.getElementById("wake").addEventListener("click",()=>void toggleWakeWord());
 
 document.getElementById("send").onclick=()=>{
  handleMessage(command.value);
