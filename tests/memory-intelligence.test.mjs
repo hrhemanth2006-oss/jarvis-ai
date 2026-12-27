@@ -62,3 +62,45 @@ test("version history sorts groups by latest revision timestamp",()=>{
  ]);
  assert.equal(history[0].groupId,"b");
 });
+
+const simulatedDeviceVersions=[
+ {memory_id:"base-v1",version_group_id:"shared-memory",version_number:1,title:"JARVIS voice preference",content:"Use Orus voice",device_id:"device-A",created_at:100,updated_at:100},
+ {memory_id:"device-a-v2",version_group_id:"shared-memory",version_number:2,previous_memory_id:"base-v1",title:"JARVIS voice preference",content:"Use Orus voice with Kannada",device_id:"device-A",created_at:200,updated_at:200},
+ {memory_id:"device-b-v2",version_group_id:"shared-memory",version_number:2,previous_memory_id:"base-v1",title:"JARVIS voice preference",content:"Use Orus voice with English",device_id:"device-B",created_at:210,updated_at:210}
+];
+test("simulated divergent edits from two devices are surfaced as a content conflict",()=>{
+ const conflicts=findMemoryConflicts(simulatedDeviceVersions);
+ assert.equal(conflicts.length,1);
+ assert.deepEqual(new Set(conflicts[0].records),new Set(["base-v1","device-a-v2","device-b-v2"]));
+});
+test("simulated concurrent branches preserve the common ancestor and both device revisions",()=>{
+ const history=buildMemoryVersionHistory(simulatedDeviceVersions);
+ assert.equal(history.length,1);
+ assert.equal(history[0].count,3);
+ assert.deepEqual(new Set(history[0].versions.map(version=>version.id)),new Set(["base-v1","device-a-v2","device-b-v2"]));
+});
+test("identical edits from two devices do not create a content conflict",()=>{
+ const sameContent=[
+  {...simulatedDeviceVersions[0]},
+  {...simulatedDeviceVersions[1],device_id:"device-A"},
+  {...simulatedDeviceVersions[1],memory_id:"device-b-v2",device_id:"device-B"}
+ ];
+ assert.equal(findMemoryConflicts(sameContent).length,0);
+});
+test("separate version groups from different devices remain separate histories",()=>{
+ const records=[
+  {...simulatedDeviceVersions[0],version_group_id:"group-A"},
+  {...simulatedDeviceVersions[1],version_group_id:"group-A"},
+  {...simulatedDeviceVersions[0],memory_id:"other-base",version_group_id:"group-B",device_id:"device-B"},
+  {...simulatedDeviceVersions[2],memory_id:"other-v2",version_group_id:"group-B",device_id:"device-B"}
+ ];
+ const history=buildMemoryVersionHistory(records);
+ assert.equal(history.length,2);
+ assert.deepEqual(new Set(history.map(group=>group.groupId)),new Set(["group-A","group-B"]));
+});
+test("simulated conflict detection never mutates source records or removes prior versions",()=>{
+ const before=structuredClone(simulatedDeviceVersions);
+ findMemoryConflicts(simulatedDeviceVersions);
+ buildMemoryVersionHistory(simulatedDeviceVersions);
+ assert.deepEqual(simulatedDeviceVersions,before);
+});
