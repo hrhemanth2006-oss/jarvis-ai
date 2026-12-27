@@ -41,7 +41,6 @@ public class JarvisVaultBridgePlugin extends Plugin {
             JSObject result = new JSObject();
             result.put("encrypted_payload", encrypted.ciphertext);
             result.put("iv", encrypted.iv);
-            result.put("encryption", "AES-256-GCM");
             call.resolve(result);
         } catch (Exception error) {
             call.reject("Native transcript encryption failed: " + error.getMessage());
