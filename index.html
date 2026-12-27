@@ -1825,8 +1825,9 @@ async function checkNativeWakeHandoff(){
    await window.JarvisAlwaysOn.clearWakeDetected();
    setStatus("HEY JARVIS DETECTED · CONNECTING TO GEMINI");
    await startLive();
-  }else if(state.status==="error"){
+  }else if(state.status==="error"||(state.enabled===false&&state.status==="stopped"&&wakeEnabled)){
    wakeEnabled=false;
+   try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
    document.getElementById("wake").textContent="HEY JARVIS: OFF";
    setStatus("WAKE SERVICE ERROR · CHECK MICROPHONE");
   }
