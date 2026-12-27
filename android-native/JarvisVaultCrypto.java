@@ -74,8 +74,11 @@ final class JarvisVaultCrypto {
         if (transcriptJson == null || transcriptJson.length() < 2 || transcriptJson.length() > 65536) {
             throw new IllegalArgumentException("Transcript JSON must be between 2 and 65536 characters");
         }
-        byte[] dek = unwrapDek(decode(wrappedDek), decode(wrapIv));
+        byte[] wrapped = decode(wrappedDek);
+        byte[] wrappingIv = decode(wrapIv);
+        byte[] dek = null;
         try {
+            dek = unwrapDek(wrapped, wrappingIv);
             javax.crypto.spec.SecretKeySpec recordKey = new javax.crypto.spec.SecretKeySpec(dek, "AES");
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, recordKey);
@@ -87,7 +90,9 @@ final class JarvisVaultCrypto {
                 Arrays.fill(plaintext, (byte) 0);
             }
         } finally {
-            Arrays.fill(dek, (byte) 0);
+            Arrays.fill(wrapped, (byte) 0);
+            Arrays.fill(wrappingIv, (byte) 0);
+            if (dek != null) Arrays.fill(dek, (byte) 0);
         }
     }
 
