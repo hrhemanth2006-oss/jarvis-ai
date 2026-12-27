@@ -131,6 +131,13 @@ test("native transcript encryption preserves the existing Memory Power AES-GCM p
   assert.doesNotMatch(vaultPlugin, /put\("encryption"/);
 });
 
+test("native transcript encryption clears temporary wrapped-key and plaintext buffers", () => {
+  assert.match(vaultCrypto, /Arrays\.fill\(wrapped, \(byte\) 0\)/);
+  assert.match(vaultCrypto, /Arrays\.fill\(wrappingIv, \(byte\) 0\)/);
+  assert.match(vaultCrypto, /Arrays\.fill\(plaintext, \(byte\) 0\)/);
+  assert.match(vaultCrypto, /if \(dek != null\) Arrays\.fill\(dek, \(byte\) 0\)/);
+});
+
 test("Memory Power uses the native Keystore bridge in Android and clears key references on vault lock", () => {
   assert.match(bridge, /registerPlugin\("JarvisVaultBridge"\)/);
   assert.match(workflow, /JarvisVaultCrypto\.java/);
