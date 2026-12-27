@@ -46,19 +46,47 @@ export function buildKnowledgeLinks(records=[],limit=12){
  return links.sort((a,b)=>b.score-a.score||b.sharedTerms.length-a.sharedTerms.length).slice(0,Math.max(0,limit));
 }
 export function findMemoryConflicts(records=[]){
- const groups=new Map();
+ const normalize=value=>String(value||"").normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu," ").trim();
+ const branchGroups=new Map(),legacyGroups=new Map();
  for(const record of records){
-  const title=String(record.title||"").normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu," ").trim();
-  const content=String(record.content||"").normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu," ").trim();
-  if(!title||!content)continue;
-  if(!groups.has(title))groups.set(title,new Map());
-  const versions=groups.get(title);
+  const content=normalize(record.content),title=normalize(record.title);
+  if(!content||!title)continue;
+  const groupId=String(record.version_group_id||"").trim();
+  const parentId=String(record.previous_memory_id||"").trim();
+  if(groupId&&parentId){
+   const key=groupId+"::"+parentId;
+   if(!branchGroups.has(key))branchGroups.set(key,[]);
+   branchGroups.get(key).push(record);
+   continue;
+  }
+  // Records without version ancestry retain the conservative legacy title check.
+  if(groupId)continue;
+  if(!legacyGroups.has(title))legacyGroups.set(title,new Map());
+  const versions=legacyGroups.get(title);
   if(!versions.has(content))versions.set(content,[]);
   versions.get(content).push(record);
  }
  const conflicts=[];
- for(const [title,versions] of groups){
-  if(versions.size>1)conflicts.push({title,versions:versions.size,records:[...versions.values()].flat().map(record=>String(record.memory_id||""))});
+ for(const siblings of branchGroups.values()){
+  const distinct=new Map();
+  for(const record of siblings){
+   const content=normalize(record.content);
+   if(!distinct.has(content))distinct.set(content,[]);
+   distinct.get(content).push(record);
+  }
+  if(distinct.size>1){
+   conflicts.push({
+    title:String(siblings[0].title||"Untitled memory"),
+    versions:distinct.size,
+    records:[...distinct.values()].flat().map(record=>String(record.memory_id||""))
+   });
+  }
+ }
+ for(const [title,versions] of legacyGroups){
+  if(versions.size>1)conflicts.push({
+   title,versions:versions.size,
+   records:[...versions.values()].flat().map(record=>String(record.memory_id||""))
+  });
  }
  return conflicts;
 }
