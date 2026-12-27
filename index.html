@@ -440,7 +440,7 @@ input::placeholder{color:#6389a2}
 
 <div class="controls">
  <button id="mute" disabled>🎤 MUTE MIC</button>
- <button id="wake">24/7 ALWAYS ON: OFF</button>
+ <button id="wake">HEY JARVIS: OFF</button>
 </div>
 
 <div class="panel corner">
@@ -1785,7 +1785,7 @@ async function startWakeWord(){
  if(!window.JarvisAlwaysOn){
   wakeEnabled=false;
   const btn=document.getElementById("wake");
-  btn.textContent="24/7 ALWAYS ON: OFF";
+  btn.textContent="HEY JARVIS: OFF";
   setStatus("NATIVE WAKE SERVICE UNAVAILABLE · ANDROID APK REQUIRED");
   return;
  }
@@ -1793,12 +1793,12 @@ async function startWakeWord(){
   const result=await window.JarvisAlwaysOn.start();
   wakeEnabled=true;
   try{localStorage.setItem("jarvis_always_on_enabled","true");}catch(_){}
-  document.getElementById("wake").textContent="24/7 ALWAYS ON: ON";
+  document.getElementById("wake").textContent="HEY JARVIS: ON";
   setStatus(result.status==="starting"?"STARTING OFFLINE HEY JARVIS DETECTOR":"LISTENING LOCALLY FOR HEY JARVIS");
  }catch(error){
   wakeEnabled=false;
   try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
-  document.getElementById("wake").textContent="24/7 ALWAYS ON: OFF";
+  document.getElementById("wake").textContent="HEY JARVIS: OFF";
   setStatus("ALWAYS-ON ERROR · "+String(error?.message||error).slice(0,100));
  }
 }
@@ -1809,7 +1809,7 @@ async function toggleWakeWord(){
   wakeEnabled=false;
   try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
   try{await window.JarvisAlwaysOn?.stop();}catch(error){console.error("Could not stop Always-On service:",error);}
-  btn.textContent="24/7 ALWAYS ON: OFF";
+  btn.textContent="HEY JARVIS: OFF";
   setStatus("ALWAYS LISTENING OFF");
  }else{
   wakeEnabled=true;
@@ -1827,7 +1827,7 @@ async function checkNativeWakeHandoff(){
    await startLive();
   }else if(state.status==="error"){
    wakeEnabled=false;
-   document.getElementById("wake").textContent="24/7 ALWAYS ON: OFF";
+   document.getElementById("wake").textContent="HEY JARVIS: OFF";
    setStatus("WAKE SERVICE ERROR · CHECK MICROPHONE");
   }
  }catch(error){
