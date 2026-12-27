@@ -43,6 +43,7 @@ test("wake detector captures mono PCM and resets the stream after a match", () =
 
 test("microphone use is a declared foreground service with a visible stop action", () => {
   assert.match(workflow, /FOREGROUND_SERVICE_MICROPHONE/);
+  assert.match(workflow, /android.permission.WAKE_LOCK/);
   assert.match(workflow, /foregroundServiceType="microphone"/);
   assert.match(service, /setOngoing\(true\)/);
   assert.match(service, /addAction\(android\.R\.drawable\.ic_media_pause, "Turn off"/);
