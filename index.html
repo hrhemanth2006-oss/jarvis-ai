@@ -1839,7 +1839,10 @@ document.addEventListener("visibilitychange",()=>{
  if(document.visibilityState==="visible")void checkNativeWakeHandoff();
 });
 window.setInterval(()=>void checkNativeWakeHandoff(),2000);
-if(wakeEnabled)window.setTimeout(()=>void startWakeWord(),1200);
+window.setTimeout(async()=>{
+ await checkNativeWakeHandoff();
+ if(wakeEnabled&&!liveActive)await startWakeWord();
+},1200);
 
 function toggleMute(){
  if(!liveActive)return;
