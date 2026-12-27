@@ -324,7 +324,7 @@ jobs:
           if "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
               source = source.replace(
                   "registerPlugin(JarvisAlwaysOnPlugin.class);",
-                  "registerPlugin(JarvisAlwaysOnPlugin.class);\\n        registerPlugin(JarvisVaultBridgePlugin.class);"
+                  "registerPlugin(JarvisAlwaysOnPlugin.class);\n        registerPlugin(JarvisVaultBridgePlugin.class);"
               )
               main.write_text(source)
           source = main.read_text()
