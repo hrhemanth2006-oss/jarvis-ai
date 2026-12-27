@@ -63,6 +63,15 @@ test("wake handoff is persisted and checked when the app becomes visible", () =>
   assert.match(html, /checkNativeWakeHandoff/);
 });
 
+test("native foreground service survives wake detection and releases its detector microphone", () => {
+  assert.match(service, /updateNotification\("Wake detected · Open JARVIS to talk"\)/);
+  assert.match(service, /finally\s*\{\s*synchronized\(lifecycleLock\) \{ releaseDetectorResources\(\) \}\s*\}/);
+  const wakeHandler = service.slice(service.indexOf("private fun onWakeDetected"), service.indexOf("private fun broadcastStatus"));
+  assert.doesNotMatch(wakeHandler, /stopSelf\(\)/);
+  assert.match(html, /Do not stop the service during the WebView Gemini handoff/);
+  assert.doesNotMatch(html.slice(html.indexOf("async function startLive"), html.indexOf("function stopLive")), /JarvisAlwaysOn\.stop/);
+});
+
 test("unexpected native service stop is recovered while Always-On remains enabled", () => {
   assert.match(html, /state\.status==="stopped"&&state\.enabled&&wakeEnabled/);
 });
