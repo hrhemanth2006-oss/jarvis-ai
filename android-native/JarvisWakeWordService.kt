@@ -240,15 +240,16 @@ class JarvisWakeWordService : Service() {
 
     override fun onDestroy() {
         running = false
-        try { audioRecord?.stop() } catch (_: Exception) {}
-        try { audioRecord?.release() } catch (_: Exception) {}
-        audioRecord = null
+        val recorder = audioRecord
+        try { recorder?.stop() } catch (_: Exception) {}
         worker?.interrupt()
         if (worker !== Thread.currentThread()) {
             try { worker?.join(2000) } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
         }
+        try { recorder?.release() } catch (_: Exception) {}
+        audioRecord = null
         if (worker?.isAlive != true) {
             try { stream?.release() } catch (_: Exception) {}
             stream = null
