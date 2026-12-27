@@ -1364,9 +1364,8 @@ async function startMicrophone(){
 
 async function startLive(){
  if(liveActive)return;
- if(wakeEnabled&&window.JarvisAlwaysOn){
-  try{await window.JarvisAlwaysOn.stop();}catch(error){console.warn("Could not stop wake detector before Live Voice:",error);}
- }
+ // The native foreground service remains alive after wake detection; its AudioRecord
+ // has been released. Do not stop the service during the WebView Gemini handoff.
  if(!navigator.mediaDevices?.getUserMedia){
   say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
   return;
