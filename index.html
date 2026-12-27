@@ -599,6 +599,7 @@ function agentSetStatus(message) {
 }
 
 // Capacitor JS registration is bundled as agent-device-key.bundle.js by the APK workflow.
+// Memory Power X source modules are copied into the Android WebView assets during APK packaging.
 function agentNativePlugin() {
   const plugin = window.JarvisDeviceKey ||
     (window.Capacitor && window.Capacitor.Plugins
