@@ -61,10 +61,51 @@ jobs:
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
           cp agent-device-key.js www/
           npx esbuild www/agent-device-key.js --bundle --format=iife --outfile=www/agent-device-key.bundle.js
+          cp jarvis-always-on.js www/
+          npx esbuild www/jarvis-always-on.js --bundle --format=iife --outfile=www/jarvis-always-on.bundle.js
+          sed -i 's|</body>|<script src="jarvis-always-on.bundle.js"></script></body>|' www/index.html
 
           npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
           npx cap add android
           npx cap sync android
+
+          # Pinned sherpa-onnx Kotlin API and offline English wake-word model.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          settings = Path("android/settings.gradle")
+          settings_text = settings.read_text()
+          if "https://jitpack.io" not in settings_text:
+              match = re.search(r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)", settings_text)
+              if not match:
+                  raise SystemExit("Could not find dependencyResolutionManagement.repositories")
+              settings_text = settings_text[:match.end()] + "\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
+              settings.write_text(settings_text)
+          app_gradle = Path("android/app/build.gradle")
+          gradle_text = app_gradle.read_text()
+          if "org.jetbrains.kotlin.android" not in gradle_text:
+              gradle_text = re.sub(r"(plugins\s*\{)", r"\1\n    id 'org.jetbrains.kotlin.android' version '2.0.21'", gradle_text, count=1)
+          if "com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5" not in gradle_text:
+              gradle_text = re.sub(r"(dependencies\s*\{)", r"\1\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'", gradle_text, count=1)
+          if "org.jetbrains.kotlin.android" not in gradle_text or "com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5" not in gradle_text:
+              raise SystemExit("Could not add Kotlin plugin and sherpa-onnx dependency")
+          app_gradle.write_text(gradle_text)
+          PY
+
+          mkdir -p android/app/src/main/assets
+          MODEL_ARCHIVE="$RUNNER_TEMP/sherpa-onnx-kws-en.tar.bz2"
+          curl --fail --location --retry 3 --output "$MODEL_ARCHIVE" "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
+          tar -xjf "$MODEL_ARCHIVE" -C android/app/src/main/assets
+          MODEL_DIR="android/app/src/main/assets/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+          test -s "$MODEL_DIR/tokens.txt"
+          test -s "$MODEL_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.onnx"
+          test -s "$MODEL_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
+          test -s "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
+          rm -rf "$MODEL_DIR/test_wavs"
+          rm -f "$MODEL_DIR"/*.int8.onnx "$MODEL_DIR"/README.md "$MODEL_DIR"/bpe.model "$MODEL_DIR"/keywords_raw.txt
+          cp android-native/JarvisWakeWordService.kt android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisAlwaysOnPlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
+
           mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
           cat > android/app/src/main/java/com/hemanth/jarvis/next/JarvisDeviceKeyPlugin.java <<'JAVA'
           package com.hemanth.jarvis.next;
@@ -238,9 +279,17 @@ jobs:
                   "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(JarvisDeviceKeyPlugin.class);\n        super.onCreate(savedInstanceState);\n    }"
               )
               main.write_text(source)
-          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in main.read_text():
-              raise SystemExit("Could not register JarvisDeviceKeyPlugin.")
-          print("Android Keystore P-256 plugin created and registered.")
+          source = main.read_text()
+          if "registerPlugin(JarvisAlwaysOnPlugin.class)" not in source:
+              source = source.replace(
+                  "registerPlugin(JarvisDeviceKeyPlugin.class);",
+                  "registerPlugin(JarvisDeviceKeyPlugin.class);\\n        registerPlugin(JarvisAlwaysOnPlugin.class);"
+              )
+              main.write_text(source)
+          source = main.read_text()
+          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in source or "registerPlugin(JarvisAlwaysOnPlugin.class)" not in source:
+              raise SystemExit("Could not register both native JARVIS plugins.")
+          print("Android Keystore and Always-On plugins registered.")
           PY
 
           python3 - <<'PY'
@@ -253,7 +302,9 @@ jobs:
             '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
             '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
             '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
-            '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />'
+            '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />'
           ]
 
           for permission in permissions:
@@ -284,8 +335,17 @@ jobs:
           if "<queries>" not in content:
               content = content.replace("<application", queries + "\n    <application", 1)
 
+          service = """        <service
+                      android:name=".JarvisWakeWordService"
+                      android:enabled="true"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone"
+                      android:stopWithTask="false" />
+          """
+          if "JarvisWakeWordService" not in content:
+              content = content.replace("</application>", service + "\\n    </application>", 1)
           path.write_text(content)
-          print("Android permissions and WhatsApp queries configured.")
+          print("Android permissions, queries and microphone foreground service configured.")
 
           gradle = Path("android/app/build.gradle")
           gradle_text = gradle.read_text()
