@@ -17,7 +17,6 @@ final class JarvisVaultCrypto {
     private static final String KEY_ALIAS = "jarvis-memory-dek-wrap-v1";
     private static final String ANDROID_KEYSTORE = "AndroidKeyStore";
     private static final byte[] WRAP_AAD = "JARVIS-DEK-WRAP-v1".getBytes(StandardCharsets.UTF_8);
-    private static final byte[] TRANSCRIPT_AAD = "JARVIS-TRANSCRIPT-v1".getBytes(StandardCharsets.UTF_8);
 
     private JarvisVaultCrypto() {}
 
@@ -80,9 +79,13 @@ final class JarvisVaultCrypto {
             javax.crypto.spec.SecretKeySpec recordKey = new javax.crypto.spec.SecretKeySpec(dek, "AES");
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, recordKey);
-            cipher.updateAAD(TRANSCRIPT_AAD);
-            byte[] ciphertext = cipher.doFinal(transcriptJson.getBytes(StandardCharsets.UTF_8));
-            return new EncryptedTranscript(encode(ciphertext), encode(cipher.getIV()));
+            byte[] plaintext = transcriptJson.getBytes(StandardCharsets.UTF_8);
+            try {
+                byte[] ciphertext = cipher.doFinal(plaintext);
+                return new EncryptedTranscript(encode(ciphertext), encode(cipher.getIV()));
+            } finally {
+                Arrays.fill(plaintext, (byte) 0);
+            }
         } finally {
             Arrays.fill(dek, (byte) 0);
         }
