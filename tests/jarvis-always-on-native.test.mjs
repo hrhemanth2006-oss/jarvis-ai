@@ -86,6 +86,22 @@ test("English model and pinned sherpa-onnx dependency are installed by the build
   assert.match(workflow, /com\.github\.k2-fsa\.sherpa-onnx:sherpa-onnx:v1\.13\.5/);
 });
 
+test("service shutdown performs one running-state transition and joins before native cleanup", () => {
+  const destroy = service.slice(service.indexOf("override fun onDestroy()"));
+  assert.equal((destroy.match(/running = false/g) || []).length, 1);
+  assert.match(destroy, /worker\?\.join\(2000\)/);
+  assert.match(destroy, /worker\?\.isAlive != true/);
+  assert.match(destroy, /synchronized\(lifecycleLock\) \{ releaseDetectorResources\(\) \}/);
+});
+
+test("detector cleanup releases recorder, KWS stream, spotter, and partial wake lock", () => {
+  const cleanup = service.slice(service.indexOf("private fun releaseDetectorResources"), service.indexOf("private fun onWakeDetected"));
+  assert.match(cleanup, /recorder\?\.release\(\)/);
+  assert.match(cleanup, /stream\?\.release\(\)/);
+  assert.match(cleanup, /spotter\?\.release\(\)/);
+  assert.match(cleanup, /wakeLock\?\.release\(\)/);
+});
+
 test("native wake detection does not persist raw microphone PCM", () => {
   assert.doesNotMatch(service, /FileOutputStream|MediaStore|writeBytes|\.wav/);
   assert.match(html, /jarvisSaveConversationTurn/);
