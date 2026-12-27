@@ -99,7 +99,7 @@ test("detector cleanup releases recorder, KWS stream, spotter, and partial wake 
   assert.match(cleanup, /recorder\?\.release\(\)/);
   assert.match(cleanup, /stream\?\.release\(\)/);
   assert.match(cleanup, /spotter\?\.release\(\)/);
-  assert.match(cleanup, /wakeLock\?\.release\(\)/);
+  assert.match(cleanup, /wakeLock\?\.let[\s\S]*it\.release\(\)/);
 });
 
 test("native wake detection does not persist raw microphone PCM", () => {
