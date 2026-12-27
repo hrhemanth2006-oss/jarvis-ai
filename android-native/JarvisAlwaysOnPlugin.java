@@ -59,6 +59,27 @@ public class JarvisAlwaysOnPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getStatus(PluginCall call) {
+        String status = getContext()
+                .getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
+                .getString("status", "stopped");
+        String keyword = getContext()
+                .getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
+                .getString("keyword", "");
+        JSObject result = new JSObject();
+        result.put("status", status);
+        result.put("keyword", keyword);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void clearWakeDetected(PluginCall call) {
+        getContext().getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
+                .edit().putString("status", "stopped").remove("keyword").apply();
+        call.resolve();
+    }
+
+    @PluginMethod
     public void stop(PluginCall call) {
         Intent intent = new Intent(getContext(), JarvisWakeWordService.class);
         intent.setAction(JarvisWakeWordService.ACTION_STOP);
