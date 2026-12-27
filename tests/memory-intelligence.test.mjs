@@ -79,9 +79,8 @@ test("simulated concurrent branches preserve the common ancestor and both device
  assert.equal(history[0].count,3);
  assert.deepEqual(new Set(history[0].versions.map(version=>version.id)),new Set(["base-v1","device-a-v2","device-b-v2"]));
 });
-test("identical edits from two devices do not create a content conflict",()=>{
+test("identical concurrent edits from two devices do not create a content conflict",()=>{
  const sameContent=[
-  {...simulatedDeviceVersions[0]},
   {...simulatedDeviceVersions[1],device_id:"device-A"},
   {...simulatedDeviceVersions[1],memory_id:"device-b-v2",device_id:"device-B"}
  ];
