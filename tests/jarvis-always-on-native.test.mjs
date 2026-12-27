@@ -157,7 +157,8 @@ test("native wake detection does not persist raw microphone PCM", () => {
 
 
 test("native Gemini Live transport obtains a short-lived token only from the HTTPS Worker", () => {
-  assert.match(liveClient, /workerBaseUrl\.trimEnd\(\) \+ "\/token"/);
+  assert.match(liveClient, /URL\(workerBaseUrl\.trimEnd/);
+  assert.match(liveClient, /"\\/token"/);
   assert.match(liveClient, /base\.protocol == "https"/);
   assert.match(liveClient, /auth_tokens\//);
   assert.match(liveClient, /LIVE_MODEL/);
