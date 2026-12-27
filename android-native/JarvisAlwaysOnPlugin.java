@@ -81,7 +81,7 @@ public class JarvisAlwaysOnPlugin extends Plugin {
     @PluginMethod
     public void clearWakeDetected(PluginCall call) {
         getContext().getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
-                .edit().putString("status", "stopped").putBoolean("enabled", false).remove("keyword").apply();
+                .edit().putString("status", "handoff").putBoolean("enabled", true).remove("keyword").apply();
         call.resolve();
     }
 
