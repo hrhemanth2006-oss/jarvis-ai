@@ -12,16 +12,35 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
 
-@CapacitorPlugin(name = "JarvisAlwaysOn")
+@CapacitorPlugin(
+    name = "JarvisAlwaysOn",
+    permissions = {
+        @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO })
+    }
+)
 public class JarvisAlwaysOnPlugin extends Plugin {
     @PluginMethod
     public void start(PluginCall call) {
         if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
-            call.reject("Microphone permission is required before enabling Always Listening.");
+            requestPermissionForAlias("microphone", call, "microphonePermissionCallback");
             return;
         }
+        startService(call);
+    }
+
+    @SuppressWarnings("unused")
+    private void microphonePermissionCallback(PluginCall call) {
+        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+            call.reject("Microphone permission was not granted.");
+            return;
+        }
+        startService(call);
+    }
+
+    private void startService(PluginCall call) {
         Intent intent = new Intent(getContext(), JarvisWakeWordService.class);
         intent.setAction(JarvisWakeWordService.ACTION_START);
         try {
