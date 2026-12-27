@@ -63,6 +63,10 @@ test("wake handoff is persisted and checked when the app becomes visible", () =>
   assert.match(html, /checkNativeWakeHandoff/);
 });
 
+test("unexpected native service stop is recovered while Always-On remains enabled", () => {
+  assert.match(html, /state\.status==="stopped"&&state\.enabled&&wakeEnabled/);
+});
+
 test("APK build is manual-only; source pushes do not trigger a rebuild", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^\s+push:/m);
