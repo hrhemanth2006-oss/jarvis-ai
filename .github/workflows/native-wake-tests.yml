@@ -1,0 +1,26 @@
+name: Validate JARVIS Native Always-On Integration
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "index.html"
+      - "jarvis-always-on.js"
+      - "android-native/**"
+      - "tests/jarvis-always-on-native.test.mjs"
+      - ".github/workflows/native-wake-tests.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run native Always-On regression tests
+        run: node --test tests/jarvis-always-on-native.test.mjs
