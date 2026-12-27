@@ -68,16 +68,20 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         String keyword = getContext()
                 .getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
                 .getString("keyword", "");
+        boolean enabled = getContext()
+                .getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
+                .getBoolean("enabled", false);
         JSObject result = new JSObject();
         result.put("status", status);
         result.put("keyword", keyword);
+        result.put("enabled", enabled);
         call.resolve(result);
     }
 
     @PluginMethod
     public void clearWakeDetected(PluginCall call) {
         getContext().getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
-                .edit().putString("status", "stopped").remove("keyword").apply();
+                .edit().putString("status", "stopped").putBoolean("enabled", false).remove("keyword").apply();
         call.resolve();
     }
 
