@@ -164,14 +164,32 @@ class JarvisWakeWordService : Service() {
     private fun onWakeDetected(keyword: String) {
         Log.i(TAG, "Wake word detected: $keyword")
         broadcastStatus("wake_detected")
-        val intent = Intent(ACTION_WAKE).setPackage(packageName).putExtra(EXTRA_STATUS, keyword)
-        sendBroadcast(intent)
-        updateNotification("Wake word detected — open JARVIS to continue")
-        // Stop the KWS microphone before any interactive voice session takes ownership.
+        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+            .edit().putString("status", "wake_detected").putString("keyword", keyword).apply()
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val pendingIntent = launchIntent?.let {
+            PendingIntent.getActivity(
+                this, 7410, it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+        val alert = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(applicationInfo.icon)
+            .setContentTitle("JARVIS heard you")
+            .setContentText("Tap to continue your Gemini conversation.")
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+            .notify(NOTIFICATION_ID + 1, alert)
+        // Release the microphone so the interactive Gemini session can take ownership.
         stopSelf()
     }
 
     private fun broadcastStatus(status: String) {
+        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+            .edit().putString("status", status).apply()
         sendBroadcast(
             Intent(ACTION_WAKE).setPackage(packageName).putExtra(EXTRA_STATUS, status)
         )
@@ -234,7 +252,9 @@ class JarvisWakeWordService : Service() {
         worker = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        broadcastStatus("stopped")
+        val savedStatus = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+            .getString("status", "")
+        if (savedStatus != "wake_detected") broadcastStatus("stopped")
         super.onDestroy()
     }
 
