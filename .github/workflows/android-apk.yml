@@ -71,11 +71,18 @@ jobs:
           settings = Path("android/settings.gradle")
           settings_text = settings.read_text()
           if "https://jitpack.io" not in settings_text:
-              match = re.search(r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)", settings_text)
-              if not match:
-                  raise SystemExit("Could not find dependencyResolutionManagement.repositories")
-              settings_text = settings_text[:match.end()] + "\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
-              settings.write_text(settings_text)
+              match = re.search(r"(dependencyResolutionManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)", settings_text)
+              if match:
+                  settings_text = settings_text[:match.end()] + "\\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
+                  settings.write_text(settings_text)
+              else:
+                  root_build = Path("android/build.gradle")
+                  root_text = root_build.read_text()
+                  root_match = re.search(r"(allprojects\\s*\\{\\s*repositories\\s*\\{)", root_text)
+                  if not root_match:
+                      raise SystemExit("Could not locate a Gradle dependency repository block for JitPack")
+                  root_text = root_text[:root_match.end()] + "\\n        maven { url 'https://jitpack.io' }" + root_text[root_match.end():]
+                  root_build.write_text(root_text)
           app_gradle = Path("android/app/build.gradle")
           gradle_text = app_gradle.read_text()
           if "org.jetbrains.kotlin.android" not in gradle_text:
