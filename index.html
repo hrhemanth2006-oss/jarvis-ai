@@ -582,6 +582,7 @@ function agentSetStatus(message) {
   if (agentStatus) agentStatus.textContent = String(message || "");
 }
 
+// Capacitor JS registration is bundled as agent-device-key.bundle.js by the APK workflow.
 function agentNativePlugin() {
   const plugin = window.JarvisDeviceKey ||
     (window.Capacitor && window.Capacitor.Plugins
