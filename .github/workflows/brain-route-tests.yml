@@ -14,6 +14,10 @@ on:
       - "tests/friend-mode-boundaries.test.mjs"
       - "tests/news-route-regressions.test.mjs"
       - "tests/http-cors-route-boundaries.test.mjs"
+      - "conversation-memory.mjs"
+      - "tests/conversation-memory.test.mjs"
+      - "memory-intelligence.mjs"
+      - "tests/memory-intelligence.test.mjs"
       - ".github/workflows/brain-route-tests.yml"
   push:
     branches:
@@ -29,6 +33,10 @@ on:
       - "tests/friend-mode-boundaries.test.mjs"
       - "tests/news-route-regressions.test.mjs"
       - "tests/http-cors-route-boundaries.test.mjs"
+      - "conversation-memory.mjs"
+      - "tests/conversation-memory.test.mjs"
+      - "memory-intelligence.mjs"
+      - "tests/memory-intelligence.test.mjs"
       - ".github/workflows/brain-route-tests.yml"
 
 permissions:
@@ -46,4 +54,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run Brain route regressions
-        run: node --experimental-default-type=module --test tests/brain-routes.test.mjs tests/news-route-regressions.test.mjs tests/gemini-failover.test.mjs tests/gemini-failover-edge-security.test.mjs tests/contact-intent-route.test.mjs tests/friend-mode-boundaries.test.mjs tests/http-cors-route-boundaries.test.mjs
+        run: node --experimental-default-type=module --test tests/brain-routes.test.mjs tests/news-route-regressions.test.mjs tests/gemini-failover.test.mjs tests/gemini-failover-edge-security.test.mjs tests/contact-intent-route.test.mjs tests/friend-mode-boundaries.test.mjs tests/http-cors-route-boundaries.test.mjs tests/conversation-memory.test.mjs tests/memory-intelligence.test.mjs
