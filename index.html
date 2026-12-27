@@ -583,8 +583,9 @@ function agentSetStatus(message) {
 }
 
 function agentNativePlugin() {
-  const plugin = window.Capacitor && window.Capacitor.Plugins
-    ? window.Capacitor.Plugins.JarvisDeviceKey : null;
+  const plugin = window.JarvisDeviceKey ||
+    (window.Capacitor && window.Capacitor.Plugins
+      ? window.Capacitor.Plugins.JarvisDeviceKey : null);
   if (!plugin || typeof plugin.getIdentity !== "function" || typeof plugin.sign !== "function") {
     throw new Error("Secure Android Keystore plugin unavailable. Install the signed JARVIS APK.");
   }
