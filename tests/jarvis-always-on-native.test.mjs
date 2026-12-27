@@ -9,6 +9,7 @@ const plugin = readFileSync(new URL("../android-native/JarvisAlwaysOnPlugin.java
 const vaultCrypto = readFileSync(new URL("../android-native/JarvisVaultCrypto.java", import.meta.url), "utf8");
 const vaultPlugin = readFileSync(new URL("../android-native/JarvisVaultBridgePlugin.java", import.meta.url), "utf8");
 const bridge = readFileSync(new URL("../jarvis-always-on.js", import.meta.url), "utf8");
+const liveClient = readFileSync(new URL("../android-native/JarvisGeminiLiveClient.kt", import.meta.url), "utf8");
 
 test("browser SpeechRecognition wake-word fallback is removed", () => {
   assert.doesNotMatch(html, /SpeechRecognition|webkitSpeechRecognition|wakeRecognition/);
@@ -152,4 +153,58 @@ test("Memory Power uses the native Keystore bridge in Android and clears key ref
 test("native wake detection does not persist raw microphone PCM", () => {
   assert.doesNotMatch(service, /FileOutputStream|MediaStore|writeBytes|\.wav/);
   assert.match(html, /jarvisSaveConversationTurn/);
+});
+
+
+test("native Gemini Live transport obtains a short-lived token only from the HTTPS Worker", () => {
+  assert.match(liveClient, /workerBaseUrl\.trimEnd\(\) \+ "\/token"/);
+  assert.match(liveClient, /base\.protocol == "https"/);
+  assert.match(liveClient, /auth_tokens\//);
+  assert.match(liveClient, /LIVE_MODEL/);
+  assert.doesNotMatch(liveClient, /GEMINI_API_KEY|AIza[0-9A-Za-z_-]{20,}/);
+});
+
+test("native Gemini Live uses the constrained ephemeral-token WebSocket endpoint", () => {
+  assert.match(liveClient, /BidiGenerateContentConstrained/);
+  assert.match(liveClient, /addQueryParameter\("access_token", token\)/);
+  assert.match(liveClient, /google\.ai\.generativelanguage\.v1alpha/);
+  assert.doesNotMatch(liveClient, /Log\.[divew]\([^\n]*(token|access_token)/i);
+});
+
+test("native Gemini Live setup pins Orus and enables transcript events", () => {
+  assert.match(liveClient, /models\/gemini-3\.8-live/);
+  assert.match(liveClient, /voiceName", "Orus"/);
+  assert.match(liveClient, /inputAudioTranscription/);
+  assert.match(liveClient, /outputAudioTranscription/);
+  assert.match(liveClient, /FRIEND MODE/);
+});
+
+test("native Gemini Live gates audio until setupComplete and sends 16 kHz PCM", () => {
+  assert.match(liveClient, /setupReady\.set\(true\)/);
+  assert.match(liveClient, /if \(closed\.get\(\) \|\| !setupReady\.get\(\)/);
+  assert.match(liveClient, /audio\/pcm;rate=16000/);
+  assert.match(liveClient, /MAX_AUDIO_CHUNK_BYTES/);
+  assert.match(liveClient, /audioStreamEnd/);
+});
+
+test("native Gemini Live parses output PCM, transcripts and interruption events without persisting audio", () => {
+  assert.match(liveClient, /serverContent/);
+  assert.match(liveClient, /inputTranscription/);
+  assert.match(liveClient, /outputTranscription/);
+  assert.match(liveClient, /onInterrupted/);
+  assert.match(liveClient, /onAudio\(pcm, rate\)/);
+  assert.match(liveClient, /pcm\.fill\(0\)/);
+  assert.doesNotMatch(liveClient, /FileOutputStream|MediaStore|\.wav|writeBytes/);
+});
+
+test("native Gemini Live shutdown cancels sockets and executor work", () => {
+  assert.match(liveClient, /closed\.compareAndSet\(false, true\)/);
+  assert.match(liveClient, /socket\?\.close\(1000/);
+  assert.match(liveClient, /executor\.shutdownNow\(\)/);
+  assert.match(liveClient, /http\.dispatcher\.cancelAll\(\)/);
+});
+
+test("Android APK workflow includes the native Gemini Live transport and pinned OkHttp", () => {
+  assert.match(workflow, /JarvisGeminiLiveClient\.kt/);
+  assert.match(workflow, /com\.squareup\.okhttp3:okhttp:4\.12\.0/);
 });
