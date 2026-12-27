@@ -68,16 +68,33 @@ const simulatedDeviceVersions=[
  {memory_id:"device-a-v2",version_group_id:"shared-memory",version_number:2,previous_memory_id:"base-v1",title:"JARVIS voice preference",content:"Use Orus voice with Kannada",device_id:"device-A",created_at:200,updated_at:200},
  {memory_id:"device-b-v2",version_group_id:"shared-memory",version_number:2,previous_memory_id:"base-v1",title:"JARVIS voice preference",content:"Use Orus voice with English",device_id:"device-B",created_at:210,updated_at:210}
 ];
-test("simulated divergent edits from two devices are surfaced as a content conflict",()=>{
+test("simulated divergent edits from two devices are surfaced without including their common ancestor",()=>{
  const conflicts=findMemoryConflicts(simulatedDeviceVersions);
  assert.equal(conflicts.length,1);
- assert.deepEqual(new Set(conflicts[0].records),new Set(["base-v1","device-a-v2","device-b-v2"]));
+ assert.equal(conflicts[0].versions,2);
+ assert.deepEqual(new Set(conflicts[0].records),new Set(["device-a-v2","device-b-v2"]));
 });
 test("simulated concurrent branches preserve the common ancestor and both device revisions",()=>{
  const history=buildMemoryVersionHistory(simulatedDeviceVersions);
  assert.equal(history.length,1);
  assert.equal(history[0].count,3);
  assert.deepEqual(new Set(history[0].versions.map(version=>version.id)),new Set(["base-v1","device-a-v2","device-b-v2"]));
+});
+test("sequential revisions in one version group are not conflicts",()=>{
+ const sequential=[
+  {memory_id:"v1",version_group_id:"sequential",version_number:1,title:"Voice preference",content:"Use Orus",created_at:100},
+  {memory_id:"v2",version_group_id:"sequential",version_number:2,previous_memory_id:"v1",title:"Voice preference",content:"Use Orus with Kannada",created_at:200},
+  {memory_id:"v3",version_group_id:"sequential",version_number:3,previous_memory_id:"v2",title:"Voice preference",content:"Use Orus with Kannada and English",created_at:300}
+ ];
+ assert.equal(findMemoryConflicts(sequential).length,0);
+});
+test("concurrent identical child revisions with a common ancestor are not conflicts",()=>{
+ const identical=[
+  simulatedDeviceVersions[0],
+  {...simulatedDeviceVersions[1],content:"Use Orus with Kannada"},
+  {...simulatedDeviceVersions[2],content:"Use Orus with Kannada"}
+ ];
+ assert.equal(findMemoryConflicts(identical).length,0);
 });
 test("identical concurrent edits from two devices do not create a content conflict",()=>{
  const sameContent=[
