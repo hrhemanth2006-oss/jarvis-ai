@@ -1,0 +1,78 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const workflow = readFileSync(new URL("../.github/workflows/android-apk.yml", import.meta.url), "utf8");
+const service = readFileSync(new URL("../android-native/JarvisWakeWordService.kt", import.meta.url), "utf8");
+const plugin = readFileSync(new URL("../android-native/JarvisAlwaysOnPlugin.java", import.meta.url), "utf8");
+const bridge = readFileSync(new URL("../jarvis-always-on.js", import.meta.url), "utf8");
+
+test("browser SpeechRecognition wake-word fallback is removed", () => {
+  assert.doesNotMatch(html, /SpeechRecognition|webkitSpeechRecognition|wakeRecognition/);
+});
+
+test("one native Hey JARVIS control replaces the old wake control", () => {
+  assert.match(html, /id="wake">HEY JARVIS: OFF</);
+  assert.doesNotMatch(html, /id="friendMode"|friendModeButton|toggleFriendMode/);
+});
+
+test("Friend Mode is fixed ON rather than independently toggleable", () => {
+  assert.match(html, /const friendModeEnabled = true;/);
+  assert.doesNotMatch(html, /let friendModeEnabled|friendModeButton/);
+});
+
+test("native plugin bridge is bundled into generated Capacitor web assets", () => {
+  assert.match(workflow, /jarvis-always-on\.js/);
+  assert.match(workflow, /jarvis-always-on\.bundle\.js/);
+  assert.match(bridge, /registerPlugin\("JarvisAlwaysOn"\)/);
+});
+
+test("wake detector uses sherpa-onnx with the English Hey JARVIS keyword", () => {
+  assert.match(service, /KeywordSpotterConfig/);
+  assert.match(service, /createStream\(KEYWORD\)/);
+  assert.match(service, /private const val KEYWORD = "hey jarvis"/);
+  assert.match(service, /SAMPLE_RATE = 16000/);
+});
+
+test("wake detector captures mono PCM and resets the stream after a match", () => {
+  assert.match(service, /CHANNEL_IN_MONO/);
+  assert.match(service, /ENCODING_PCM_16BIT/);
+  assert.match(service, /kws\.reset\(kwsStream\)/);
+});
+
+test("microphone use is a declared foreground service with a visible stop action", () => {
+  assert.match(workflow, /FOREGROUND_SERVICE_MICROPHONE/);
+  assert.match(workflow, /foregroundServiceType="microphone"/);
+  assert.match(service, /setOngoing\(true\)/);
+  assert.match(service, /addAction\(android\.R\.drawable\.ic_media_pause, "Turn off"/);
+});
+
+test("native bridge requests microphone permission before starting the service", () => {
+  assert.match(plugin, /requestPermissionForAlias\("microphone"/);
+  assert.match(plugin, /@PermissionCallback/);
+  assert.match(plugin, /startForegroundService/);
+});
+
+test("wake handoff is persisted and checked when the app becomes visible", () => {
+  assert.match(service, /putString\("status", "wake_detected"\)/);
+  assert.match(plugin, /getStatus/);
+  assert.match(plugin, /clearWakeDetected/);
+  assert.match(html, /visibilitychange/);
+  assert.match(html, /checkNativeWakeHandoff/);
+});
+
+test("APK build is manual-only; source pushes do not trigger a rebuild", () => {
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s+push:/m);
+});
+
+test("English model and pinned sherpa-onnx dependency are installed by the build workflow", () => {
+  assert.match(workflow, /sherpa-onnx-kws-zipformer-gigaspeech-3\.3M-2024-01-01/);
+  assert.match(workflow, /com\.github\.k2-fsa\.sherpa-onnx:sherpa-onnx:v1\.13\.5/);
+});
+
+test("native wake detection does not persist raw microphone PCM", () => {
+  assert.doesNotMatch(service, /FileOutputStream|MediaStore|writeBytes|\.wav/);
+  assert.match(html, /jarvisSaveConversationTurn/);
+});
