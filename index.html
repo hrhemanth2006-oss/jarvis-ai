@@ -2030,7 +2030,7 @@ document.getElementById("clear").onclick=()=>{
  const showUnlock=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.remove("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showLink=()=>{link.classList.remove("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");tools.classList.add("memory-hidden");};
  const showTools=()=>{link.classList.add("memory-hidden");setup.classList.add("memory-hidden");unlock.classList.add("memory-hidden");recovery.classList.add("memory-hidden");tools.classList.remove("memory-hidden");$("showMemoryRecovery").classList.add("memory-hidden");};
- const lockVault=()=>{memoryVaultEpoch++;if(activeDek)activeDek.fill(0);activeDek=null;sessionToken=null;nativeWrappedDek=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
+ const lockVault=()=>{memoryVaultEpoch++;if(window.JarvisVaultBridge?.clearMemorySession)void window.JarvisVaultBridge.clearMemorySession().catch(()=>{});if(activeDek)activeDek.fill(0);activeDek=null;sessionToken=null;nativeWrappedDek=null;tools.classList.add("memory-hidden");$("showMemoryRecovery").classList.remove("memory-hidden");const id=localStorage.getItem("jarvis_memory_vault_id");if(id)showUnlock();status.textContent="Memory vault locked. Enter your PIN to unlock.";};
  const validPin=pin=>/^[0-9]{6,12}$/.test(pin);
  const cleanRecoveryCode=value=>String(value||"").normalize("NFKC").replace(/[\s\\u200B-\\u200D\\uFEFF\\u2060]/g,"");
  const validRecoveryCode=code=>/^[A-Za-z0-9_-]{43}$/.test(code);
@@ -2073,9 +2073,18 @@ document.getElementById("clear").onclick=()=>{
     throw new Error("Android Keystore could not protect Memory Power's key: "+(error?.message||error));
    }
   }
-  showTools();status.textContent=nativeWrappedDek
-   ?"Vault unlocked. Memory DEK is protected by Android Keystore; transcript encryption runs natively."
-   :"Vault unlocked. Memory content is encrypted on this device.";
+  let nativeSessionReady=false;
+  if(nativeWrappedDek&&window.JarvisVaultBridge&&typeof window.JarvisVaultBridge.setMemorySession==="function"){
+   try{
+    await window.JarvisVaultBridge.setMemorySession({vaultId,sessionToken:auth.token,wrappedDek:nativeWrappedDek.wrappedDek,wrapIv:nativeWrappedDek.wrapIv});
+    nativeSessionReady=true;
+   }catch(error){console.warn("Native background Memory session unavailable:",error);}
+  }
+  showTools();status.textContent=nativeSessionReady
+   ?"Vault unlocked. Android Keystore protects the DEK; native encrypted transcript saving is armed while this app process remains alive."
+   :nativeWrappedDek
+    ?"Vault unlocked. Memory DEK is protected by Android Keystore; native background transcript session is unavailable."
+    :"Vault unlocked. Memory content is encrypted on this device.";
   await loadMemories();
  };
  const encryptRecord=async(value,keyBytes=activeDek)=>{

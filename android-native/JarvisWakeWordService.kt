@@ -424,12 +424,26 @@ class JarvisWakeWordService : Service() {
         broadcastStatus(status)
     }
 
+    private val transcriptFlushHandler = Handler(Looper.getMainLooper())
+    private val transcriptFlushTask = Runnable { JarvisMemorySession.flush(applicationContext) }
+
     private fun sendLiveEvent(type: String, value: String) {
+        if (type == "input_transcript") {
+            JarvisMemorySession.append("user", value)
+            transcriptFlushHandler.removeCallbacks(transcriptFlushTask)
+            transcriptFlushHandler.postDelayed(transcriptFlushTask, 8000L)
+        } else if (type == "output_transcript") {
+            JarvisMemorySession.append("assistant", value)
+            transcriptFlushHandler.removeCallbacks(transcriptFlushTask)
+            transcriptFlushHandler.postDelayed(transcriptFlushTask, 8000L)
+        }
         sendBroadcast(Intent("com.hemanth.jarvis.next.GEMINI_LIVE_EVENT").setPackage(packageName)
             .putExtra("type", type).putExtra("value", value.take(4000)))
     }
 
     private fun stopLiveSession() {
+        transcriptFlushHandler.removeCallbacks(transcriptFlushTask)
+        JarvisMemorySession.flush(applicationContext)
         liveClosed.set(true)
         reconnectHandler.removeCallbacksAndMessages(null)
         reconnectScheduled.set(false)

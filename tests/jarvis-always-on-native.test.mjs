@@ -10,6 +10,7 @@ const vaultCrypto = readFileSync(new URL("../android-native/JarvisVaultCrypto.ja
 const vaultPlugin = readFileSync(new URL("../android-native/JarvisVaultBridgePlugin.java", import.meta.url), "utf8");
 const bridge = readFileSync(new URL("../jarvis-always-on.js", import.meta.url), "utf8");
 const liveClient = readFileSync(new URL("../android-native/JarvisGeminiLiveClient.kt", import.meta.url), "utf8");
+const memorySession = readFileSync(new URL("../android-native/JarvisMemorySession.java", import.meta.url), "utf8");
 
 test("browser SpeechRecognition wake-word fallback is removed", () => {
   assert.doesNotMatch(html, /SpeechRecognition|webkitSpeechRecognition|wakeRecognition/);
@@ -304,4 +305,44 @@ test("native Gemini Live renews sessions when the server sends goAway", () => {
   assert.match(liveClient, /message\.has\("goAway"\)/);
   assert.match(liveClient, /listener\.onClosed\(1012, "Gemini Live requested session renewal"\)/);
   assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected"\)/);
+});
+
+test("native background Memory session keeps only wrapped DEK and bearer token in process memory", () => {
+  assert.match(memorySession, /static String wrappedDek/);
+  assert.match(memorySession, /static String bearerToken/);
+  assert.match(memorySession, /static synchronized void clear\(\)/);
+  assert.match(memorySession, /clearLocked\(\)/);
+  assert.doesNotMatch(memorySession, /SharedPreferences|FileOutputStream|FileWriter|Log\.[divew]\([^\n]*(token|wrappedDek|transcript)/i);
+});
+
+test("native Memory bridge activates only after an unlocked vault and clears on vault lock", () => {
+  assert.match(plugin, /setMemorySession\(PluginCall call\)/);
+  assert.match(plugin, /JarvisMemorySession\.set\(vaultId, token, wrappedDek, wrapIv\)/);
+  assert.match(plugin, /clearMemorySession\(PluginCall call\)/);
+  assert.match(html, /clearMemorySession\)void window\.JarvisVaultBridge\.clearMemorySession/);
+  assert.match(html, /setMemorySession\(\{vaultId,sessionToken:auth\.token/);
+});
+
+test("native Live transcripts are aggregated in memory and flushed after an idle window", () => {
+  assert.match(service, /JarvisMemorySession\.append\("user", value\)/);
+  assert.match(service, /JarvisMemorySession\.append\("assistant", value\)/);
+  assert.match(service, /postDelayed\(transcriptFlushTask, 8000L\)/);
+  assert.match(service, /JarvisMemorySession\.flush\(applicationContext\)/);
+});
+
+test("background transcript upload encrypts locally before HTTPS Worker upload", () => {
+  assert.match(memorySession, /JarvisVaultCrypto\.encryptTranscript\(wrapped, iv, record\.toString\(\)\)/);
+  assert.match(memorySession, /https:\/\/jarvis-ai-brain\.hrhemanth2507\.workers\.dev\/memory\/items\/save/);
+  assert.match(memorySession, /Authorization", "Bearer " \+ token/);
+  assert.match(memorySession, /encrypted_payload/);
+  assert.match(memorySession, /Arrays\.fill\(body, \(byte\) 0\)/);
+  assert.doesNotMatch(memorySession, /new File|FileOutputStream|MediaStore|\.wav/);
+});
+
+test("native Memory upload cancels on vault epoch change and never persists plaintext session data", () => {
+  assert.match(memorySession, /capturedEpoch/);
+  assert.match(memorySession, /epoch != capturedEpoch/);
+  assert.match(memorySession, /activeConnection\.disconnect\(\)/);
+  assert.match(memorySession, /process-memory-only/);
+  assert.doesNotMatch(memorySession, /SharedPreferences|MODE_PRIVATE/);
 });
