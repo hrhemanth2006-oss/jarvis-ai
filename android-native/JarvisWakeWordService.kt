@@ -94,6 +94,19 @@ class JarvisWakeWordService : Service() {
                         startDetector()
                     } catch (error: Exception) {
                         Log.e(TAG, "Could not start wake-word service", error)
+                        // Roll back every partially initialized native resource before the
+                        // service is destroyed; startDetector can fail after model creation.
+                        running = false
+                        worker?.interrupt()
+                        if (worker !== Thread.currentThread()) {
+                            try { worker?.join(2000) } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                            }
+                        }
+                        if (worker?.isAlive != true) {
+                            synchronized(lifecycleLock) { releaseDetectorResources() }
+                        }
+                        worker = null
                         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
                             .edit().putString("status", "error").putBoolean("enabled", false).apply()
                         stopSelf()
@@ -146,10 +159,11 @@ class JarvisWakeWordService : Service() {
             AudioFormat.ENCODING_PCM_16BIT,
             bufferBytes
         )
+        // Publish ownership before checking state so startup rollback can release failures.
+        audioRecord = recorder
         check(recorder.state == AudioRecord.STATE_INITIALIZED) {
             "Microphone could not be initialized"
         }
-        audioRecord = recorder
         recorder.startRecording()
 
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
