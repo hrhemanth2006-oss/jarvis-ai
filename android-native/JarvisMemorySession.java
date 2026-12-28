@@ -75,8 +75,7 @@ final class JarvisMemorySession {
         if (!"user".equals(role) && !"assistant".equals(role)) return;
         if (turnId == null) {
             turnId = "native-voice-" + UUID.randomUUID();
-            startedAt = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
-                .format(new java.util.Date());
+            startedAt = java.time.Instant.now().toString();
         }
         StringBuilder target = "user".equals(role) ? userText : assistantText;
         String next = redact(value.trim());
