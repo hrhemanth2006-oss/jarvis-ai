@@ -174,6 +174,7 @@ class JarvisWakeWordService : Service() {
                     if (result.keyword.isNotBlank()) {
                         kws.reset(kwsStream)
                         onWakeDetected(result.keyword)
+                        return
                     }
                 }
             }
@@ -350,13 +351,17 @@ class JarvisWakeWordService : Service() {
                         Log.e(TAG, "Gemini audio capture failed", error)
                         setLiveStatus("error", "Microphone capture failed")
                     }
-                } finally { samples.fill(0) }
+                } finally {
+                    samples.fill(0)
+                    if (!liveClosed.get()) liveClient?.endAudioStream()
+                }
             }
             broadcastStatus("live_connecting")
         } catch (error: Exception) {
             Log.e(TAG, "Could not start Gemini Live audio", error)
             setLiveStatus("error", error.message ?: "Gemini Live audio could not start")
             stopLiveSession()
+            stopSelf()
         }
     }
 
