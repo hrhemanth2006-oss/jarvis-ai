@@ -143,9 +143,11 @@ jobs:
           cp android-native/JarvisVaultBridgePlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisMemorySession.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisTranscriptBuffer.java android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisTranscriptRedactor.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisGeminiLiveClient.kt android/app/src/main/java/com/hemanth/jarvis/next/
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisMemorySession.java
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisTranscriptBuffer.java
+          test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisTranscriptRedactor.java
           cat > android/app/src/main/java/com/hemanth/jarvis/next/JarvisDeviceKeyPlugin.java <<'JAVA'
           package com.hemanth.jarvis.next;
 
