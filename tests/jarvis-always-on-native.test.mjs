@@ -426,3 +426,22 @@ test("native Memory transcript redaction delegates to the separately tested prod
   assert.match(redactor, /PROVIDER_KEY/);
   assert.doesNotMatch(memorySession, /replaceAll\("\(\?i\).*PRIVATE KEY/);
 });
+
+test("wake service starts are single-flight across polling, visibility and delayed resume triggers", () => {
+  assert.match(html, /let wakeStartPromise=null/);
+  assert.match(html, /if\(wakeStartPromise\)return wakeStartPromise/);
+  assert.match(html, /if\(wakeStartPromise===startTask\)wakeStartPromise=null/);
+});
+
+test("native status polling and wake handoff cannot execute concurrently", () => {
+  assert.match(html, /let wakeStatusCheckInProgress=false/);
+  assert.match(html, /if\(wakeStatusCheckInProgress\|\|!wakeEnabled/);
+  assert.match(html, /wakeHandoffInProgress=true[\s\S]*clearWakeDetected\(\)[\s\S]*finally\{\s*wakeHandoffInProgress=false/);
+});
+
+test("turning Always-On off invalidates any in-flight start so it cannot re-enable the service", () => {
+  assert.match(html, /let wakeTransitionEpoch=0/);
+  assert.match(html, /const startEpoch=wakeTransitionEpoch/);
+  assert.match(html, /if\(startEpoch!==wakeTransitionEpoch\)[\s\S]*JarvisAlwaysOn\.stop\(\)/);
+  assert.match(html, /async function toggleWakeWord\(\)\{\s*const btn=document\.getElementById\("wake"\);\s*wakeTransitionEpoch\+\+/);
+});
