@@ -2,6 +2,9 @@ package com.hemanth.jarvis.next;
 
 import android.Manifest;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
@@ -23,6 +26,37 @@ import com.getcapacitor.annotation.PermissionCallback;
     }
 )
 public class JarvisAlwaysOnPlugin extends Plugin {
+    private BroadcastReceiver liveEventReceiver;
+
+    @Override
+    public void load() {
+        super.load();
+        liveEventReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                JSObject payload = new JSObject();
+                payload.put("type", intent.getStringExtra("type"));
+                payload.put("value", intent.getStringExtra("value"));
+                notifyListeners("liveEvent", payload);
+            }
+        };
+        IntentFilter filter = new IntentFilter("com.hemanth.jarvis.next.GEMINI_LIVE_EVENT");
+        if (Build.VERSION.SDK_INT >= 33) {
+            getContext().registerReceiver(liveEventReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            getContext().registerReceiver(liveEventReceiver, filter);
+        }
+    }
+
+    @Override
+    public void handleOnDestroy() {
+        if (liveEventReceiver != null) {
+            try { getContext().unregisterReceiver(liveEventReceiver); } catch (IllegalArgumentException ignored) {}
+            liveEventReceiver = null;
+        }
+        super.handleOnDestroy();
+    }
+
     @PluginMethod
     public void start(PluginCall call) {
         if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO)
