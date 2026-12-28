@@ -174,7 +174,8 @@ class JarvisWakeWordService : Service() {
 
         running = true
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .edit().putBoolean("enabled", true).putString("status", "listening").apply()
+            .edit().putBoolean("enabled", true).putString("status", "listening")
+            .putInt("owner_pid", android.os.Process.myPid()).apply()
         startForegroundCompat(buildNotification("Listening locally for “Hey JARVIS”"))
         worker = thread(name = "JarvisKwsAudio", isDaemon = true) {
             processAudio(recorder, requireNotNull(spotter), requireNotNull(stream))
