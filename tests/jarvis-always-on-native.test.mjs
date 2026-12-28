@@ -398,7 +398,7 @@ test("background transcript upload encrypts locally before HTTPS Worker upload",
 test("native Memory upload cancels on vault epoch change and never persists plaintext session data", () => {
   assert.match(memorySession, /capturedEpoch/);
   assert.match(memorySession, /epoch != capturedEpoch/);
-  assert.match(memorySession, /activeConnection\.disconnect\(\)/);
+  assert.match(memorySession, /activeConnections\.add\(connection\)/);\n  assert.match(memorySession, /activeConnections\.remove\(connection\)/);
   assert.match(vaultPlugin, /process-memory-only/);
   assert.doesNotMatch(memorySession, /SharedPreferences|FileOutputStream|FileWriter/);
 });
@@ -409,7 +409,7 @@ test("replacing an unlocked Memory session cancels any upload using the previous
   assert.match(set, /epoch\+\+/);
   assert.match(set, /clearLocked\(\)/);
   assert.match(set, /disconnectActiveLocked\(\)/);
-  assert.match(memorySession, /private static void disconnectActiveLocked\(\)[\s\S]*activeConnection\.disconnect\(\)/);
+  assert.match(memorySession, /private static void disconnectActiveLocked\(\)[\s\S]*for \(HttpURLConnection connection : activeConnections\)[\s\S]*connection\.disconnect\(\)/);
 });
 
 
