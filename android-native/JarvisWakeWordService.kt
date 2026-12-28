@@ -560,8 +560,12 @@ class JarvisWakeWordService : Service() {
             Log.e(TAG, "KWS worker did not stop; retaining native objects to avoid use-after-free")
         }
         worker = null
-        val savedStatus = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .getString("status", "")
+        val preferences = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+        val savedStatus = preferences.getString("status", "")
+        // A destroyed service is no longer listening. Clear the persisted switch even
+        // when shutdown follows an audio permission/device error, so the UI cannot show
+        // a stale enabled state after Android tears down the service.
+        preferences.edit().putBoolean("enabled", false).apply()
         if (savedStatus != "wake_detected" && savedStatus != "error") broadcastStatus("stopped")
         super.onDestroy()
     }
