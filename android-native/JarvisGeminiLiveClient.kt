@@ -166,10 +166,12 @@ internal class JarvisGeminiLiveClient(
                     if (serverContent.optBoolean("interrupted", false)) {
                         listener.onInterrupted()
                     }
-                    serverContent.optJSONObject("inputTranscription")
+                    (serverContent.optJSONObject("inputTranscription")
+                        ?: message.optJSONObject("inputTranscription"))
                         ?.optString("text")?.takeIf { it.isNotBlank() }
                         ?.let(listener::onInputTranscript)
-                    serverContent.optJSONObject("outputTranscription")
+                    (serverContent.optJSONObject("outputTranscription")
+                        ?: message.optJSONObject("outputTranscription"))
                         ?.optString("text")?.takeIf { it.isNotBlank() }
                         ?.let(listener::onOutputTranscript)
                     val parts = serverContent.optJSONObject("modelTurn")
