@@ -369,3 +369,12 @@ test("native Memory timestamps use actual UTC instants rather than local time mi
   assert.match(memorySession, /startedAt = java\.time\.Instant\.now\(\)\.toString\(\)/);
   assert.doesNotMatch(memorySession, /SimpleDateFormat/);
 });
+
+test("native Memory transcript redaction delegates to the separately tested production redactor", () => {
+  const redactor = readFileSync(new URL("../android-native/JarvisTranscriptRedactor.java", import.meta.url), "utf8");
+  assert.match(memorySession, /JarvisTranscriptRedactor\.redact\(value\)/);
+  assert.match(redactor, /PRIVATE_KEY/);
+  assert.match(redactor, /LABELLED_SECRET/);
+  assert.match(redactor, /PROVIDER_KEY/);
+  assert.doesNotMatch(memorySession, /replaceAll\("\(\?i\).*PRIVATE KEY/);
+});
