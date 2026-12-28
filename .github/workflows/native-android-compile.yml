@@ -109,12 +109,16 @@ jobs:
           settings = Path("android/settings.gradle")
           settings_text = settings.read_text()
           if "https://jitpack.io" not in settings_text:
-              match = re.search(r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)", settings_text)
-              if match:
-                  settings_text = settings_text[:match.end()] + "\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
-                  settings.write_text(settings_text)
+              dres = settings_text.find("dependencyResolutionManagement")
+              repo_open = settings_text.find("repositories", dres) if dres >= 0 else -1
+              repo_open = settings_text.find("{", repo_open) if repo_open >= 0 else -1
+              if repo_open >= 0:
+                  settings_text = settings_text[:repo_open + 1] + "\\n        maven { url 'https://jitpack.io' }" + settings_text[repo_open + 1:]
+              elif dres < 0:
+                  settings_text += "\\ndependencyResolutionManagement { repositories { google(); mavenCentral(); maven { url 'https://jitpack.io' } } }\\n"
               else:
-                  raise SystemExit("Could not add JitPack to dependency repositories")
+                  raise SystemExit("dependencyResolutionManagement exists but repositories block is missing")
+              settings.write_text(settings_text)
 
           main = Path("android/app/src/main/java/com/hemanth/jarvis/next/MainActivity.java")
           source = main.read_text()
