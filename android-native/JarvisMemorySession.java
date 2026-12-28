@@ -83,11 +83,7 @@ final class JarvisMemorySession {
     }
 
     private static String redact(String value) {
-        return value
-            .replaceAll("(?i)-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (RSA |EC |OPENSSH )?PRIVATE KEY-----", "[PRIVATE KEY REDACTED]")
-            .replaceAll("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]")
-            .replaceAll("(?i)\\b(password|passcode|pin|recovery\\s*code|api[_ -]?key|secret\\s*key|access\\s*token|otp|cvv)\\b\\s*(?:is|:|=)\\s*([^\\s,;]+)", "$1: [REDACTED]")
-            .replaceAll("\\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,})\\b", "[API KEY REDACTED]");
+        return JarvisTranscriptRedactor.redact(value);
     }
 
     static void flush(Context context) {
