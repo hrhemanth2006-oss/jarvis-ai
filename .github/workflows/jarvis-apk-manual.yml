@@ -1,0 +1,398 @@
+name: Build JARVIS Android APK (Manual Recovery)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate agent approval UI and device-auth boundaries
+        run: node --test tests/agent-execution-approval-ui.test.mjs
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Capacitor
+        run: |
+          mkdir -p www
+          cp index.html www/
+          cp memory-intelligence.mjs conversation-memory.mjs www/
+          test -s www/memory-intelligence.mjs
+          test -s www/conversation-memory.mjs
+          sed -i 's|</body>|<script src="contacts.bundle.js"></script><script src="agent-device-key.bundle.js"></script></body>|' www/index.html
+
+          cp manifest.json www/ || true
+          cp sw.js www/ || true
+          cp jarvis-192.png www/ || true
+          cp jarvis-512.png www/ || true
+
+          npm init -y
+          npm install @capacitor/core @capacitor/android
+          npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech@8.0.2
+          npm install -D @capacitor/cli esbuild
+
+          cp contacts.js www/
+          npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
+          cp agent-device-key.js www/
+          npx esbuild www/agent-device-key.js --bundle --format=iife --outfile=www/agent-device-key.bundle.js
+
+          npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
+          npx cap add android
+          npx cap sync android
+          mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
+          cat > android/app/src/main/java/com/hemanth/jarvis/next/JarvisDeviceKeyPlugin.java <<'JAVA'
+          package com.hemanth.jarvis.next;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.security.keystore.KeyGenParameterSpec;
+          import android.security.keystore.KeyProperties;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.math.BigInteger;
+          import java.nio.charset.StandardCharsets;
+          import java.security.Key;
+          import java.security.KeyPairGenerator;
+          import java.security.KeyStore;
+          import java.security.Signature;
+          import java.security.interfaces.ECPublicKey;
+          import java.security.spec.ECGenParameterSpec;
+          import java.util.Base64;
+          import java.util.UUID;
+
+          @CapacitorPlugin(name = "JarvisDeviceKey")
+          public class JarvisDeviceKeyPlugin extends Plugin {
+              private static final String KEY_ALIAS = "jarvis-agent-device-p256-v1";
+              private static final String PREFS = "jarvis_agent_device";
+
+              private KeyStore keyStore() throws Exception {
+                  KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+                  store.load(null);
+                  return store;
+              }
+
+              private void ensureKeyPair() throws Exception {
+                  KeyStore store = keyStore();
+                  if (store.containsAlias(KEY_ALIAS)) return;
+                  KeyPairGenerator generator = KeyPairGenerator.getInstance(
+                      KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+                  KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                      KEY_ALIAS, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                      .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                      .setDigests(KeyProperties.DIGEST_SHA256)
+                      .setUserAuthenticationRequired(false)
+                      .build();
+                  generator.initialize(spec);
+                  generator.generateKeyPair();
+              }
+
+              private static byte[] fixed32(BigInteger value) {
+                  byte[] source = value.toByteArray();
+                  int start = source.length > 32 && source[0] == 0 ? 1 : 0;
+                  int length = source.length - start;
+                  if (length > 32) throw new IllegalArgumentException("Invalid P-256 coordinate");
+                  byte[] out = new byte[32];
+                  System.arraycopy(source, start, out, 32 - length, length);
+                  return out;
+              }
+
+              private static String b64url(byte[] value) {
+                  return Base64.getUrlEncoder().withoutPadding().encodeToString(value);
+              }
+
+              private static int[] readDerLength(byte[] der, int offset) {
+                  int first = der[offset++] & 0xff;
+                  if (first < 0x80) return new int[] { first, offset };
+                  int count = first & 0x7f;
+                  if (count < 1 || count > 2 || offset + count > der.length) {
+                      throw new IllegalArgumentException("Invalid DER length");
+                  }
+                  int length = 0;
+                  for (int i = 0; i < count; i++) length = (length << 8) | (der[offset++] & 0xff);
+                  return new int[] { length, offset };
+              }
+
+              private static byte[] integerTo32(byte[] der, int offset, int length) {
+                  while (length > 0 && der[offset] == 0) { offset++; length--; }
+                  if (length < 1 || length > 32) throw new IllegalArgumentException("Invalid ECDSA integer");
+                  byte[] out = new byte[32];
+                  System.arraycopy(der, offset, out, 32 - length, length);
+                  return out;
+              }
+
+              private static byte[] derToP1363(byte[] der) {
+                  int cursor = 0;
+                  if (der[cursor++] != 0x30) throw new IllegalArgumentException("Invalid ECDSA sequence");
+                  int[] sequence = readDerLength(der, cursor);
+                  cursor = sequence[1];
+                  if (sequence[0] != der.length - cursor || der[cursor++] != 0x02) {
+                      throw new IllegalArgumentException("Invalid ECDSA r value");
+                  }
+                  int[] r = readDerLength(der, cursor);
+                  cursor = r[1];
+                  byte[] rawR = integerTo32(der, cursor, r[0]);
+                  cursor += r[0];
+                  if (der[cursor++] != 0x02) throw new IllegalArgumentException("Invalid ECDSA s value");
+                  int[] s = readDerLength(der, cursor);
+                  cursor = s[1];
+                  byte[] rawS = integerTo32(der, cursor, s[0]);
+                  byte[] raw = new byte[64];
+                  System.arraycopy(rawR, 0, raw, 0, 32);
+                  System.arraycopy(rawS, 0, raw, 32, 32);
+                  return raw;
+              }
+
+              @PluginMethod
+              public void getIdentity(PluginCall call) {
+                  try {
+                      ensureKeyPair();
+                      KeyStore store = keyStore();
+                      ECPublicKey publicKey = (ECPublicKey) store.getCertificate(KEY_ALIAS).getPublicKey();
+                      byte[] raw = new byte[65];
+                      raw[0] = 4;
+                      System.arraycopy(fixed32(publicKey.getW().getAffineX()), 0, raw, 1, 32);
+                      System.arraycopy(fixed32(publicKey.getW().getAffineY()), 0, raw, 33, 32);
+                      SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                      String deviceId = prefs.getString("device_id", null);
+                      if (deviceId == null) {
+                          deviceId = "jarvis-" + UUID.randomUUID().toString().replace("-", "");
+                          if (!prefs.edit().putString("device_id", deviceId).commit()) {
+                              throw new IllegalStateException("Could not persist device identity");
+                          }
+                      }
+                      JSObject result = new JSObject();
+                      result.put("deviceId", deviceId);
+                      result.put("publicKey", b64url(raw));
+                      call.resolve(result);
+                  } catch (Exception error) {
+                      call.reject("Android Keystore identity error: " + error.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void sign(PluginCall call) {
+                  try {
+                      String message = call.getString("message");
+                      if (message == null || message.length() < 1 || message.length() > 2048) {
+                          call.reject("Invalid signing message");
+                          return;
+                      }
+                      ensureKeyPair();
+                      KeyStore store = keyStore();
+                      Key key = store.getKey(KEY_ALIAS, null);
+                      if (key == null) throw new IllegalStateException("Device private key is unavailable");
+                      Signature signer = Signature.getInstance("SHA256withECDSA");
+                      signer.initSign((java.security.PrivateKey) key);
+                      signer.update(message.getBytes(StandardCharsets.UTF_8));
+                      byte[] signature = derToP1363(signer.sign());
+                      JSObject result = new JSObject();
+                      result.put("signature", b64url(signature));
+                      call.resolve(result);
+                  } catch (Exception error) {
+                      call.reject("Android Keystore signing error: " + error.getMessage());
+                  }
+              }
+          }
+          JAVA
+
+          python3 - <<'PY'
+          from pathlib import Path
+          main = Path("android/app/src/main/java/com/hemanth/jarvis/next/MainActivity.java")
+          source = main.read_text()
+          if "JarvisDeviceKeyPlugin" not in source:
+              source = source.replace(
+                  "package com.hemanth.jarvis.next;",
+                  "package com.hemanth.jarvis.next;\n\nimport android.os.Bundle;"
+              )
+              source = source.replace(
+                  "public class MainActivity extends BridgeActivity {",
+                  "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(JarvisDeviceKeyPlugin.class);\n        super.onCreate(savedInstanceState);\n    }"
+              )
+              main.write_text(source)
+          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in main.read_text():
+              raise SystemExit("Could not register JarvisDeviceKeyPlugin.")
+          print("Android Keystore P-256 plugin created and registered.")
+          PY
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          permissions = [
+            '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+            '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+            '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
+            '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />'
+          ]
+
+          for permission in permissions:
+              if permission not in content:
+                  content = content.replace("<application", permission + "\n    <application", 1)
+
+          queries = """    <queries>
+              <package android:name="com.whatsapp" />
+              <intent>
+                  <action android:name="android.intent.action.DIAL" />
+                  <data android:scheme="tel" />
+              </intent>
+              <intent>
+                  <action android:name="android.intent.action.VIEW" />
+                  <data android:scheme="tel" />
+              </intent>
+              <intent>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <data android:scheme="whatsapp" />
+              </intent>
+              <intent>
+                  <action android:name="android.intent.action.TTS_SERVICE" />
+              </intent>
+          </queries>
+          """
+
+          if "<queries>" not in content:
+              content = content.replace("<application", queries + "\n    <application", 1)
+
+          path.write_text(content)
+          print("Android permissions and WhatsApp queries configured.")
+
+          gradle = Path("android/app/build.gradle")
+          gradle_text = gradle.read_text()
+
+          signing_config = """    signingConfigs {
+                  release {
+                      storeFile file(System.getenv("JARVIS_KEYSTORE_FILE"))
+                      storePassword System.getenv("JARVIS_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("JARVIS_KEY_ALIAS")
+                      keyPassword System.getenv("JARVIS_KEY_PASSWORD")
+                  }
+              }
+
+          """
+
+          if "signingConfigs {" not in gradle_text:
+              marker = "    buildTypes {"
+              if marker in gradle_text:
+                  gradle_text = gradle_text.replace(marker, signing_config + marker, 1)
+              else:
+                  raise SystemExit("Could not locate Android buildTypes block in generated Gradle file.")
+
+          build_types_pos = gradle_text.find("buildTypes")
+          release_pos = gradle_text.find("release", build_types_pos)
+          if build_types_pos < 0 or release_pos < 0:
+              raise SystemExit("Could not locate buildTypes.release in generated Gradle file.")
+          brace_pos = gradle_text.find("{", release_pos)
+          if brace_pos < 0:
+              raise SystemExit("Could not locate opening brace for release build type.")
+          next_close = gradle_text.find("}", brace_pos)
+          next_open = gradle_text.find("{", brace_pos + 1)
+          if next_close < 0 or (next_open >= 0 and next_open < next_close):
+              raise SystemExit("Unexpected nested structure in release build type.")
+          body = gradle_text[brace_pos + 1:next_close]
+          if "signingConfig" not in body:
+              gradle_text = gradle_text[:brace_pos + 1] + "\n            signingConfig signingConfigs.release" + gradle_text[brace_pos + 1:]
+
+          gradle.write_text(gradle_text)
+          print("Release signing configuration added.")
+          PY
+
+      - name: Build APK with saved JARVIS signing key
+        env:
+          JARVIS_KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in JARVIS_KEYSTORE_BASE64 JARVIS_KEYSTORE_PASSWORD JARVIS_KEY_ALIAS JARVIS_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "ERROR: GitHub Actions secret $name is empty or unavailable."
+              exit 1
+            fi
+          done
+          echo "All four signing secrets are present."
+
+          if ! printf '%s' "$JARVIS_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/jarvis-signing.jks"; then
+            echo "ERROR: JARVIS_KEYSTORE_BASE64 is not valid Base64. Re-check the saved keystore encoding; do not change passwords."
+            exit 1
+          fi
+          if [ ! -s "$RUNNER_TEMP/jarvis-signing.jks" ]; then
+            echo "ERROR: Decoded keystore file is empty."
+            exit 1
+          fi
+          export JARVIS_KEYSTORE_FILE="$RUNNER_TEMP/jarvis-signing.jks"
+
+          echo "Checking aliases stored in the keystore (alias names are not passwords)..."
+          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD"; then
+            echo "ERROR: Keystore cannot be opened with the supplied store password."
+            exit 1
+          fi
+
+          DETECTED_ALIAS="$(keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" 2>/dev/null | awk -F', ' '/PrivateKeyEntry/ {print $1; exit}')"
+          if [ -z "$DETECTED_ALIAS" ]; then
+            echo "ERROR: Could not identify a PrivateKeyEntry alias in the keystore."
+            exit 1
+          fi
+          export JARVIS_KEY_ALIAS="$DETECTED_ALIAS"
+          if ! keytool -list -keystore "$JARVIS_KEYSTORE_FILE" -storepass "$JARVIS_KEYSTORE_PASSWORD" -alias "$JARVIS_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "ERROR: The detected private-key alias could not be opened."
+            exit 1
+          fi
+          echo "Single private-key alias detected and validated. Using it for APK signing."
+
+          cd android
+          chmod +x gradlew
+          for attempt in 1 2 3; do
+            echo "Gradle release build attempt $attempt of 3"
+            if ./gradlew assembleRelease --no-daemon; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Release build failed after 3 attempts."
+              exit 1
+            fi
+            echo "Build failed; waiting 60 seconds before retrying..."
+            sleep 60
+          done
+
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: Android apksigner was not found in the installed SDK build-tools."
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$APK"
+          echo "Release APK built and signature verification passed."
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-NEW-INSTALL-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
