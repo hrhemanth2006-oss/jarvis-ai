@@ -59,8 +59,8 @@ class JarvisWakeWordService : Service() {
     @Volatile private var liveRequested = false
     @Volatile private var liveRunning = false
     @Volatile private var liveMuted = false
-    private var liveClient: JarvisGeminiLiveClient? = null
-    private var liveListener: JarvisGeminiLiveClient.Listener? = null
+    @Volatile private var liveClient: JarvisGeminiLiveClient? = null
+    @Volatile private var liveListener: JarvisGeminiLiveClient.Listener? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private val reconnectHandler = Handler(Looper.getMainLooper())
@@ -400,7 +400,7 @@ class JarvisWakeWordService : Service() {
             return
         }
         val attempt = ++reconnectAttempts
-        val delayMs = minOf(30_000L, 1_000L shl (attempt - 1))
+        val delayMs = minOf(30_000L, 1_000L * (1 shl (attempt - 1)))
         setLiveStatus("live_reconnecting", "$reason · retry $attempt/$MAX_LIVE_RECONNECT_ATTEMPTS")
         reconnectHandler.postDelayed({
             reconnectScheduled.set(false)
