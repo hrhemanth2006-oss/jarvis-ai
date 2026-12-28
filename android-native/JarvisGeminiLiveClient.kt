@@ -225,6 +225,13 @@ internal class JarvisGeminiLiveClient(
             ?: false
     }
 
+    fun sendText(text: String): Boolean {
+        if (closed.get() || !setupReady.get() || text.isBlank() || text.length > 2000) return false
+        return socket?.send(
+            JSONObject().put("realtimeInput", JSONObject().put("text", text)).toString()
+        ) ?: false
+    }
+
     fun endAudioStream(): Boolean {
         if (closed.get() || !setupReady.get()) return false
         return socket?.send(JSONObject().put(
