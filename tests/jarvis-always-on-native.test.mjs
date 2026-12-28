@@ -332,9 +332,9 @@ test("native Live transcripts are aggregated in memory and flushed after an idle
 
 test("native transcript aggregation delegates to the lossless production fragment buffer", () => {
   const buffer = readFileSync(new URL("../android-native/JarvisTranscriptBuffer.java", import.meta.url), "utf8");
-  assert.match(memorySession, /JarvisTranscriptBuffer\.append\\(target, next, 12000\\)/);
-  assert.doesNotMatch(memorySession, /current\.endsWith\\(next\\)|regionMatches|next\.substring\\(overlap\\)/);
-  assert.match(buffer, /target\.append\\(fragment\\)/);
+  assert.match(memorySession, /JarvisTranscriptBuffer\.append\(target, next, 12000\)/);
+  assert.doesNotMatch(memorySession, /current\.endsWith\(next\)|regionMatches|next\.substring\(overlap\)/);
+  assert.match(buffer, /target\.append\(fragment\)/);
   assert.doesNotMatch(buffer, /endsWith|regionMatches|startsWith/);
 });
 
