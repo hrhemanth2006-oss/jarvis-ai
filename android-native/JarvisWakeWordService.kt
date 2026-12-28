@@ -448,6 +448,7 @@ class JarvisWakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        if (liveRunning || liveClient != null) sendLiveEvent("closed", "service_stopped")
         stopLiveSession()
         running = false
         try { audioRecord?.stop() } catch (_: Exception) {}
