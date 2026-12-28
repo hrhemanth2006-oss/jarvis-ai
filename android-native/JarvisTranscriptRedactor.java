@@ -16,7 +16,7 @@ final class JarvisTranscriptRedactor {
         Pattern.CASE_INSENSITIVE
     );
     private static final Pattern PROVIDER_KEY = Pattern.compile(
-        "\\b(?:AIza[0-9A-Za-z_-]{20,}|sk-(?:live|test)-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b"
+        "\\b(?:AIza[0-9A-Za-z_-]{20,}|sk_(?:live|test)_[A-Za-z0-9_-]{12,}|sk-(?:live|test)-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b"
     );
 
     private JarvisTranscriptRedactor() {}
