@@ -292,7 +292,7 @@ class JarvisWakeWordService : Service() {
                 override fun onClosed(code: Int, reason: String) {
                     if (!liveClosed.get()) {
                         setLiveStatus("live_disconnected", "Gemini Live disconnected")
-                        sendLiveEvent("closed", "$"+"code:"+ "reason")
+                        sendLiveEvent("closed", code.toString() + ":" + reason.take(100))
                     }
                 }
                 override fun onError(message: String) {
