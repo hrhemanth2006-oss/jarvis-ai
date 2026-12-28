@@ -10,7 +10,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.AudioAttributes
 import android.media.MediaRecorder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -35,6 +40,8 @@ class JarvisWakeWordService : Service() {
         private const val NOTIFICATION_ID = 7401
         private const val SAMPLE_RATE = 16000
         private const val KEYWORD = "hey jarvis"
+        private const val LIVE_WORKER_URL = "https://jarvis-ai-brain.hrhemanth2507.workers.dev/"
+        private const val LIVE_OUTPUT_RATE = 24000
     }
 
     @Volatile private var running = false
@@ -44,6 +51,14 @@ class JarvisWakeWordService : Service() {
     private var worker: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val lifecycleLock = Any()
+    @Volatile private var liveRequested = false
+    @Volatile private var liveRunning = false
+    private var liveClient: JarvisGeminiLiveClient? = null
+    private var liveRecorder: AudioRecord? = null
+    private var liveTrack: AudioTrack? = null
+    private var liveWorker: Thread? = null
+    private val liveClosed = AtomicBoolean(false)
+    private val livePlaybackExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "JarvisGeminiLivePlayback").apply { isDaemon = true } }
 
     override fun onCreate() {
         super.onCreate()
@@ -53,6 +68,7 @@ class JarvisWakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                stopLiveSession()
                 getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
                     .edit().putString("status", "stopped").putBoolean("enabled", false).apply()
                 stopSelf()
@@ -170,6 +186,7 @@ class JarvisWakeWordService : Service() {
             }
         } finally {
             synchronized(lifecycleLock) { releaseDetectorResources() }
+            if (liveRequested && !liveClosed.get()) startLiveSession()
         }
     }
 
@@ -188,10 +205,11 @@ class JarvisWakeWordService : Service() {
 
     private fun onWakeDetected(keyword: String) {
         running = false
-        Log.i(TAG, "Wake word detected: $keyword")
+        liveRequested = true
+        Log.i(TAG, "Wake word detected")
         broadcastStatus("wake_detected")
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .edit().putString("status", "wake_detected").putString("keyword", keyword).apply()
+            .edit().putString("status", "live_connecting").putBoolean("enabled", true).apply()
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val pendingIntent = launchIntent?.let {
             PendingIntent.getActivity(
@@ -211,7 +229,149 @@ class JarvisWakeWordService : Service() {
             .notify(NOTIFICATION_ID + 1, alert)
         // Keep this foreground service alive across the wake handoff. The audio loop
         // exits immediately and releases AudioRecord in processAudio's finally block.
-        updateNotification("Wake detected · Open JARVIS to talk")
+        updateNotification("Wake detected · Connecting to Gemini Live")
+    }
+
+
+    private fun startLiveSession() {
+        if (liveRunning || liveClosed.get()) return
+        try {
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JARVIS:GeminiLive").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            val inputMin = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            check(inputMin > 0) { "Gemini microphone buffer size is invalid" }
+            val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(inputMin * 2, SAMPLE_RATE))
+            check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Gemini microphone could not be initialized" }
+            val outputMin = AudioTrack.getMinBufferSize(LIVE_OUTPUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            check(outputMin > 0) { "Gemini speaker buffer size is invalid" }
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(LIVE_OUTPUT_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(maxOf(outputMin * 2, LIVE_OUTPUT_RATE))
+                .setTransferMode(AudioTrack.MODE_STREAM).build()
+            check(track.state == AudioTrack.STATE_INITIALIZED) { "Gemini speaker output could not be initialized" }
+            liveRecorder = recorder
+            liveTrack = track
+            liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, object : JarvisGeminiLiveClient.Listener {
+                override fun onConnecting() = setLiveStatus("live_connecting", "Connecting securely to Gemini Live")
+                override fun onReady() {
+                    setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
+                    liveClient?.sendText("The user just said Hey JARVIS. Greet them briefly in their language, then listen. You may speak now.")
+                }
+                override fun onInputTranscript(text: String) = sendLiveEvent("input_transcript", text)
+                override fun onOutputTranscript(text: String) = sendLiveEvent("output_transcript", text)
+                override fun onAudio(pcm16: ByteArray, sampleRate: Int) {
+                    if (liveClosed.get() || sampleRate != LIVE_OUTPUT_RATE || pcm16.isEmpty()) return
+                    val copy = pcm16.copyOf()
+                    livePlaybackExecutor.execute {
+                        try {
+                            val output = liveTrack
+                            if (!liveClosed.get() && output != null && output.state == AudioTrack.STATE_INITIALIZED) {
+                                var offset = 0
+                                while (offset < copy.size && !liveClosed.get()) {
+                                    val written = output.write(copy, offset, copy.size - offset, AudioTrack.WRITE_BLOCKING)
+                                    if (written <= 0) break
+                                    offset += written
+                                }
+                            }
+                        } catch (error: Exception) {
+                            if (!liveClosed.get()) Log.e(TAG, "Gemini speaker playback failed", error)
+                        } finally { copy.fill(0) }
+                    }
+                }
+                override fun onInterrupted() {
+                    try { liveTrack?.pause(); liveTrack?.flush(); liveTrack?.play() } catch (_: Exception) {}
+                    sendLiveEvent("interrupted", "")
+                }
+                override fun onClosed(code: Int, reason: String) {
+                    if (!liveClosed.get()) {
+                        setLiveStatus("live_disconnected", "Gemini Live disconnected")
+                        sendLiveEvent("closed", "$"+"code:"+ "reason")
+                    }
+                }
+                override fun onError(message: String) {
+                    if (!liveClosed.get()) {
+                        Log.e(TAG, "Gemini Live: $message")
+                        setLiveStatus("error", message)
+                        sendLiveEvent("error", message)
+                    }
+                }
+            })
+            recorder.startRecording()
+            track.play()
+            liveRunning = true
+            getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+                .putBoolean("enabled", true).putString("status", "live_connecting").apply()
+            updateNotification("Gemini Live active · Speak to JARVIS")
+            liveClient?.start()
+            liveWorker = thread(name = "JarvisGeminiLiveAudio", isDaemon = true) {
+                val samples = ShortArray(SAMPLE_RATE / 10)
+                try {
+                    while (liveRunning && !liveClosed.get() && !Thread.currentThread().isInterrupted) {
+                        val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
+                        if (count < 0) throw IllegalStateException("Gemini microphone read failed: $count")
+                        if (count == 0) continue
+                        val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+                        for (i in 0 until count) bytes.putShort(samples[i])
+                        val pcm = bytes.array()
+                        try { liveClient?.sendAudio(pcm) } finally {
+                            pcm.fill(0)
+                            samples.fill(0, 0, count)
+                        }
+                    }
+                } catch (error: Exception) {
+                    if (liveRunning && !liveClosed.get()) {
+                        Log.e(TAG, "Gemini audio capture failed", error)
+                        setLiveStatus("error", "Microphone capture failed")
+                    }
+                } finally { samples.fill(0) }
+            }
+            broadcastStatus("live_connecting")
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not start Gemini Live audio", error)
+            setLiveStatus("error", error.message ?: "Gemini Live audio could not start")
+            stopLiveSession()
+        }
+    }
+
+    private fun setLiveStatus(status: String, message: String) {
+        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+            .putString("status", status).putBoolean("enabled", status != "stopped" && status != "error").apply()
+        updateNotification(message.take(120))
+        broadcastStatus(status)
+    }
+
+    private fun sendLiveEvent(type: String, value: String) {
+        sendBroadcast(Intent("com.hemanth.jarvis.next.GEMINI_LIVE_EVENT").setPackage(packageName)
+            .putExtra("type", type).putExtra("value", value.take(4000)))
+    }
+
+    private fun stopLiveSession() {
+        liveClosed.set(true)
+        liveRunning = false
+        liveRequested = false
+        try { liveRecorder?.stop() } catch (_: Exception) {}
+        liveWorker?.interrupt()
+        if (liveWorker !== Thread.currentThread()) {
+            try { liveWorker?.join(1500) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
+        liveWorker = null
+        liveClient?.close()
+        liveClient = null
+        try { liveTrack?.pause(); liveTrack?.flush(); liveTrack?.stop() } catch (_: Exception) {}
+        liveTrack?.release()
+        liveTrack = null
+        liveRecorder?.release()
+        liveRecorder = null
+        livePlaybackExecutor.shutdownNow()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
     }
 
     private fun broadcastStatus(status: String) {
@@ -267,6 +427,7 @@ class JarvisWakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        stopLiveSession()
         running = false
         try { audioRecord?.stop() } catch (_: Exception) {}
         worker?.interrupt()
