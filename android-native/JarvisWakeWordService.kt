@@ -259,6 +259,9 @@ class JarvisWakeWordService : Service() {
             check(inputMin > 0) { "Gemini microphone buffer size is invalid" }
             val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(inputMin * 2, SAMPLE_RATE))
+            // Publish each resource immediately so the catch path can release it if a later
+            // initialization step fails (for example AudioTrack creation on a restricted device).
+            liveRecorder = recorder
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Gemini microphone could not be initialized" }
             if (AcousticEchoCanceler.isAvailable()) {
                 try { echoCanceler = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } }
@@ -277,9 +280,8 @@ class JarvisWakeWordService : Service() {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                 .setBufferSizeInBytes(maxOf(outputMin * 2, LIVE_OUTPUT_RATE))
                 .setTransferMode(AudioTrack.MODE_STREAM).build()
-            check(track.state == AudioTrack.STATE_INITIALIZED) { "Gemini speaker output could not be initialized" }
-            liveRecorder = recorder
             liveTrack = track
+            check(track.state == AudioTrack.STATE_INITIALIZED) { "Gemini speaker output could not be initialized" }
             val listener = object : JarvisGeminiLiveClient.Listener {
                 override fun onConnecting() = setLiveStatus("live_connecting", "Connecting securely to Gemini Live")
                 override fun onReady() {
