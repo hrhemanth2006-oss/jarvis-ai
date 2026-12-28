@@ -285,6 +285,8 @@ class JarvisWakeWordService : Service() {
             val listener = object : JarvisGeminiLiveClient.Listener {
                 override fun onConnecting() = setLiveStatus("live_connecting", "Connecting securely to Gemini Live")
                 override fun onReady() {
+                    // Count consecutive failures, not the lifetime reconnects of a healthy session.
+                    reconnectAttempts = 0
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
                     if (!hasGreetedInLiveSession) {
                         hasGreetedInLiveSession = true
