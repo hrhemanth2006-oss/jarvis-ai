@@ -192,6 +192,8 @@ test("native Gemini Live parses output PCM, transcripts and interruption events 
   assert.match(liveClient, /serverContent/);
   assert.match(liveClient, /inputTranscription/);
   assert.match(liveClient, /outputTranscription/);
+  assert.match(liveClient, /message\.optJSONObject\("inputTranscription"\)/);
+  assert.match(liveClient, /message\.optJSONObject\("outputTranscription"\)/);
   assert.match(liveClient, /onInterrupted/);
   assert.match(liveClient, /onAudio\(pcm, rate\)/);
   assert.match(liveClient, /pcm\.fill\(0\)/);
@@ -262,4 +264,20 @@ test("native Gemini Live supports proactive greeting through realtime text input
   assert.match(liveClient, /fun sendText\(text: String\)/);
   assert.match(liveClient, /put\("text", text\)/);
   assert.match(service, /The user just said Hey JARVIS/);
+});
+
+test("native microphone sends audioStreamEnd when its capture loop exits", () => {
+  assert.match(service, /if \(!liveClosed\.get\(\)\) liveClient\?\.endAudioStream\(\)/);
+  assert.match(liveClient, /fun endAudioStream\(\)/);
+});
+
+test("native Live stop command flushes the WebView transcript and closes the service", () => {
+  assert.match(service, /sendLiveEvent\("closed", "service_stopped"\)/);
+  assert.match(service, /command\.contains\("jarvis off"\)[\s\S]*stopSelf\(\)/);
+  assert.match(html, /type==="closed"\|\|type==="error"[\s\S]*flushLiveTranscriptTurn/);
+});
+
+test("native transcript bridge unregisters its broadcast receiver on plugin destruction", () => {
+  assert.match(plugin, /unregisterReceiver\(liveEventReceiver\)/);
+  assert.match(plugin, /super\.handleOnDestroy\(\)/);
 });
