@@ -8,6 +8,7 @@ on:
       - "jarvis-always-on.js"
       - "android-native/**"
       - "tests/jarvis-always-on-native.test.mjs"
+      - "tests/java/**"
       - ".github/workflows/native-wake-tests.yml"
 
 jobs:
