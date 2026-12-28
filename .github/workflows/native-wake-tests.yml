@@ -22,5 +22,17 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
       - name: Run native Always-On regression tests
         run: node --test tests/jarvis-always-on-native.test.mjs
+
+      - name: Run production Java transcript buffer tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/jarvis-transcript-tests"
+          javac -d "$RUNNER_TEMP/jarvis-transcript-tests" android-native/JarvisTranscriptBuffer.java tests/java/JarvisTranscriptBufferTest.java
+          java -cp "$RUNNER_TEMP/jarvis-transcript-tests" com.hemanth.jarvis.next.JarvisTranscriptBufferTest
