@@ -3,9 +3,7 @@ package com.hemanth.jarvis.next;
 import android.content.Context;
 import android.util.Log;
 import org.json.JSONObject;
-import java.io.BufferedWriter;
 import java.io.OutputStream;
-import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -35,17 +33,22 @@ final class JarvisMemorySession {
             iv == null || iv.length() < 12 || iv.length() > 32) {
             throw new IllegalArgumentException("Invalid native Memory session");
         }
+        epoch++;
         clearLocked();
+        disconnectActiveLocked();
         vaultId = id;
         bearerToken = token;
         wrappedDek = wrapped;
         wrapIv = iv;
-        epoch++;
     }
 
     static synchronized void clear() {
         epoch++;
         clearLocked();
+        disconnectActiveLocked();
+    }
+
+    private static void disconnectActiveLocked() {
         if (activeConnection != null) {
             activeConnection.disconnect();
             activeConnection = null;
@@ -109,7 +112,6 @@ final class JarvisMemorySession {
         }
         Thread upload = new Thread(() -> {
             HttpURLConnection connection = null;
-            byte[] unused = null;
             try {
                 String content = (user.isEmpty() ? "" : "YOU: " + user) +
                     (user.isEmpty() || assistant.isEmpty() ? "" : "\n") +
@@ -132,6 +134,11 @@ final class JarvisMemorySession {
                     if (epoch != capturedEpoch || !id.equals(vaultId) || !token.equals(bearerToken)) return;
                     connection = (HttpURLConnection) new URL(SAVE_URL).openConnection();
                     activeConnection = connection;
+                    if (epoch != capturedEpoch || !id.equals(vaultId) || !token.equals(bearerToken)) {
+                        connection.disconnect();
+                        if (activeConnection == connection) activeConnection = null;
+                        return;
+                    }
                 }
                 connection.setRequestMethod("POST");
                 connection.setConnectTimeout(8000);
