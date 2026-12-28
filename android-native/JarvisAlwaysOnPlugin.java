@@ -102,15 +102,17 @@ public class JarvisAlwaysOnPlugin extends Plugin {
 
     @PluginMethod
     public void getStatus(PluginCall call) {
-        String status = getContext()
-                .getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
-                .getString("status", "stopped");
-        String keyword = getContext()
-                .getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
-                .getString("keyword", "");
-        boolean enabled = getContext()
-                .getSharedPreferences("jarvis_always_on", android.content.Context.MODE_PRIVATE)
-                .getBoolean("enabled", false);
+        android.content.SharedPreferences preferences = getContext()
+                .getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE);
+        String status = preferences.getString("status", "stopped");
+        String keyword = preferences.getString("keyword", "");
+        boolean enabled = preferences.getBoolean("enabled", false);
+        int ownerPid = preferences.getInt("owner_pid", -1);
+        // Capacitor and the foreground service share one process. A PID mismatch
+        // proves that the persisted listening state belongs to a dead app process.
+        if (enabled && ownerPid > 0 && ownerPid != android.os.Process.myPid()) {
+            status = "stopped";
+        }
         JSObject result = new JSObject();
         result.put("status", status);
         result.put("keyword", keyword);
