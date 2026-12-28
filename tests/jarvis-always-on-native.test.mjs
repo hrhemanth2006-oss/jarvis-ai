@@ -468,3 +468,15 @@ test("a process killed during the startup window is distinguishable from an acti
   assert.match(status, /enabled && ownerPid > 0 && ownerPid != android\.os\.Process\.myPid\(\)/);
   assert.match(status, /status = "stopped"/);
 });
+
+test("vault lock disconnects every concurrent encrypted transcript upload", () => {
+  assert.match(memorySession, /Set<HttpURLConnection> activeConnections/);
+  assert.match(memorySession, /Collections\.newSetFromMap\(new IdentityHashMap<>\(\)\)/);
+  const clear = memorySession.slice(memorySession.indexOf("private static void disconnectActiveLocked"), memorySession.indexOf("private static void clearLocked"));
+  assert.match(clear, /for \(HttpURLConnection connection : activeConnections\)/);
+  assert.match(clear, /connection\.disconnect\(\)/);
+  assert.match(clear, /activeConnections\.clear\(\)/);
+  assert.match(memorySession, /activeConnections\.add\(connection\)/);
+  assert.match(memorySession, /activeConnections\.remove\(connection\)/);
+  assert.doesNotMatch(memorySession, /\bactiveConnection\b/);
+});
