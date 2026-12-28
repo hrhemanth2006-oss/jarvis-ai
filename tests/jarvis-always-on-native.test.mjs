@@ -77,7 +77,7 @@ test("clearing a wake event preserves Always-On enabled state during Gemini hand
 
 test("native foreground service survives wake detection and releases its detector microphone", () => {
   assert.match(service, /updateNotification\("Wake detected · Connecting to Gemini Live"\)/);
-  assert.match(service, /finally\s*\{\s*synchronized\(lifecycleLock\) \{ releaseDetectorResources\(\) \}\s*\}/);
+  assert.match(service, /finally\s*\{\s*synchronized\(lifecycleLock\) \{ releaseDetectorResources\(\) \}\s*if \(liveRequested && !liveClosed\.get\(\)\) startLiveSession\(\)/);
   const wakeHandler = service.slice(service.indexOf("private fun onWakeDetected"), service.indexOf("private fun broadcastStatus"));
   assert.doesNotMatch(wakeHandler, /stopSelf\(\)/);
   assert.match(service, /startLiveSession\(\)/);
