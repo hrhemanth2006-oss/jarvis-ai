@@ -53,6 +53,18 @@ test("microphone use is a declared foreground service with a visible stop action
   assert.match(service, /addAction\(android\.R\.drawable\.ic_media_pause, "Turn off"/);
 });
 
+test("microphone permission or device revocation errors stop listening and clear enabled state", () => {
+  assert.match(service, /if \(count < 0\)[\s\S]*AudioRecord\.read failed with code/);
+  const destroy = service.slice(service.indexOf("override fun onDestroy"), service.indexOf("override fun onBind"));
+  assert.match(destroy, /putBoolean\("enabled", false\)/);
+  assert.match(destroy, /savedStatus != "error"/);
+});
+
+test("wake-word service is intentionally non-sticky and does not claim automatic background restart", () => {
+  assert.match(service, /return START_NOT_STICKY/);
+  assert.doesNotMatch(service, /return START_STICKY/);
+});
+
 test("native bridge requests microphone permission before starting the service", () => {
   assert.match(plugin, /requestPermissionForAlias\("microphone"/);
   assert.match(plugin, /@PermissionCallback/);
