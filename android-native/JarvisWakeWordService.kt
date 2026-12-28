@@ -53,6 +53,7 @@ class JarvisWakeWordService : Service() {
     private val lifecycleLock = Any()
     @Volatile private var liveRequested = false
     @Volatile private var liveRunning = false
+    @Volatile private var liveMuted = false
     private var liveClient: JarvisGeminiLiveClient? = null
     private var liveRecorder: AudioRecord? = null
     private var liveTrack: AudioTrack? = null
@@ -264,10 +265,27 @@ class JarvisWakeWordService : Service() {
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
                     liveClient?.sendText("The user just said Hey JARVIS. Greet them briefly in their language, then listen. You may speak now.")
                 }
-                override fun onInputTranscript(text: String) = sendLiveEvent("input_transcript", text)
+                override fun onInputTranscript(text: String) {
+                    val command = text.lowercase()
+                    when {
+                        command.contains("jarvis off") || command.contains("ಜಾರ್ವಿಸ್ ಆಫ್") -> {
+                            setLiveStatus("stopped", "JARVIS is turning off")
+                            stopSelf()
+                        }
+                        command.contains("ಸುಮ್ಮನಿರು") -> {
+                            liveMuted = true
+                            liveClient?.sendText("The user asked you to be quiet. Stay silent but keep listening for the request to speak again.")
+                        }
+                        command.contains("ಮತ್ತೆ ಮಾತನಾಡು") -> {
+                            liveMuted = false
+                            liveClient?.sendText("The user asked you to speak again. Resume speaking naturally.")
+                        }
+                    }
+                    sendLiveEvent("input_transcript", text)
+                }
                 override fun onOutputTranscript(text: String) = sendLiveEvent("output_transcript", text)
                 override fun onAudio(pcm16: ByteArray, sampleRate: Int) {
-                    if (liveClosed.get() || sampleRate != LIVE_OUTPUT_RATE || pcm16.isEmpty()) return
+                    if (liveClosed.get() || liveMuted || sampleRate != LIVE_OUTPUT_RATE || pcm16.isEmpty()) return
                     val copy = pcm16.copyOf()
                     livePlaybackExecutor.execute {
                         try {
@@ -357,6 +375,7 @@ class JarvisWakeWordService : Service() {
     private fun stopLiveSession() {
         liveClosed.set(true)
         liveRunning = false
+        liveMuted = false
         liveRequested = false
         try { liveRecorder?.stop() } catch (_: Exception) {}
         liveWorker?.interrupt()
