@@ -76,29 +76,29 @@ jobs:
           app_gradle = Path("android/app/build.gradle")
           gradle_text = app_gradle.read_text()
           if "kotlin-android" not in gradle_text and "org.jetbrains.kotlin.android" not in gradle_text:
-              if re.search(r"plugins\\s*\\{", gradle_text):
+              if re.search(r"plugins\s*\{", gradle_text):
                   gradle_text = re.sub(
-                      r"(plugins\\s*\\{)",
-                      r"\\1\\n    id 'org.jetbrains.kotlin.android' version '2.0.21'",
+                      r"(plugins\s*\{)",
+                      r"\1\n    id 'org.jetbrains.kotlin.android' version '2.0.21'",
                       gradle_text,
                       count=1
                   )
               else:
                   root_build = Path("android/build.gradle")
                   root_text = root_build.read_text()
-                  buildscript_match = re.search(r"(buildscript\\s*\\{[\\s\\S]*?dependencies\\s*\\{)", root_text)
+                  buildscript_match = re.search(r"(buildscript\s*\{[\s\S]*?dependencies\s*\{)", root_text)
                   if not buildscript_match:
                       raise SystemExit("Could not locate root Gradle buildscript.dependencies for Kotlin plugin")
-                  root_text = root_text[:buildscript_match.end()] + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'" + root_text[buildscript_match.end():]
+                  root_text = root_text[:buildscript_match.end()] + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'" + root_text[buildscript_match.end():]
                   root_build.write_text(root_text)
                   app_marker = "apply plugin: 'com.android.application'"
                   if app_marker not in gradle_text:
                       raise SystemExit("Could not locate Android application plugin declaration")
-                  gradle_text = gradle_text.replace(app_marker, app_marker + "\\napply plugin: 'kotlin-android'", 1)
+                  gradle_text = gradle_text.replace(app_marker, app_marker + "\napply plugin: 'kotlin-android'", 1)
           if "com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5" not in gradle_text:
               gradle_text = re.sub(
-                  r"(dependencies\\s*\\{)",
-                  r"\\1\\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
+                  r"(dependencies\s*\{)",
+                  r"\1\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
                   gradle_text,
                   count=1
               )
