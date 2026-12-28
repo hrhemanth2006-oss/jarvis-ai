@@ -224,9 +224,9 @@ test("wake detection transitions the same microphone foreground service into nat
 
 test("Gemini Live initialization publishes recorder and track before later failure points so catch cleanup owns them", () => {
   const start = service.slice(service.indexOf("private fun startLiveSession"), service.indexOf("private fun scheduleLiveReconnect"));
-  assert.match(start, /liveRecorder = recorder[\\s\\S]*check\\(recorder\\.state/);
-  assert.match(start, /liveTrack = track[\\s\\S]*check\\(track\\.state/);
-  assert.doesNotMatch(start, /check\\(track\\.state[\\s\\S]*liveTrack = track/);
+  assert.match(start, /liveRecorder = recorder[\s\S]*check\(recorder\.state/);
+  assert.match(start, /liveTrack = track[\s\S]*check\(track\.state/);
+  assert.doesNotMatch(start, /check\(track\.state[\s\S]*liveTrack = track/);
 });
 
 test("native Gemini Live releases microphone, speaker, WebSocket, playback executor and wake lock", () => {
