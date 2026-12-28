@@ -8,6 +8,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 /** Process-memory-only bridge for encrypted voice transcripts. Never writes session material or plaintext to disk. */
 final class JarvisMemorySession {
@@ -22,7 +25,9 @@ final class JarvisMemorySession {
     private static final StringBuilder userText = new StringBuilder();
     private static final StringBuilder assistantText = new StringBuilder();
     private static long epoch;
-    private static HttpURLConnection activeConnection;
+    // Multiple debounce/stop flushes may overlap; locking must cancel every in-flight upload.
+    private static final Set<HttpURLConnection> activeConnections =
+        Collections.newSetFromMap(new IdentityHashMap<>());
 
     private JarvisMemorySession() {}
 
@@ -49,10 +54,10 @@ final class JarvisMemorySession {
     }
 
     private static void disconnectActiveLocked() {
-        if (activeConnection != null) {
-            activeConnection.disconnect();
-            activeConnection = null;
+        for (HttpURLConnection connection : activeConnections) {
+            try { connection.disconnect(); } catch (Exception ignored) {}
         }
+        activeConnections.clear();
     }
 
     private static void clearLocked() {
@@ -119,10 +124,10 @@ final class JarvisMemorySession {
                 synchronized (JarvisMemorySession.class) {
                     if (epoch != capturedEpoch || !id.equals(vaultId) || !token.equals(bearerToken)) return;
                     connection = (HttpURLConnection) new URL(SAVE_URL).openConnection();
-                    activeConnection = connection;
+                    activeConnections.add(connection);
                     if (epoch != capturedEpoch || !id.equals(vaultId) || !token.equals(bearerToken)) {
                         connection.disconnect();
-                        if (activeConnection == connection) activeConnection = null;
+                        activeConnections.remove(connection);
                         return;
                     }
                 }
@@ -148,7 +153,7 @@ final class JarvisMemorySession {
                 Log.w(TAG, "Encrypted voice transcript was not saved: " + error.getClass().getSimpleName());
             } finally {
                 synchronized (JarvisMemorySession.class) {
-                    if (activeConnection == connection) activeConnection = null;
+                    activeConnections.remove(connection);
                 }
                 if (connection != null) connection.disconnect();
             }
