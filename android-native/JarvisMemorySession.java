@@ -81,13 +81,20 @@ final class JarvisMemorySession {
         String next = redact(value.trim());
         if (next.isEmpty()) return;
         String current = target.toString();
-        if (current.equals(next) || current.endsWith(next) || current.startsWith(next)) return;
+        if (current.equals(next) || current.endsWith(next)) return;
         if (next.startsWith(current) && !current.isEmpty()) {
             target.setLength(0);
             target.append(next);
             return;
         }
-        target.append(target.length() == 0 ? "" : " ").append(next);
+        int overlap = Math.min(current.length(), next.length());
+        while (overlap > 0 && !current.regionMatches(current.length() - overlap, next, 0, overlap)) {
+            overlap--;
+        }
+        String addition = next.substring(overlap);
+        if (!addition.isEmpty()) {
+            target.append(target.length() == 0 || overlap > 0 ? "" : " ").append(addition);
+        }
         if (target.length() > 12000) target.setLength(12000);
     }
 
