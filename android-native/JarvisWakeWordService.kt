@@ -207,7 +207,7 @@ class JarvisWakeWordService : Service() {
         running = false
         liveRequested = true
         Log.i(TAG, "Wake word detected")
-        broadcastStatus("wake_detected")
+        broadcastStatus("live_connecting")
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
             .edit().putString("status", "live_connecting").putBoolean("enabled", true).apply()
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
@@ -220,7 +220,7 @@ class JarvisWakeWordService : Service() {
         val alert = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
             .setContentTitle("JARVIS heard you")
-            .setContentText("Tap to continue your Gemini conversation.")
+            .setContentText("JARVIS is starting your voice conversation.")
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -293,6 +293,7 @@ class JarvisWakeWordService : Service() {
                     if (!liveClosed.get()) {
                         setLiveStatus("live_disconnected", "Gemini Live disconnected")
                         sendLiveEvent("closed", code.toString() + ":" + reason.take(100))
+                        stopSelf()
                     }
                 }
                 override fun onError(message: String) {
@@ -300,6 +301,7 @@ class JarvisWakeWordService : Service() {
                         Log.e(TAG, "Gemini Live: $message")
                         setLiveStatus("error", message)
                         sendLiveEvent("error", message)
+                        stopSelf()
                     }
                 }
             })
