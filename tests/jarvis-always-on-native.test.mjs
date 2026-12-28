@@ -453,3 +453,18 @@ test("native status detects a process-death stale listening flag and exposes res
   assert.match(service, /putInt\("owner_pid", android\.os\.Process\.myPid\(\)\)/);
   assert.match(html, /state\.status==="stopped"&&state\.enabled&&wakeEnabled[\s\S]*startWakeWord\(\)/);
 });
+
+
+test("wake startup records the current process owner before Android schedules the service", () => {
+  const start = plugin.slice(plugin.indexOf("private void startService"), plugin.indexOf("@PluginMethod", plugin.indexOf("private void startService")));
+  assert.match(start, /putString\("status", "starting"\)\.putBoolean\("enabled", true\)[\s\S]*putInt\("owner_pid", android\.os\.Process\.myPid\(\)\)/);
+  assert.ok(start.indexOf("putInt(\"owner_pid\"") < start.indexOf("startForegroundService"));
+});
+
+test("a process killed during the startup window is distinguishable from an active startup", () => {
+  const status = plugin.slice(plugin.indexOf("public void getStatus"), plugin.indexOf("@PluginMethod", plugin.indexOf("public void getStatus") + 1));
+  assert.match(status, /boolean enabled = preferences\.getBoolean\("enabled", false\)/);
+  assert.match(status, /int ownerPid = preferences\.getInt\("owner_pid", -1\)/);
+  assert.match(status, /enabled && ownerPid > 0 && ownerPid != android\.os\.Process\.myPid\(\)/);
+  assert.match(status, /status = "stopped"/);
+});
