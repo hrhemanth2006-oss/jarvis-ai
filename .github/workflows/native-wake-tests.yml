@@ -37,3 +37,5 @@ jobs:
           mkdir -p "$RUNNER_TEMP/jarvis-transcript-tests"
           javac -d "$RUNNER_TEMP/jarvis-transcript-tests" android-native/JarvisTranscriptBuffer.java tests/java/JarvisTranscriptBufferTest.java
           java -cp "$RUNNER_TEMP/jarvis-transcript-tests" com.hemanth.jarvis.next.JarvisTranscriptBufferTest
+          javac -d "$RUNNER_TEMP/jarvis-transcript-tests" android-native/JarvisTranscriptRedactor.java tests/java/JarvisTranscriptRedactorTest.java
+          java -cp "$RUNNER_TEMP/jarvis-transcript-tests" com.hemanth.jarvis.next.JarvisTranscriptRedactorTest
