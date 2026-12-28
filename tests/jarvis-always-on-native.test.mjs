@@ -445,3 +445,11 @@ test("turning Always-On off invalidates any in-flight start so it cannot re-enab
   assert.match(html, /if\(startEpoch!==wakeTransitionEpoch\)[\s\S]*JarvisAlwaysOn\.stop\(\)/);
   assert.match(html, /async function toggleWakeWord\(\)\{\s*const btn=document\.getElementById\("wake"\);\s*wakeTransitionEpoch\+\+/);
 });
+
+test("native status detects a process-death stale listening flag and exposes restartable stopped state", () => {
+  assert.match(plugin, /getInt\("owner_pid", -1\)/);
+  assert.match(plugin, /ownerPid != android\.os\.Process\.myPid\(\)/);
+  assert.match(plugin, /if \(enabled && ownerPid > 0[\s\S]*status = "stopped"/);
+  assert.match(service, /putInt\("owner_pid", android\.os\.Process\.myPid\(\)\)/);
+  assert.match(html, /state\.status==="stopped"&&state\.enabled&&wakeEnabled[\s\S]*startWakeWord\(\)/);
+});
