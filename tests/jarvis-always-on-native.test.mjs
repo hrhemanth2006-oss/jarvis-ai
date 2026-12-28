@@ -110,10 +110,10 @@ test("service shutdown performs one running-state transition and joins before na
 test("wake detector startup rolls back partial native resources after initialization failure", () => {
   const startCommand = service.slice(service.indexOf("override fun onStartCommand"), service.indexOf("private fun startForegroundCompat"));
   const detector = service.slice(service.indexOf("private fun startDetector"), service.indexOf("private fun processAudio"));
-  assert.match(startCommand, /running = false[\\s\\S]*worker\\?\\.interrupt\\(\\)[\\s\\S]*releaseDetectorResources\\(\\)[\\s\\S]*stopSelf\\(\\)/);
-  assert.match(detector, /audioRecord = recorder[\\s\\S]*check\\(recorder\\.state/);
+  assert.match(startCommand, /running = false[\s\S]*worker\?\.interrupt\(\)[\s\S]*releaseDetectorResources\(\)[\s\S]*stopSelf\(\)/);
+  assert.match(detector, /audioRecord = recorder[\s\S]*check\(recorder\.state/);
   assert.match(detector, /spotter = KeywordSpotter/);
-  assert.match(detector, /stream = requireNotNull\\(spotter\\)\\.createStream/);
+  assert.match(detector, /stream = requireNotNull\(spotter\)\.createStream/);
 });
 
 test("detector cleanup releases recorder, KWS stream, spotter, and partial wake lock", () => {
