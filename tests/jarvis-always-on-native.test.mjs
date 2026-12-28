@@ -355,3 +355,9 @@ test("replacing an unlocked Memory session cancels any upload using the previous
   assert.match(set, /disconnectActiveLocked\(\)/);
   assert.match(memorySession, /private static void disconnectActiveLocked\(\)[\s\S]*activeConnection\.disconnect\(\)/);
 });
+
+
+test("native Memory timestamps use actual UTC instants rather than local time mislabeled as UTC", () => {
+  assert.match(memorySession, /startedAt = java\.time\.Instant\.now\(\)\.toString\(\)/);
+  assert.doesNotMatch(memorySession, /SimpleDateFormat/);
+});
