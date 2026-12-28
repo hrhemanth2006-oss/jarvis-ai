@@ -1793,31 +1793,49 @@ function stopLive(){
  updateButtons();
  if(wakeEnabled)window.setTimeout(startWakeWord,1000);
 }
+let wakeStartPromise=null;
+let wakeTransitionEpoch=0;
+let wakeStatusCheckInProgress=false;
+let wakeHandoffInProgress=false;
+
 async function startWakeWord(){
  if(!wakeEnabled||liveActive)return;
- if(!window.JarvisAlwaysOn){
-  wakeEnabled=false;
-  const btn=document.getElementById("wake");
-  btn.textContent="HEY JARVIS: OFF";
-  setStatus("NATIVE WAKE SERVICE UNAVAILABLE · ANDROID APK REQUIRED");
-  return;
- }
- try{
-  const result=await window.JarvisAlwaysOn.start();
-  wakeEnabled=true;
-  try{localStorage.setItem("jarvis_always_on_enabled","true");}catch(_){}
-  document.getElementById("wake").textContent="HEY JARVIS: ON";
-  setStatus(result.status==="starting"?"STARTING OFFLINE HEY JARVIS DETECTOR":"LISTENING LOCALLY FOR HEY JARVIS");
- }catch(error){
-  wakeEnabled=false;
-  try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
-  document.getElementById("wake").textContent="HEY JARVIS: OFF";
-  setStatus("ALWAYS-ON ERROR · "+String(error?.message||error).slice(0,100));
- }
+ if(wakeStartPromise)return wakeStartPromise;
+ const startEpoch=wakeTransitionEpoch;
+ const startTask=(async()=>{
+  if(!window.JarvisAlwaysOn){
+   wakeEnabled=false;
+   const btn=document.getElementById("wake");
+   btn.textContent="HEY JARVIS: OFF";
+   setStatus("NATIVE WAKE SERVICE UNAVAILABLE · ANDROID APK REQUIRED");
+   return;
+  }
+  try{
+   const result=await window.JarvisAlwaysOn.start();
+   if(startEpoch!==wakeTransitionEpoch){
+    await window.JarvisAlwaysOn.stop();
+    if(wakeEnabled)queueMicrotask(()=>void startWakeWord());
+    return;
+   }
+   wakeEnabled=true;
+   try{localStorage.setItem("jarvis_always_on_enabled","true");}catch(_){}
+   document.getElementById("wake").textContent="HEY JARVIS: ON";
+   setStatus(result.status==="starting"?"STARTING OFFLINE HEY JARVIS DETECTOR":"LISTENING LOCALLY FOR HEY JARVIS");
+  }catch(error){
+   if(startEpoch!==wakeTransitionEpoch)return;
+   wakeEnabled=false;
+   try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
+   document.getElementById("wake").textContent="HEY JARVIS: OFF";
+   setStatus("ALWAYS-ON ERROR · "+String(error?.message||error).slice(0,100));
+  }
+ })();
+ wakeStartPromise=startTask;
+ try{await startTask;}finally{if(wakeStartPromise===startTask)wakeStartPromise=null;}
 }
 
 async function toggleWakeWord(){
  const btn=document.getElementById("wake");
+ wakeTransitionEpoch++;
  if(wakeEnabled){
   wakeEnabled=false;
   try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
@@ -1831,18 +1849,25 @@ async function toggleWakeWord(){
 }
 
 async function checkNativeWakeHandoff(){
- if(!wakeEnabled||liveActive||document.visibilityState!=="visible"||!window.JarvisAlwaysOn)return;
+ if(wakeStatusCheckInProgress||!wakeEnabled||liveActive||document.visibilityState!=="visible"||!window.JarvisAlwaysOn)return;
+ wakeStatusCheckInProgress=true;
  try{
   const state=await window.JarvisAlwaysOn.getStatus();
   if(state.status==="live_connecting"||state.status==="live_ready"){
    nativeLiveActive=true;
    setStatus(state.status==="live_ready"?"JARVIS LIVE · NATIVE AUDIO":"JARVIS CONNECTING TO GEMINI");
-  }else if(state.status==="wake_detected"){
-   await window.JarvisAlwaysOn.clearWakeDetected();
-   setStatus("HEY JARVIS DETECTED · CONNECTING TO GEMINI");
-   await startLive();
+  }else if(state.status==="wake_detected"&&!wakeHandoffInProgress){
+   wakeHandoffInProgress=true;
+   try{
+    await window.JarvisAlwaysOn.clearWakeDetected();
+    setStatus("HEY JARVIS DETECTED · CONNECTING TO GEMINI");
+    await startLive();
+   }finally{
+    wakeHandoffInProgress=false;
+   }
   }else if(state.status==="error"||(state.enabled===false&&state.status==="stopped"&&wakeEnabled)){
    wakeEnabled=false;
+   wakeTransitionEpoch++;
    try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
    document.getElementById("wake").textContent="HEY JARVIS: OFF";
    setStatus("WAKE SERVICE ERROR · CHECK MICROPHONE");
@@ -1851,6 +1876,8 @@ async function checkNativeWakeHandoff(){
   }
  }catch(error){
   console.warn("Native wake status check failed:",error);
+ }finally{
+  wakeStatusCheckInProgress=false;
  }
 }
 
