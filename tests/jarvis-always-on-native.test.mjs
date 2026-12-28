@@ -330,6 +330,12 @@ test("native Live transcripts are aggregated in memory and flushed after an idle
   assert.match(service, /JarvisMemorySession\.flush\(applicationContext\)/);
 });
 
+test("native transcript aggregation merges overlapping chunks without discarding legitimate shorter repeated phrases", () => {
+  assert.match(memorySession, /current\.regionMatches\(current\.length\(\) - overlap, next, 0, overlap\)/);
+  assert.match(memorySession, /String addition = next\.substring\(overlap\)/);
+  assert.doesNotMatch(memorySession, /current\.startsWith\(next\)/);
+});
+
 test("background transcript upload encrypts locally before HTTPS Worker upload", () => {
   assert.match(memorySession, /JarvisVaultCrypto\.encryptTranscript\(wrapped, iv, record\.toString\(\)\)/);
   assert.match(memorySession, /https:\/\/jarvis-ai-brain\.hrhemanth2507\.workers\.dev\/memory\/items\/save/);
