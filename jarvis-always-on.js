@@ -5,3 +5,7 @@ window.JarvisAlwaysOn = JarvisAlwaysOn;
 
 const JarvisVaultBridge = registerPlugin("JarvisVaultBridge");
 window.JarvisVaultBridge = JarvisVaultBridge;
+
+JarvisAlwaysOn.addListener("liveEvent", event => {
+  window.dispatchEvent(new CustomEvent("jarvis-native-live-event", { detail: event }));
+});
