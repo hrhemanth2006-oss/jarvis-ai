@@ -1,0 +1,154 @@
+name: Validate JARVIS Android Native Compilation
+
+on:
+  push:
+    paths:
+      - "android-native/**"
+      - "jarvis-always-on.js"
+      - "tests/jarvis-always-on-native.test.mjs"
+      - ".github/workflows/native-android-compile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run source regression tests
+        run: node --test tests/jarvis-always-on-native.test.mjs
+
+      - name: Generate Capacitor Android project
+        run: |
+          set -euo pipefail
+          mkdir -p www
+          cp index.html www/
+          cp memory-intelligence.mjs conversation-memory.mjs www/
+          cp jarvis-always-on.js www/
+          sed -i 's|</body>|<script src="jarvis-always-on.js"></script></body>|' www/index.html
+          npm init -y
+          npm install @capacitor/core @capacitor/android
+          npm install -D @capacitor/cli
+          npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Add native source files and compile-only dependencies
+        run: |
+          set -euo pipefail
+          APP_DIR=android/app/src/main/java/com/hemanth/jarvis/next
+          mkdir -p "$APP_DIR"
+          cp android-native/JarvisWakeWordService.kt "$APP_DIR/"
+          cp android-native/JarvisGeminiLiveClient.kt "$APP_DIR/"
+          cp android-native/JarvisAlwaysOnPlugin.java "$APP_DIR/"
+          cp android-native/JarvisVaultCrypto.java "$APP_DIR/"
+          cp android-native/JarvisVaultBridgePlugin.java "$APP_DIR/"
+          cp android-native/JarvisMemorySession.java "$APP_DIR/"
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          app = Path("android/app/build.gradle")
+          text = app.read_text()
+          if "org.jetbrains.kotlin.android" not in text and "kotlin-android" not in text:
+              text = re.sub(
+                  r"(plugins\\s*\\{)",
+                  r"\\1\\n    id 'org.jetbrains.kotlin.android' version '2.0.21'",
+                  text,
+                  count=1
+              )
+          if "sherpa-onnx:v1.13.5" not in text:
+              text = re.sub(
+                  r"(dependencies\\s*\\{)",
+                  r"\\1\\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
+                  text,
+                  count=1
+              )
+          if "org.jetbrains.kotlin.android" not in text and "kotlin-android" not in text:
+              raise SystemExit("Kotlin Android Gradle plugin was not configured")
+          if "sherpa-onnx:v1.13.5" not in text or "okhttp:4.12.0" not in text:
+              raise SystemExit("Native Android dependencies were not configured")
+          app.write_text(text)
+
+          settings = Path("android/settings.gradle")
+          settings_text = settings.read_text()
+          if "https://jitpack.io" not in settings_text:
+              match = re.search(r"(dependencyResolutionManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)", settings_text)
+              if match:
+                  settings_text = settings_text[:match.end()] + "\\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
+                  settings.write_text(settings_text)
+              else:
+                  raise SystemExit("Could not add JitPack to dependency repositories")
+
+          main = Path("android/app/src/main/java/com/hemanth/jarvis/next/MainActivity.java")
+          source = main.read_text()
+          source = source.replace(
+              "package com.hemanth.jarvis.next;",
+              "package com.hemanth.jarvis.next;\\n\\nimport android.os.Bundle;"
+          )
+          source = source.replace(
+              "public class MainActivity extends BridgeActivity {",
+              """public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(JarvisAlwaysOnPlugin.class);
+                  registerPlugin(JarvisVaultBridgePlugin.class);
+                  super.onCreate(savedInstanceState);
+              }"""
+          )
+          main.write_text(source)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />',
+              '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '    <uses-permission android:name="android.permission.INTERNET" />'
+          ]
+          for permission in permissions:
+              if permission not in xml:
+                  xml = xml.replace("<application", permission + "\\n    <application", 1)
+          service = """        <service
+                  android:name=".JarvisWakeWordService"
+                  android:enabled="true"
+                  android:exported="false"
+                  android:foregroundServiceType="microphone"
+                  android:stopWithTask="false" />"""
+          if "JarvisWakeWordService" not in xml:
+              xml = xml.replace("</application>", service + "\\n    </application>", 1)
+          manifest.write_text(xml)
+          PY
+
+      - name: Compile Java and Kotlin sources without packaging an APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:compileDebugJavaWithJavac :app:compileDebugKotlin --no-daemon
