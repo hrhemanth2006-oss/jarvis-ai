@@ -65,6 +65,13 @@ test("wake-word service is intentionally non-sticky and does not claim automatic
   assert.doesNotMatch(service, /return START_STICKY/);
 });
 
+test("native bridge publishes starting state before Android schedules the foreground service", () => {
+  const start = plugin.slice(plugin.indexOf("private void startService"), plugin.indexOf("@PluginMethod", plugin.indexOf("private void startService")));
+  assert.match(start, /putString\("status", "starting"\)\.putBoolean\("enabled", true\)/);
+  assert.ok(start.indexOf("putString") < start.indexOf("startForegroundService"));
+  assert.match(start, /catch \(RuntimeException error\)[\s\S]*putString\("status", "error"\)[\s\S]*putBoolean\("enabled", false\)/);
+});
+
 test("native bridge requests microphone permission before starting the service", () => {
   assert.match(plugin, /requestPermissionForAlias\("microphone"/);
   assert.match(plugin, /@PermissionCallback/);
