@@ -891,6 +891,7 @@ let micStream = null;
 let micSource = null;
 let processor = null;
 let liveActive = false;
+let nativeLiveActive = false;
 let micMuted = false;
 let setupReady = false;
 let nextPlayTime = 0;
@@ -918,7 +919,7 @@ function mergeLiveTranscript(existing, incoming) {
 }
 function collectLiveTranscript(role,value) {
  const text=String(value||"").trim();
- if(!text||!liveActive)return;
+ if(!text||(!liveActive&&!nativeLiveActive))return;
  if(!liveTranscriptTurn.turnId){
   liveTranscriptTurn.turnId=crypto.randomUUID?crypto.randomUUID():"voice-"+Date.now()+"-"+Math.random().toString(16).slice(2);
   liveTranscriptTurn.startedAt=new Date().toISOString();
@@ -936,6 +937,19 @@ async function flushLiveTranscriptTurn() {
  }
  await window.jarvisSaveConversationTurn({source:"voice",turnId:pending.turnId,startedAt:pending.startedAt,userText:pending.userText,assistantText:pending.assistantText});
 }
+window.addEventListener("jarvis-native-live-event",event=>{
+ const detail=event.detail||{},type=String(detail.type||""),value=String(detail.value||"");
+ if(type==="input_transcript"){
+  nativeLiveActive=true;
+  collectLiveTranscript("user",value);
+ }else if(type==="output_transcript"){
+  nativeLiveActive=true;
+  collectLiveTranscript("assistant",value);
+ }else if(type==="closed"||type==="error"){
+  nativeLiveActive=false;
+  void flushLiveTranscriptTurn().catch(error=>console.warn("Native voice transcript save failed:",error));
+ }
+});
 async function saveChatTranscriptTurn(userText,assistantText) {
  if(typeof window.jarvisSaveConversationTurn!=="function")return;
  try{
@@ -1820,7 +1834,10 @@ async function checkNativeWakeHandoff(){
  if(!wakeEnabled||liveActive||document.visibilityState!=="visible"||!window.JarvisAlwaysOn)return;
  try{
   const state=await window.JarvisAlwaysOn.getStatus();
-  if(state.status==="wake_detected"){
+  if(state.status==="live_connecting"||state.status==="live_ready"){
+   nativeLiveActive=true;
+   setStatus(state.status==="live_ready"?"JARVIS LIVE · NATIVE AUDIO":"JARVIS CONNECTING TO GEMINI");
+  }else if(state.status==="wake_detected"){
    await window.JarvisAlwaysOn.clearWakeDetected();
    setStatus("HEY JARVIS DETECTED · CONNECTING TO GEMINI");
    await startLive();
