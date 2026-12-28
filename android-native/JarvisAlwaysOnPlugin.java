@@ -83,7 +83,8 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         // This prevents a stale stopped/disabled poll from cancelling the WebView switch.
         android.content.SharedPreferences preferences = getContext()
                 .getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE);
-        preferences.edit().putString("status", "starting").putBoolean("enabled", true).apply();
+        preferences.edit().putString("status", "starting").putBoolean("enabled", true)
+                .putInt("owner_pid", android.os.Process.myPid()).apply();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ContextCompat.startForegroundService(getContext(), intent);
