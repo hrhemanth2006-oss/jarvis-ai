@@ -79,6 +79,11 @@ public class JarvisAlwaysOnPlugin extends Plugin {
     private void startService(PluginCall call) {
         Intent intent = new Intent(getContext(), JarvisWakeWordService.class);
         intent.setAction(JarvisWakeWordService.ACTION_START);
+        // Publish the requested transition before Android schedules onStartCommand.
+        // This prevents a stale stopped/disabled poll from cancelling the WebView switch.
+        android.content.SharedPreferences preferences = getContext()
+                .getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE);
+        preferences.edit().putString("status", "starting").putBoolean("enabled", true).apply();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ContextCompat.startForegroundService(getContext(), intent);
@@ -90,6 +95,7 @@ public class JarvisAlwaysOnPlugin extends Plugin {
             result.put("status", "starting");
             call.resolve(result);
         } catch (RuntimeException error) {
+            preferences.edit().putString("status", "error").putBoolean("enabled", false).apply();
             call.reject("Android blocked the microphone foreground service: " + error.getMessage());
         }
     }
