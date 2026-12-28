@@ -106,6 +106,17 @@ jobs:
               raise SystemExit("Could not add Kotlin plugin and native Android dependencies")
           app_gradle.write_text(gradle_text)
 
+          # Capacitor's generated root build declares project repositories,
+          # which take precedence over settings repositories in this project.
+          root_build = Path("android/build.gradle")
+          root_text = root_build.read_text()
+          if "https://jitpack.io" not in root_text:
+              repo_match = re.search(r"(allprojects\\s*\\{\\s*repositories\\s*\\{)", root_text)
+              if not repo_match:
+                  raise SystemExit("Could not locate allprojects.repositories in root build.gradle")
+              root_text = root_text[:repo_match.end()] + "\\n        maven { url 'https://jitpack.io' }" + root_text[repo_match.end():]
+              root_build.write_text(root_text)
+
           settings = Path("android/settings.gradle")
           settings_text = settings.read_text()
           if "https://jitpack.io" not in settings_text:
