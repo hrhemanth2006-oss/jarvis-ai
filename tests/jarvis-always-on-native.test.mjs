@@ -316,9 +316,9 @@ test("native background Memory session keeps only wrapped DEK and bearer token i
 });
 
 test("native Memory bridge activates only after an unlocked vault and clears on vault lock", () => {
-  assert.match(vaultPlugin, /setMemorySession\\(PluginCall call\\)/);
-  assert.match(vaultPlugin, /JarvisMemorySession\\.set\\(vaultId, token, wrappedDek, wrapIv\\)/);
-  assert.match(vaultPlugin, /clearMemorySession\\(PluginCall call\\)/);
+  assert.match(vaultPlugin, /setMemorySession\(PluginCall call\)/);
+  assert.match(vaultPlugin, /JarvisMemorySession\.set\(vaultId, token, wrappedDek, wrapIv\)/);
+  assert.match(vaultPlugin, /clearMemorySession\(PluginCall call\)/);
   assert.match(html, /clearMemorySession\)void window\.JarvisVaultBridge\.clearMemorySession/);
   assert.match(html, /setMemorySession\(\{vaultId,sessionToken:auth\.token/);
 });
