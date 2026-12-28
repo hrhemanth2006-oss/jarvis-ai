@@ -293,7 +293,7 @@ test("native Gemini Live enables available echo cancellation and noise suppressi
 
 test("native Gemini Live reconnect uses bounded exponential backoff and cancels retries on stop", () => {
   assert.match(service, /MAX_LIVE_RECONNECT_ATTEMPTS = 5/);
-  assert.match(service, /1_000L shl \(attempt - 1\)/);
+  assert.match(service, /1_000L \* \(1 shl \(attempt - 1\)\)/);
   assert.match(service, /reconnectHandler\.postDelayed/);
   assert.match(service, /reconnectHandler\.removeCallbacksAndMessages\(null\)/);
   assert.match(service, /reconnectScheduled\.compareAndSet\(false, true\)/);
