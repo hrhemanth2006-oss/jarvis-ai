@@ -161,6 +161,11 @@ internal class JarvisGeminiLiveClient(
                     listener.onReady()
                     return
                 }
+                if (message.has("goAway")) {
+                    setupReady.set(false)
+                    listener.onClosed(1012, "Gemini Live requested session renewal")
+                    return
+                }
                 val serverContent = message.optJSONObject("serverContent")
                 if (serverContent != null) {
                     if (serverContent.optBoolean("interrupted", false)) {
