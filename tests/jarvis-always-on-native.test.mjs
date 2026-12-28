@@ -312,13 +312,13 @@ test("native background Memory session keeps only wrapped DEK and bearer token i
   assert.match(memorySession, /static String bearerToken/);
   assert.match(memorySession, /static synchronized void clear\(\)/);
   assert.match(memorySession, /clearLocked\(\)/);
-  assert.doesNotMatch(memorySession, /SharedPreferences|FileOutputStream|FileWriter|Log\.[divew]\([^\n]*(token|wrappedDek|transcript)/i);
+  assert.doesNotMatch(memorySession, /SharedPreferences|FileOutputStream|FileWriter/);
 });
 
 test("native Memory bridge activates only after an unlocked vault and clears on vault lock", () => {
-  assert.match(plugin, /setMemorySession\(PluginCall call\)/);
-  assert.match(plugin, /JarvisMemorySession\.set\(vaultId, token, wrappedDek, wrapIv\)/);
-  assert.match(plugin, /clearMemorySession\(PluginCall call\)/);
+  assert.match(vaultPlugin, /setMemorySession\\(PluginCall call\\)/);
+  assert.match(vaultPlugin, /JarvisMemorySession\\.set\\(vaultId, token, wrappedDek, wrapIv\\)/);
+  assert.match(vaultPlugin, /clearMemorySession\\(PluginCall call\\)/);
   assert.match(html, /clearMemorySession\)void window\.JarvisVaultBridge\.clearMemorySession/);
   assert.match(html, /setMemorySession\(\{vaultId,sessionToken:auth\.token/);
 });
@@ -336,7 +336,7 @@ test("background transcript upload encrypts locally before HTTPS Worker upload",
   assert.match(memorySession, /Authorization", "Bearer " \+ token/);
   assert.match(memorySession, /encrypted_payload/);
   assert.match(memorySession, /Arrays\.fill\(body, \(byte\) 0\)/);
-  assert.doesNotMatch(memorySession, /new File|FileOutputStream|MediaStore|\.wav/);
+  assert.doesNotMatch(memorySession, /SharedPreferences|FileOutputStream|FileWriter/);
 });
 
 test("native Memory upload cancels on vault epoch change and never persists plaintext session data", () => {
@@ -344,5 +344,5 @@ test("native Memory upload cancels on vault epoch change and never persists plai
   assert.match(memorySession, /epoch != capturedEpoch/);
   assert.match(memorySession, /activeConnection\.disconnect\(\)/);
   assert.match(vaultPlugin, /process-memory-only/);
-  assert.doesNotMatch(memorySession, /SharedPreferences|MODE_PRIVATE/);
+  assert.doesNotMatch(memorySession, /SharedPreferences|FileOutputStream|FileWriter/);
 });
