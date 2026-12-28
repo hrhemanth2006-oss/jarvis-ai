@@ -136,6 +136,7 @@ jobs:
           test -s "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
           rm -rf "$MODEL_DIR/test_wavs"
           rm -f "$MODEL_DIR"/*.int8.onnx "$MODEL_DIR"/README.md "$MODEL_DIR"/bpe.model "$MODEL_DIR"/keywords_raw.txt
+          mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
           cp android-native/JarvisWakeWordService.kt android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisAlwaysOnPlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisVaultCrypto.java android/app/src/main/java/com/hemanth/jarvis/next/
@@ -143,8 +144,8 @@ jobs:
           cp android-native/JarvisMemorySession.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisTranscriptBuffer.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisGeminiLiveClient.kt android/app/src/main/java/com/hemanth/jarvis/next/
-
-          mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
+          test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisMemorySession.java
+          test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisTranscriptBuffer.java
           cat > android/app/src/main/java/com/hemanth/jarvis/next/JarvisDeviceKeyPlugin.java <<'JAVA'
           package com.hemanth.jarvis.next;
 
