@@ -13,11 +13,15 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.AudioAttributes
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -42,6 +46,7 @@ class JarvisWakeWordService : Service() {
         private const val KEYWORD = "hey jarvis"
         private const val LIVE_WORKER_URL = "https://jarvis-ai-brain.hrhemanth2507.workers.dev/"
         private const val LIVE_OUTPUT_RATE = 24000
+        private const val MAX_LIVE_RECONNECT_ATTEMPTS = 5
     }
 
     @Volatile private var running = false
@@ -55,6 +60,13 @@ class JarvisWakeWordService : Service() {
     @Volatile private var liveRunning = false
     @Volatile private var liveMuted = false
     private var liveClient: JarvisGeminiLiveClient? = null
+    private var liveListener: JarvisGeminiLiveClient.Listener? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private val reconnectScheduled = AtomicBoolean(false)
+    private var reconnectAttempts = 0
+    private var hasGreetedInLiveSession = false
     private var liveRecorder: AudioRecord? = null
     private var liveTrack: AudioTrack? = null
     private var liveWorker: Thread? = null
@@ -248,6 +260,14 @@ class JarvisWakeWordService : Service() {
             val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(inputMin * 2, SAMPLE_RATE))
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Gemini microphone could not be initialized" }
+            if (AcousticEchoCanceler.isAvailable()) {
+                try { echoCanceler = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } }
+                catch (error: Exception) { Log.w(TAG, "Acoustic echo cancellation is unavailable for this audio session", error) }
+            }
+            if (NoiseSuppressor.isAvailable()) {
+                try { noiseSuppressor = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } }
+                catch (error: Exception) { Log.w(TAG, "Noise suppression is unavailable for this audio session", error) }
+            }
             val outputMin = AudioTrack.getMinBufferSize(LIVE_OUTPUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
             check(outputMin > 0) { "Gemini speaker buffer size is invalid" }
             val track = AudioTrack.Builder()
@@ -260,11 +280,16 @@ class JarvisWakeWordService : Service() {
             check(track.state == AudioTrack.STATE_INITIALIZED) { "Gemini speaker output could not be initialized" }
             liveRecorder = recorder
             liveTrack = track
-            liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, object : JarvisGeminiLiveClient.Listener {
+            val listener = object : JarvisGeminiLiveClient.Listener {
                 override fun onConnecting() = setLiveStatus("live_connecting", "Connecting securely to Gemini Live")
                 override fun onReady() {
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
-                    liveClient?.sendText("The user just said Hey JARVIS. Greet them briefly in their language, then listen. You may speak now.")
+                    if (!hasGreetedInLiveSession) {
+                        hasGreetedInLiveSession = true
+                        liveClient?.sendText("The user just said Hey JARVIS. Greet them briefly in their language, then listen. You may speak now.")
+                    } else {
+                        liveClient?.sendText("The connection was restored. Briefly tell the user you are back, then continue listening.")
+                    }
                 }
                 override fun onInputTranscript(text: String) {
                     val command = text.lowercase()
@@ -310,20 +335,20 @@ class JarvisWakeWordService : Service() {
                 }
                 override fun onClosed(code: Int, reason: String) {
                     if (!liveClosed.get()) {
-                        setLiveStatus("live_disconnected", "Gemini Live disconnected")
-                        sendLiveEvent("closed", code.toString() + ":" + reason.take(100))
-                        stopSelf()
+                        sendLiveEvent("reconnecting", code.toString() + ":" + reason.take(100))
+                        scheduleLiveReconnect("Gemini Live disconnected")
                     }
                 }
                 override fun onError(message: String) {
                     if (!liveClosed.get()) {
                         Log.e(TAG, "Gemini Live: $message")
-                        setLiveStatus("error", message)
-                        sendLiveEvent("error", message)
-                        stopSelf()
+                        sendLiveEvent("reconnecting", message)
+                        scheduleLiveReconnect("Gemini Live connection error")
                     }
                 }
-            })
+            }
+            liveListener = listener
+            liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, listener)
             recorder.startRecording()
             track.play()
             liveRunning = true
@@ -365,6 +390,33 @@ class JarvisWakeWordService : Service() {
         }
     }
 
+    private fun scheduleLiveReconnect(reason: String) {
+        if (!liveRunning || liveClosed.get() || !reconnectScheduled.compareAndSet(false, true)) return
+        if (reconnectAttempts >= MAX_LIVE_RECONNECT_ATTEMPTS) {
+            reconnectScheduled.set(false)
+            setLiveStatus("error", "Gemini Live could not reconnect. Turn JARVIS off and on to retry.")
+            sendLiveEvent("error", "Gemini Live reconnect limit reached")
+            stopSelf()
+            return
+        }
+        val attempt = ++reconnectAttempts
+        val delayMs = minOf(30_000L, 1_000L shl (attempt - 1))
+        setLiveStatus("live_reconnecting", "$reason · retry $attempt/$MAX_LIVE_RECONNECT_ATTEMPTS")
+        reconnectHandler.postDelayed({
+            reconnectScheduled.set(false)
+            if (!liveRunning || liveClosed.get()) return@postDelayed
+            try {
+                liveClient?.close()
+                val listener = liveListener ?: throw IllegalStateException("Gemini Live listener is unavailable")
+                liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, listener)
+                liveClient?.start()
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not schedule Gemini Live reconnect", error)
+                scheduleLiveReconnect("Gemini Live retry failed")
+            }
+        }, delayMs)
+    }
+
     private fun setLiveStatus(status: String, message: String) {
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
             .putString("status", status).putBoolean("enabled", status != "stopped" && status != "error").apply()
@@ -379,6 +431,8 @@ class JarvisWakeWordService : Service() {
 
     private fun stopLiveSession() {
         liveClosed.set(true)
+        reconnectHandler.removeCallbacksAndMessages(null)
+        reconnectScheduled.set(false)
         liveRunning = false
         liveMuted = false
         liveRequested = false
@@ -390,11 +444,16 @@ class JarvisWakeWordService : Service() {
         liveWorker = null
         liveClient?.close()
         liveClient = null
+        liveListener = null
         try { liveTrack?.pause(); liveTrack?.flush(); liveTrack?.stop() } catch (_: Exception) {}
         liveTrack?.release()
         liveTrack = null
         liveRecorder?.release()
         liveRecorder = null
+        try { echoCanceler?.release() } catch (_: Exception) {}
+        echoCanceler = null
+        try { noiseSuppressor?.release() } catch (_: Exception) {}
+        noiseSuppressor = null
         livePlaybackExecutor.shutdownNow()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
