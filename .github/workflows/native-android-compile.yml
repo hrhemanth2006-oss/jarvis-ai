@@ -77,15 +77,15 @@ jobs:
           text = app.read_text()
           if "org.jetbrains.kotlin.android" not in text and "kotlin-android" not in text:
               text = re.sub(
-                  r"(plugins\\s*\\{)",
-                  r"\\1\\n    id 'org.jetbrains.kotlin.android' version '2.0.21'",
+                  r"(plugins\s*\{)",
+                  r"\1\n    id 'org.jetbrains.kotlin.android' version '2.0.21'",
                   text,
                   count=1
               )
           if "sherpa-onnx:v1.13.5" not in text:
               text = re.sub(
-                  r"(dependencies\\s*\\{)",
-                  r"\\1\\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
+                  r"(dependencies\s*\{)",
+                  r"\1\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
                   text,
                   count=1
               )
@@ -98,9 +98,9 @@ jobs:
           settings = Path("android/settings.gradle")
           settings_text = settings.read_text()
           if "https://jitpack.io" not in settings_text:
-              match = re.search(r"(dependencyResolutionManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)", settings_text)
+              match = re.search(r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)", settings_text)
               if match:
-                  settings_text = settings_text[:match.end()] + "\\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
+                  settings_text = settings_text[:match.end()] + "\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
                   settings.write_text(settings_text)
               else:
                   raise SystemExit("Could not add JitPack to dependency repositories")
@@ -109,7 +109,7 @@ jobs:
           source = main.read_text()
           source = source.replace(
               "package com.hemanth.jarvis.next;",
-              "package com.hemanth.jarvis.next;\\n\\nimport android.os.Bundle;"
+              "package com.hemanth.jarvis.next;\n\nimport android.os.Bundle;"
           )
           source = source.replace(
               "public class MainActivity extends BridgeActivity {",
@@ -135,7 +135,7 @@ jobs:
           ]
           for permission in permissions:
               if permission not in xml:
-                  xml = xml.replace("<application", permission + "\\n    <application", 1)
+                  xml = xml.replace("<application", permission + "\n    <application", 1)
           service = """        <service
                   android:name=".JarvisWakeWordService"
                   android:enabled="true"
@@ -143,7 +143,7 @@ jobs:
                   android:foregroundServiceType="microphone"
                   android:stopWithTask="false" />"""
           if "JarvisWakeWordService" not in xml:
-              xml = xml.replace("</application>", service + "\\n    </application>", 1)
+              xml = xml.replace("</application>", service + "\n    </application>", 1)
           manifest.write_text(xml)
           PY
 
