@@ -281,3 +281,27 @@ test("native transcript bridge unregisters its broadcast receiver on plugin dest
   assert.match(plugin, /unregisterReceiver\(liveEventReceiver\)/);
   assert.match(plugin, /super\.handleOnDestroy\(\)/);
 });
+
+test("native Gemini Live enables available echo cancellation and noise suppression on its microphone session", () => {
+  assert.match(service, /AcousticEchoCanceler\.isAvailable\(\)/);
+  assert.match(service, /AcousticEchoCanceler\.create\(recorder\.audioSessionId\)/);
+  assert.match(service, /NoiseSuppressor\.isAvailable\(\)/);
+  assert.match(service, /NoiseSuppressor\.create\(recorder\.audioSessionId\)/);
+  assert.match(service, /echoCanceler\?\.release\(\)/);
+  assert.match(service, /noiseSuppressor\?\.release\(\)/);
+});
+
+test("native Gemini Live reconnect uses bounded exponential backoff and cancels retries on stop", () => {
+  assert.match(service, /MAX_LIVE_RECONNECT_ATTEMPTS = 5/);
+  assert.match(service, /1_000L shl \(attempt - 1\)/);
+  assert.match(service, /reconnectHandler\.postDelayed/);
+  assert.match(service, /reconnectHandler\.removeCallbacksAndMessages\(null\)/);
+  assert.match(service, /reconnectScheduled\.compareAndSet\(false, true\)/);
+  assert.match(service, /liveClient = JarvisGeminiLiveClient\(LIVE_WORKER_URL, listener\)/);
+});
+
+test("native Gemini Live renews sessions when the server sends goAway", () => {
+  assert.match(liveClient, /message\.has\("goAway"\)/);
+  assert.match(liveClient, /listener\.onClosed\(1012, "Gemini Live requested session renewal"\)/);
+  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected"\)/);
+});
