@@ -59,7 +59,7 @@ test("native bridge requests microphone permission before starting the service",
 });
 
 test("wake handoff is persisted and checked when the app becomes visible", () => {
-  assert.match(service, /putString\("status", "wake_detected"\)/);
+  assert.match(service, /putString\("status", "live_connecting"\)/);
   assert.match(plugin, /getStatus/);
   assert.match(plugin, /clearWakeDetected/);
   assert.match(html, /visibilitychange/);
@@ -76,11 +76,11 @@ test("clearing a wake event preserves Always-On enabled state during Gemini hand
 });
 
 test("native foreground service survives wake detection and releases its detector microphone", () => {
-  assert.match(service, /updateNotification\("Wake detected · Open JARVIS to talk"\)/);
+  assert.match(service, /updateNotification\("Wake detected · Connecting to Gemini Live"\)/);
   assert.match(service, /finally\s*\{\s*synchronized\(lifecycleLock\) \{ releaseDetectorResources\(\) \}\s*\}/);
   const wakeHandler = service.slice(service.indexOf("private fun onWakeDetected"), service.indexOf("private fun broadcastStatus"));
   assert.doesNotMatch(wakeHandler, /stopSelf\(\)/);
-  assert.match(html, /Do not stop the service during the WebView Gemini handoff/);
+  assert.match(service, /startLiveSession\(\)/);
   assert.doesNotMatch(html.slice(html.indexOf("async function startLive"), html.indexOf("function stopLive")), /JarvisAlwaysOn\.stop/);
 });
 
@@ -208,4 +208,58 @@ test("native Gemini Live shutdown cancels sockets and executor work", () => {
 test("Android APK workflow includes the native Gemini Live transport and pinned OkHttp", () => {
   assert.match(workflow, /JarvisGeminiLiveClient\.kt/);
   assert.match(workflow, /com\.squareup\.okhttp3:okhttp:4\.12\.0/);
+});
+
+test("wake detection transitions the same microphone foreground service into native Gemini Live", () => {
+  assert.match(service, /if \(liveRequested && !liveClosed\.get\(\)\) startLiveSession\(\)/);
+  assert.match(service, /AudioRecord\(MediaRecorder\.AudioSource\.VOICE_RECOGNITION/);
+  assert.match(service, /AudioTrack\.Builder\(\)/);
+  assert.match(service, /LIVE_OUTPUT_RATE = 24000/);
+  assert.match(service, /sendAudio\(pcm\)/);
+  assert.match(service, /liveClient\?\.sendText\(/);
+});
+
+test("native Gemini Live releases microphone, speaker, WebSocket, playback executor and wake lock", () => {
+  const stop = service.slice(service.indexOf("private fun stopLiveSession"), service.indexOf("private fun broadcastStatus"));
+  assert.match(stop, /liveRecorder\?\.stop\(\)/);
+  assert.match(stop, /liveClient\?\.close\(\)/);
+  assert.match(stop, /liveTrack\?\.release\(\)/);
+  assert.match(stop, /liveRecorder\?\.release\(\)/);
+  assert.match(stop, /livePlaybackExecutor\.shutdownNow\(\)/);
+  assert.match(stop, /wakeLock\?\.let[\s\S]*it\.release\(\)/);
+});
+
+test("native Gemini Live forwards transcript events without writing audio or plaintext transcripts to disk", () => {
+  assert.match(service, /GEMINI_LIVE_EVENT/);
+  assert.match(service, /sendLiveEvent\("input_transcript"/);
+  assert.match(service, /sendLiveEvent\("output_transcript"/);
+  assert.doesNotMatch(service, /FileOutputStream|MediaStore|writeBytes|\.wav|FileWriter/);
+});
+
+test("native voice controls support quiet, resume and off commands", () => {
+  assert.match(service, /command\.contains\("ಸುಮ್ಮನಿರು"\)/);
+  assert.match(service, /command\.contains\("ಮತ್ತೆ ಮಾತನಾಡು"\)/);
+  assert.match(service, /command\.contains\("jarvis off"\)/);
+  assert.match(service, /liveMuted/);
+});
+
+test("Capacitor forwards native transcript broadcasts to the WebView listener", () => {
+  assert.match(plugin, /GEMINI_LIVE_EVENT/);
+  assert.match(plugin, /notifyListeners\("liveEvent", payload\)/);
+  assert.match(bridge, /addListener\("liveEvent"/);
+  assert.match(html, /jarvis-native-live-event/);
+  assert.match(html, /collectLiveTranscript\("user",value\)/);
+  assert.match(html, /collectLiveTranscript\("assistant",value\)/);
+});
+
+test("native transcript save path only accepts events while native session is active", () => {
+  assert.match(html, /nativeLiveActive/);
+  assert.match(html, /jarvisSaveConversationTurn/);
+  assert.match(html, /flushLiveTranscriptTurn/);
+});
+
+test("native Gemini Live supports proactive greeting through realtime text input", () => {
+  assert.match(liveClient, /fun sendText\(text: String\)/);
+  assert.match(liveClient, /put\("text", text\)/);
+  assert.match(service, /The user just said Hey JARVIS/);
 });
