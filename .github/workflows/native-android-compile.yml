@@ -69,8 +69,10 @@ jobs:
           cp android-native/JarvisVaultBridgePlugin.java "$APP_DIR/"
           cp android-native/JarvisMemorySession.java "$APP_DIR/"
           cp android-native/JarvisTranscriptBuffer.java "$APP_DIR/"
+          cp android-native/JarvisTranscriptRedactor.java "$APP_DIR/"
           test -s "$APP_DIR/JarvisMemorySession.java"
           test -s "$APP_DIR/JarvisTranscriptBuffer.java"
+          test -s "$APP_DIR/JarvisTranscriptRedactor.java"
 
           python3 - <<'PY'
           from pathlib import Path
