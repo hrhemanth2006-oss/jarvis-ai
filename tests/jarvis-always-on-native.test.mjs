@@ -346,3 +346,12 @@ test("native Memory upload cancels on vault epoch change and never persists plai
   assert.match(vaultPlugin, /process-memory-only/);
   assert.doesNotMatch(memorySession, /SharedPreferences|FileOutputStream|FileWriter/);
 });
+
+
+test("replacing an unlocked Memory session cancels any upload using the previous vault credentials", () => {
+  const set = memorySession.slice(memorySession.indexOf("static synchronized void set"), memorySession.indexOf("static synchronized void clear"));
+  assert.match(set, /epoch\+\+/);
+  assert.match(set, /clearLocked\(\)/);
+  assert.match(set, /disconnectActiveLocked\(\)/);
+  assert.match(memorySession, /private static void disconnectActiveLocked\(\)[\s\S]*activeConnection\.disconnect\(\)/);
+});
