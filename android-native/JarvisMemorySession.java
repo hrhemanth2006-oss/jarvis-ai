@@ -3,9 +3,7 @@ package com.hemanth.jarvis.next;
 import android.content.Context;
 import android.util.Log;
 import org.json.JSONObject;
-import java.io.BufferedWriter;
 import java.io.OutputStream;
-import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +33,7 @@ final class JarvisMemorySession {
             iv == null || iv.length() < 12 || iv.length() > 32) {
             throw new IllegalArgumentException("Invalid native Memory session");
         }
-        clearLocked();
+        clear();
         vaultId = id;
         bearerToken = token;
         wrappedDek = wrapped;
@@ -97,6 +95,12 @@ final class JarvisMemorySession {
             .replaceAll("\\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,})\\b", "[API KEY REDACTED]");
     }
 
+    private static String utcNow() {
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US);
+        format.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return format.format(new java.util.Date());
+    }
+
     static void flush(Context context) {
         final String id, token, wrapped, iv, turn, started, user, assistant;
         final long capturedEpoch;
@@ -115,7 +119,7 @@ final class JarvisMemorySession {
                     (user.isEmpty() || assistant.isEmpty() ? "" : "\n") +
                     (assistant.isEmpty() ? "" : "JARVIS: " + assistant);
                 if (content.isEmpty()) return;
-                String created = started == null ? java.time.Instant.now().toString() : started;
+                String created = started == null ? utcNow() : started;
                 JSONObject record = new JSONObject();
                 record.put("title", "Voice conversation · " + created);
                 record.put("content", content);
@@ -124,7 +128,7 @@ final class JarvisMemorySession {
                 record.put("source", "voice");
                 record.put("turn_id", turn);
                 record.put("started_at", created);
-                record.put("saved_at", java.time.Instant.now().toString());
+                record.put("saved_at", utcNow());
                 record.put("transcript_only", true);
                 JarvisVaultCrypto.EncryptedTranscript encrypted =
                     JarvisVaultCrypto.encryptTranscript(wrapped, iv, record.toString());
@@ -149,7 +153,7 @@ final class JarvisMemorySession {
                 if (status < 200 || status >= 300) {
                     Log.w(TAG, "Encrypted transcript upload rejected with HTTP " + status);
                 } else {
-                    Log.i(TAG, "Encrypted voice transcript saved");
+                    Log.i(TAG, "Encrypted Memory record saved");
                 }
             } catch (Exception error) {
                 Log.w(TAG, "Encrypted voice transcript was not saved: " + error.getClass().getSimpleName());

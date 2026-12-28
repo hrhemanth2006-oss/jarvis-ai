@@ -343,6 +343,6 @@ test("native Memory upload cancels on vault epoch change and never persists plai
   assert.match(memorySession, /capturedEpoch/);
   assert.match(memorySession, /epoch != capturedEpoch/);
   assert.match(memorySession, /activeConnection\.disconnect\(\)/);
-  assert.match(memorySession, /process-memory-only/);
+  assert.match(vaultPlugin, /process-memory-only/);
   assert.doesNotMatch(memorySession, /SharedPreferences|MODE_PRIVATE/);
 });
