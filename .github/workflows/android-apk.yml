@@ -135,7 +135,8 @@ jobs:
           test -s "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
           # Generate a model-tokenized wake phrase. Inline raw text passed to
           # KeywordSpotter.createStream() is not valid BPE input for this model.
-          python3 -m pip install --disable-pip-version-check --no-cache-dir "sherpa-onnx==1.13.5"
+          python3 -m pip install --disable-pip-version-check --no-cache-dir "sherpa-onnx==1.13.5" sentencepiece pypinyin
+          python3 -c "import sentencepiece, pypinyin, sherpa_onnx; print(\"Sherpa BPE tokenizer dependencies ready\")"
           printf 'HEY JARVIS\n' > "$MODEL_DIR/keywords_raw.txt"
           sherpa-onnx-cli text2token \
             --tokens "$MODEL_DIR/tokens.txt" \
