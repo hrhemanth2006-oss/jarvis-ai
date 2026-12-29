@@ -44,7 +44,6 @@ class JarvisWakeWordService : Service() {
         private const val CHANNEL_ID = "jarvis_always_on"
         private const val NOTIFICATION_ID = 7401
         private const val SAMPLE_RATE = 16000
-        private const val KEYWORD = "hey jarvis"
         private const val LIVE_WORKER_URL = "https://jarvis-ai-brain.hrhemanth2507.workers.dev/"
         private const val LIVE_OUTPUT_RATE = 24000
         private const val MAX_LIVE_RECONNECT_ATTEMPTS = 5
@@ -152,7 +151,7 @@ class JarvisWakeWordService : Service() {
             keywordsFile = getKeywordsFile(type = 1)
         )
         spotter = KeywordSpotter(assetManager = assets, config = config)
-        stream = requireNotNull(spotter).createStream(KEYWORD)
+        stream = requireNotNull(spotter).createStream()
         check(requireNotNull(stream).ptr != 0L) { "Could not create wake-word stream" }
 
         val minBuffer = AudioRecord.getMinBufferSize(
