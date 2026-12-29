@@ -36,6 +36,8 @@ test("native proactive scheduling is gated by the persisted ON state", () => {
   assert.match(service, /putBoolean\("enabled", false\)/);
   assert.match(service, /last_user_activity_at/);
   assert.match(service, /last_important_check_at/);
+  assert.match(service, /stopLiveSession \{/);
+  assert.match(service, /broadcastStatus\("stopped"\)/);
 });
 
 test("native plugin requires microphone permission and exposes an explicit stop action", () => {
