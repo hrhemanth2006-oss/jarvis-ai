@@ -7,6 +7,11 @@ on:
       - "index.html"
       - "contacts.js"
       - "jarvis-native-bridge.js"
+      - "android-native/JarvisProactiveFriendService.kt"
+      - "android-native/JarvisGeminiLiveClient.kt"
+      - "android-native/JarvisDeviceSessionAuthenticator.kt"
+      - "android-native/JarvisProactiveFriendPlugin.java"
+      - "tests/native-proactive-service.test.mjs"
       - "tests/proactive-conversation.test.mjs"
       - ".github/workflows/android-apk.yml"
   push:
@@ -35,6 +40,8 @@ jobs:
 
       - name: Validate proactive friend mode and manual Gemini Live boundaries
         run: node --test tests/proactive-conversation.test.mjs
+      - name: Validate native Proactive Friend service security boundaries
+        run: node --test tests/native-proactive-service.test.mjs
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -87,6 +94,10 @@ jobs:
           cp android-native/JarvisMemorySession.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisTranscriptBuffer.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisTranscriptRedactor.java android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisGeminiLiveClient.kt android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisDeviceSessionAuthenticator.kt android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisProactiveFriendService.kt android/app/src/main/java/com/hemanth/jarvis/next/
+          cp android-native/JarvisProactiveFriendPlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisMemorySession.java
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisTranscriptBuffer.java
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisTranscriptRedactor.java
@@ -266,13 +277,24 @@ jobs:
           if "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
               source = source.replace(
                   "registerPlugin(JarvisDeviceKeyPlugin.class);",
-                  "registerPlugin(JarvisDeviceKeyPlugin.class);\n        registerPlugin(JarvisVaultBridgePlugin.class);"
+                  "registerPlugin(JarvisDeviceKeyPlugin.class);\\n        registerPlugin(JarvisVaultBridgePlugin.class);"
               )
               main.write_text(source)
           source = main.read_text()
-          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in source or "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
-              raise SystemExit("Could not register Android Keystore and Memory Vault plugins.")
-          print("Android Keystore and Memory Vault plugins registered.")
+          if "registerPlugin(JarvisProactiveFriendPlugin.class)" not in source:
+              source = source.replace(
+                  "registerPlugin(JarvisVaultBridgePlugin.class);",
+                  "registerPlugin(JarvisVaultBridgePlugin.class);\\n        registerPlugin(JarvisProactiveFriendPlugin.class);"
+              )
+              main.write_text(source)
+          source = main.read_text()
+          if not all(name in source for name in [
+              "registerPlugin(JarvisDeviceKeyPlugin.class)",
+              "registerPlugin(JarvisVaultBridgePlugin.class)",
+              "registerPlugin(JarvisProactiveFriendPlugin.class)"
+          ]):
+              raise SystemExit("Could not register all JARVIS native plugins.")
+          print("Android Keystore, Memory Vault and Proactive Friend plugins registered.")
           PY
 
           python3 - <<'PY'
@@ -286,6 +308,10 @@ jobs:
             '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
             '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
             '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />',
+            '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+            '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
           ]
 
           for permission in permissions:
@@ -316,8 +342,46 @@ jobs:
           if "<queries>" not in content:
               content = content.replace("<application", queries + "\n    <application", 1)
 
+          service = """        <service
+                      android:name="com.hemanth.jarvis.next.JarvisProactiveFriendService"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+          """
+          if "JarvisProactiveFriendService" not in content:
+              content = content.replace("</application>", service + "\\n    </application>", 1)
+
           path.write_text(content)
-          print("Android permissions and queries configured.")
+          print("Android permissions, service declaration and queries configured.")
+
+          root_gradle = Path("android/build.gradle")
+          root_text = root_gradle.read_text()
+          if "kotlin-gradle-plugin" not in root_text:
+              if "dependencies {" not in root_text:
+                  raise SystemExit("Could not locate root Gradle buildscript dependencies for Kotlin compiler.")
+              root_text = root_text.replace(
+                  "dependencies {",
+                  'dependencies {\\n        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21"',
+                  1
+              )
+              root_gradle.write_text(root_text)
+
+          gradle = Path("android/app/build.gradle")
+          gradle_text = gradle.read_text()
+          if "kotlin-android" not in gradle_text:
+              marker = "apply plugin: 'com.android.application'"
+              if marker not in gradle_text:
+                  raise SystemExit("Could not locate Android application plugin declaration.")
+              gradle_text = gradle_text.replace(marker, marker + "\\napply plugin: 'kotlin-android'", 1)
+          if "com.squareup.okhttp3:okhttp" not in gradle_text:
+              if "dependencies {" not in gradle_text:
+                  raise SystemExit("Could not locate app dependencies block.")
+              gradle_text = gradle_text.replace(
+                  "dependencies {",
+                  'dependencies {\\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"',
+                  1
+              )
+          gradle.write_text(gradle_text)
+          print("Kotlin compiler and OkHttp dependency configured.")
 
           gradle = Path("android/app/build.gradle")
           gradle_text = gradle.read_text()
