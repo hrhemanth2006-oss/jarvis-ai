@@ -530,6 +530,7 @@ class JarvisWakeWordService : Service() {
         val executor: java.util.concurrent.ExecutorService
         val lock: PowerManager.WakeLock?
         synchronized(lifecycleLock) {
+            if (liveTeardownInProgress) return
             liveSessionEpoch.incrementAndGet()
             liveClosed.set(true)
             reconnectHandler.removeCallbacksAndMessages(null)
