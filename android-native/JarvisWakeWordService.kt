@@ -92,7 +92,6 @@ class JarvisWakeWordService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 synchronized(lifecycleLock) { explicitStopRequested = true }
-                stopLiveSession()
                 getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
                     .edit().putString("status", "stopped").putBoolean("enabled", false).apply()
                 stopSelf()
@@ -451,7 +450,7 @@ class JarvisWakeWordService : Service() {
         stopLiveSession {
             try {
                 synchronized(lifecycleLock) {
-                    if (explicitStopRequested || serviceDestroyed.get()) return@ synchronized
+                    if (explicitStopRequested || serviceDestroyed.get()) return@synchronized
                     hasGreetedInLiveSession = false
                     reconnectAttempts = 0
                     startDetector()
