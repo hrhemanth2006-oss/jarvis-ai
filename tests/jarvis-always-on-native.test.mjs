@@ -233,6 +233,22 @@ test("native Gemini Live gates audio until setupComplete and sends 16 kHz PCM", 
   assert.match(liveClient, /audioStreamEnd/);
 });
 
+test("native Gemini Live setup errors are surfaced instead of silently ignored", () => {
+  assert.match(liveClient, /message\.has\("error"\) \|\| message\.has\("setupError"\)/);
+  assert.match(liveClient, /Gemini Live setup rejected:/);
+  assert.match(liveClient, /serverErrorDetail\(message\)/);
+  assert.match(liveClient, /response\?\.code/);
+});
+
+test("native Gemini Live setup handshake has a bounded timeout and cancels it on success or shutdown", () => {
+  assert.match(liveClient, /SETUP_TIMEOUT_SECONDS = 20L/);
+  assert.match(liveClient, /timeoutExecutor\.schedule/);
+  assert.match(liveClient, /setupComplete/);
+  assert.match(liveClient, /setupTimeout\?\.cancel\(false\)/);
+  assert.match(liveClient, /setup timed out waiting for setupComplete/);
+  assert.match(liveClient, /timeoutExecutor\.shutdownNow\(\)/);
+});
+
 test("native Gemini Live parses output PCM, transcripts and interruption events without persisting audio", () => {
   assert.match(liveClient, /serverContent/);
   assert.match(liveClient, /inputTranscription/);
