@@ -156,6 +156,7 @@ jobs:
           # Test the exact generated Android keyword file with Android-equivalent KWS defaults.
           python3 tests/wake-model-smoke.py "$MODEL_DIR" "$MODEL_DIR/hey-jarvis.wav"
           rm -rf "$MODEL_DIR/test_wavs"
+          rm -f "$MODEL_DIR/hey-jarvis.wav"
           rm -f "$MODEL_DIR"/*.int8.onnx "$MODEL_DIR"/README.md "$MODEL_DIR"/bpe.model "$MODEL_DIR"/keywords_raw.txt
           mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
           cp android-native/JarvisWakeWordService.kt android/app/src/main/java/com/hemanth/jarvis/next/
