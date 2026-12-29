@@ -1925,7 +1925,7 @@ async function handleMessage(raw,options={}){
 }
 
 function recordUserActivity(){
- lastUserActivityAt=Date.now();lastProactiveAt=0;
+ lastUserActivityAt=Date.now();lastProactiveAt=0;proactiveOutputActive=false;
 }
 function setProactiveEnabled(enabled){
  proactiveEnabled=!!enabled;
@@ -1941,6 +1941,7 @@ function setProactiveEnabled(enabled){
  }else{
   proactiveOutputActive=false;
   if(proactiveAbortController)proactiveAbortController.abort();
+  proactiveCheckInFlight=false;
   stopPlayback();
   if("speechSynthesis" in window)window.speechSynthesis.cancel();
   if(window.jarvisStopSpeaking)window.jarvisStopSpeaking().catch(error=>console.warn(error));
@@ -1963,7 +1964,7 @@ async function runProactiveChecks(){
   await handleMessage(prompt,{proactive:true,silentIfNoImportant:true});
   if(!proactiveEnabled)return;
  }
- if(hourlyDue&&!proactiveCheckInFlight){
+ if(hourlyDue&&!importantDue&&!proactiveCheckInFlight){
   lastProactiveAt=now;
   await handleMessage("The user has been quiet for about one hour and enabled Proactive Friend Mode. Start a short, natural, non-repetitive Kannada/English-friendly conversation using existing context. Do not claim feelings or pretend to be human. Ask at most one light relevant question. Do not mention monitoring or silence.",{proactive:true});
  }
