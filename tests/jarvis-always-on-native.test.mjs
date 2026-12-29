@@ -233,6 +233,22 @@ test("native Gemini Live gates audio until setupComplete and sends 16 kHz PCM", 
   assert.match(liveClient, /audioStreamEnd/);
 });
 
+test("native Gemini Live setup errors are surfaced instead of silently ignored", () => {
+  assert.match(liveClient, /message\.has\("error"\) \|\| message\.has\("setupError"\)/);
+  assert.match(liveClient, /Gemini Live setup rejected:/);
+  assert.match(liveClient, /serverErrorDetail\(message\)/);
+  assert.match(liveClient, /response\?\.code/);
+});
+
+test("native Gemini Live setup handshake has a bounded timeout and cancels it on success or shutdown", () => {
+  assert.match(liveClient, /SETUP_TIMEOUT_SECONDS = 20L/);
+  assert.match(liveClient, /timeoutExecutor\.schedule/);
+  assert.match(liveClient, /setupComplete/);
+  assert.match(liveClient, /setupTimeout\?\.cancel\(false\)/);
+  assert.match(liveClient, /setup timed out waiting for setupComplete/);
+  assert.match(liveClient, /timeoutExecutor\.shutdownNow\(\)/);
+});
+
 test("native Gemini Live parses output PCM, transcripts and interruption events without persisting audio", () => {
   assert.match(liveClient, /serverContent/);
   assert.match(liveClient, /inputTranscription/);
@@ -384,7 +400,7 @@ test("native Gemini Live reconnect uses bounded exponential backoff and cancels 
 test("native Gemini Live renews sessions when the server sends goAway", () => {
   assert.match(liveClient, /message\.has\("goAway"\)/);
   assert.match(liveClient, /listener\.onClosed\(1012, "Gemini Live requested session renewal"\)/);
-  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected", sessionEpoch\)/);
+  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected \(\$code\): \$\{reason\.take\(100\)\}", sessionEpoch\)/);
 });
 
 test("native background Memory session keeps only wrapped DEK and bearer token in process memory", () => {
@@ -562,4 +578,69 @@ test("explicit JARVIS off prevents a queued Live recovery from restarting the wa
   const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
   assert.match(fallback, /if \(explicitStopRequested \|\| !liveRequested \|\| !isCurrentLiveSession\(expectedEpoch\)\) return/);
   assert.match(fallback, /synchronized\(lifecycleLock\) \{\s*if \(explicitStopRequested \|\| serviceDestroyed\.get\(\)\) return@synchronized[\s\S]*startDetector\(\)/);
+});
+
+
+test("native wake UI reports the actual listening state and Live reconnect diagnostics", () => {
+  assert.match(html, /state\.status==="listening"[\s\S]*WAKE MIC INPUT NOT CONFIRMED[\s\S]*WAKE MIC INPUT NEAR SILENT[\s\S]*MIC ACTIVE · PEAK/);
+  assert.match(html, /state\.status==="live_reconnecting"[\s\S]*state\.statusMessage\|\|state\.lastError/);
+  assert.match(html, /state\.status==="live_ready"[\s\S]*JARVIS LIVE · NATIVE AUDIO/);
+});
+
+test("native status bridge exposes persisted Live diagnostics without exposing tokens", () => {
+  assert.match(plugin, /getString\("status_message", ""\)/);
+  assert.match(plugin, /getString\("last_error", ""\)/);
+  assert.match(plugin, /result\.put\("statusMessage", statusMessage\)/);
+  assert.match(plugin, /result\.put\("lastError", lastError\)/);
+  assert.doesNotMatch(plugin, /auth_tokens|access_token|GEMINI_API_KEY/);
+});
+
+test("native Live reconnect preserves the actual token, WebSocket, and fallback failure reason", () => {
+  assert.match(service, /scheduleLiveReconnect\(message, sessionEpoch\)/);
+  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected \(\$code\): \$\{reason\.take\(100\)\}", sessionEpoch\)/);
+  assert.match(service, /putString\("last_error", reason\.take\(180\)\)/);
+  assert.match(service, /putString\("status_message", message\.take\(180\)\)/);
+});
+
+test("wake detector records only aggregate PCM level diagnostics and detects a stalled microphone read loop", () => {
+  const capture = service.slice(service.indexOf("private fun processAudio"), service.indexOf("private fun recordServiceError"));
+  assert.match(capture, /diagnosticSquares/);
+  assert.match(capture, /wake_audio_rms/);
+  assert.match(capture, /wake_audio_peak/);
+  assert.match(capture, /wake_audio_samples/);
+  assert.match(capture, /Microphone returned no PCM samples for 100 consecutive reads/);
+  assert.doesNotMatch(capture, /FileOutputStream|FileWriter|writeBytes/);
+  assert.match(capture, /Wake keyword matched:/);
+});
+
+test("native status exposes microphone signal metrics without exposing captured audio", () => {
+  assert.match(plugin, /result\.put\("audioRms"/);
+  assert.match(plugin, /result\.put\("audioPeak"/);
+  assert.match(plugin, /result\.put\("audioAgeMs"/);
+  assert.match(plugin, /result\.put\("audioSamples"/);
+  assert.doesNotMatch(plugin, /audioBytes|pcmSamples|audioBuffer/);
+});
+
+test("wake UI distinguishes an inactive or silent microphone from a healthy input stream", () => {
+  assert.match(html, /WAKE MIC INPUT NOT CONFIRMED/);
+  assert.match(html, /WAKE MIC INPUT NEAR SILENT/);
+  assert.match(html, /MIC ACTIVE · PEAK/);
+});
+
+test("the packaged English BPE wake phrase is validated exactly rather than by a partial token prefix", () => {
+  assert.match(workflow, /grep -Fxq '▁HE Y ▁JA R VI S' "\$MODEL_DIR\/keywords\.txt"/);
+});
+
+
+test("wake diagnostics expose PCM chunk and Sherpa decoder progress without storing speech", () => {
+  assert.match(service, /totalPcmChunks\+\+/);
+  assert.match(service, /totalDecodeCalls\+\+/);
+  assert.match(service, /putLong\("wake_pcm_chunks", totalPcmChunks\)/);
+  assert.match(service, /putLong\("kws_decode_calls", totalDecodeCalls\)/);
+  assert.match(service, /putFloat\("kws_threshold", 0\.25f\)/);
+  assert.match(plugin, /result\.put\("pcmChunks"/);
+  assert.match(plugin, /result\.put\("kwsDecodeCalls"/);
+  assert.match(plugin, /result\.put\("kwsThreshold"/);
+  assert.match(html, /PCM "\+pcmChunks\+" · KWS "\+kwsDecodeCalls/);
+  assert.doesNotMatch(service, /putString\(".*transcript|putString\(".*audio.*buffer/i);
 });

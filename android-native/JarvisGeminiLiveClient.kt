@@ -15,6 +15,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -43,9 +44,14 @@ internal class JarvisGeminiLiveClient(
 
     private val closed = AtomicBoolean(false)
     private val setupReady = AtomicBoolean(false)
+    private val setupFinished = AtomicBoolean(false)
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "JarvisGeminiLiveSetup").apply { isDaemon = true }
     }
+    private val timeoutExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "JarvisGeminiLiveTimeout").apply { isDaemon = true }
+    }
+    @Volatile private var setupTimeout: ScheduledFuture<*>? = null
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -147,9 +153,19 @@ internal class JarvisGeminiLiveClient(
                 .put("outputAudioTranscription", JSONObject())
             val sent = webSocket.send(JSONObject().put("setup", setup).toString())
             if (!sent) {
-                listener.onError("Gemini Live setup message could not be sent.")
-                webSocket.close(1011, "Setup send failed")
+                failSetup(webSocket, "Gemini Live setup message could not be sent.")
+                return
             }
+            // A successful WebSocket upgrade is not a completed Gemini session.
+            // Bound the setup handshake so a silent server response cannot leave
+            // the foreground service stuck in live_connecting forever.
+            setupTimeout = timeoutExecutor.schedule({
+                if (!closed.get() && setupFinished.compareAndSet(false, true)) {
+                    setupReady.set(false)
+                    listener.onError("Gemini Live setup timed out waiting for setupComplete.")
+                    webSocket.close(1011, "Gemini setup timeout")
+                }
+            }, SETUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -157,8 +173,21 @@ internal class JarvisGeminiLiveClient(
             try {
                 val message = JSONObject(text)
                 if (message.has("setupComplete")) {
-                    setupReady.set(true)
-                    listener.onReady()
+                    if (setupFinished.compareAndSet(false, true)) {
+                        setupTimeout?.cancel(false)
+                        setupTimeout = null
+                        setupReady.set(true)
+                        listener.onReady()
+                    }
+                    return
+                }
+                if (message.has("error") || message.has("setupError")) {
+                    val detail = serverErrorDetail(message)
+                    if (!setupReady.get()) {
+                        failSetup(webSocket, "Gemini Live setup rejected: $detail")
+                    } else {
+                        listener.onError("Gemini Live server error: $detail")
+                    }
                     return
                 }
                 if (message.has("goAway")) {
@@ -216,8 +245,34 @@ internal class JarvisGeminiLiveClient(
 
         override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
             setupReady.set(false)
-            if (!closed.get()) listener.onError("Gemini Live connection failed: ${safeMessage(error)}")
+            setupTimeout?.cancel(false)
+            setupTimeout = null
+            if (!closed.get()) {
+                val status = response?.code?.let { " (HTTP $it)" }.orEmpty()
+                listener.onError("Gemini Live connection failed$status: ${safeMessage(error)}")
+            }
         }
+    }
+
+    private fun failSetup(webSocket: WebSocket, reason: String) {
+        if (closed.get() || !setupFinished.compareAndSet(false, true)) return
+        setupReady.set(false)
+        setupTimeout?.cancel(false)
+        setupTimeout = null
+        listener.onError(reason.take(180))
+        webSocket.close(1011, "Gemini setup failed")
+    }
+
+    private fun serverErrorDetail(message: JSONObject): String {
+        val error = message.opt("error") ?: message.opt("setupError")
+        val detail = when (error) {
+            is JSONObject -> error.optString("message")
+                .ifBlank { error.optString("status") }
+                .ifBlank { error.optString("code") }
+            is String -> error
+            else -> message.optString("message")
+        }
+        return safeMessage(IllegalStateException(detail.ifBlank { "provider returned an unspecified setup error" }))
     }
 
     fun sendAudio(pcm16Mono16k: ByteArray): Boolean {
@@ -249,9 +304,13 @@ internal class JarvisGeminiLiveClient(
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         setupReady.set(false)
+        setupFinished.set(true)
+        setupTimeout?.cancel(false)
+        setupTimeout = null
         socket?.close(1000, "JARVIS stopped")
         socket = null
         executor.shutdownNow()
+        timeoutExecutor.shutdownNow()
         http.dispatcher.cancelAll()
         http.connectionPool.evictAll()
     }
@@ -264,6 +323,7 @@ internal class JarvisGeminiLiveClient(
 
     companion object {
         private const val LIVE_MODEL = "models/gemini-3.8-live"
+        private const val SETUP_TIMEOUT_SECONDS = 20L
         private const val MAX_AUDIO_CHUNK_BYTES = 32 * 1024
         private const val MAX_AUDIO_BASE64_CHARS = 96 * 1024
     }

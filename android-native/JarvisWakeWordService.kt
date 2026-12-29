@@ -24,6 +24,7 @@ import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.k2fsa.sherpa.onnx.KeywordSpotter
@@ -33,6 +34,7 @@ import com.k2fsa.sherpa.onnx.getFeatureConfig
 import com.k2fsa.sherpa.onnx.getKwsModelConfig
 import com.k2fsa.sherpa.onnx.getKeywordsFile
 import kotlin.concurrent.thread
+import kotlin.math.sqrt
 
 class JarvisWakeWordService : Service() {
     companion object {
@@ -185,6 +187,11 @@ class JarvisWakeWordService : Service() {
         running = true
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", true).putString("status", "listening")
+            .putString("status_message", "Listening locally for Hey JARVIS")
+            .putFloat("wake_audio_rms", 0f).putInt("wake_audio_peak", 0)
+            .putLong("wake_audio_at", 0L).putLong("wake_audio_samples", 0L)
+            .putLong("wake_pcm_chunks", 0L).putLong("kws_decode_calls", 0L)
+            .putFloat("kws_threshold", 0.25f)
             .putInt("owner_pid", android.os.Process.myPid()).apply()
         startForegroundCompat(buildNotification("Listening locally for “Hey JARVIS”"))
         worker = thread(name = "JarvisKwsAudio", isDaemon = true) {
@@ -196,19 +203,67 @@ class JarvisWakeWordService : Service() {
 
     private fun processAudio(recorder: AudioRecord, kws: KeywordSpotter, kwsStream: OnlineStream) {
         val buffer = ShortArray(SAMPLE_RATE / 10)
+        var zeroReadCount = 0
+        var diagnosticWindowStartedAt = SystemClock.elapsedRealtime()
+        var diagnosticSamples = 0L
+        var diagnosticSquares = 0.0
+        var diagnosticPeak = 0
+        var totalSamples = 0L
+        var totalPcmChunks = 0L
+        var totalDecodeCalls = 0L
         try {
             while (running && !Thread.currentThread().isInterrupted) {
                 val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                 if (count < 0) {
                     throw IllegalStateException("AudioRecord.read failed with code $count")
                 }
-                if (count == 0) continue
+                if (count == 0) {
+                    zeroReadCount++
+                    if (zeroReadCount >= 100) {
+                        throw IllegalStateException("Microphone returned no PCM samples for 100 consecutive reads")
+                    }
+                    Thread.sleep(10)
+                    continue
+                }
+                zeroReadCount = 0
+
+                // Keep only aggregate signal levels for diagnostics. Never persist or log
+                // microphone samples or speech content.
+                for (index in 0 until count) {
+                    val sample = buffer[index].toInt()
+                    diagnosticSquares += sample.toDouble() * sample.toDouble()
+                    diagnosticPeak = maxOf(diagnosticPeak, kotlin.math.abs(sample))
+                }
+                diagnosticSamples += count
+                totalSamples += count
+                val now = SystemClock.elapsedRealtime()
+                if (now - diagnosticWindowStartedAt >= 2000L && diagnosticSamples > 0L) {
+                    val rms = (sqrt(diagnosticSquares / diagnosticSamples.toDouble()) / 32768.0).toFloat()
+                    getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+                        .putFloat("wake_audio_rms", rms)
+                        .putInt("wake_audio_peak", diagnosticPeak)
+                        .putLong("wake_audio_at", System.currentTimeMillis())
+                        .putLong("wake_audio_samples", totalSamples)
+                        .putLong("wake_pcm_chunks", totalPcmChunks)
+                        .putLong("kws_decode_calls", totalDecodeCalls)
+                        .putFloat("kws_threshold", 0.25f)
+                        .apply()
+                    Log.i(TAG, "Wake pipeline: rms=$rms peak=$diagnosticPeak samples=$totalSamples pcmChunks=$totalPcmChunks decodeCalls=$totalDecodeCalls threshold=0.25")
+                    diagnosticWindowStartedAt = now
+                    diagnosticSamples = 0L
+                    diagnosticSquares = 0.0
+                    diagnosticPeak = 0
+                }
+
                 val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
                 kwsStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
+                totalPcmChunks++
                 while (kws.isReady(kwsStream)) {
                     kws.decode(kwsStream)
+                    totalDecodeCalls++
                     val result = kws.getResult(kwsStream)
                     if (result.keyword.isNotBlank()) {
+                        Log.i(TAG, "Wake keyword matched: ${result.keyword}")
                         kws.reset(kwsStream)
                         onWakeDetected(result.keyword)
                         return
@@ -258,7 +313,10 @@ class JarvisWakeWordService : Service() {
         Log.i(TAG, "Wake word detected")
         broadcastStatus("live_connecting")
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .edit().putString("status", "live_connecting").putBoolean("enabled", true).apply()
+            .edit().putString("status", "live_connecting")
+            .putString("status_message", "Hey JARVIS detected · Starting Gemini Live")
+            .remove("last_error")
+            .putBoolean("enabled", true).apply()
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val pendingIntent = launchIntent?.let {
             PendingIntent.getActivity(
@@ -331,6 +389,8 @@ class JarvisWakeWordService : Service() {
                     if (!isCurrentLiveSession(sessionEpoch)) return
                     // Count consecutive failures, not the lifetime reconnects of a healthy session.
                     reconnectAttempts = 0
+                    getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+                        .remove("last_error").apply()
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
                     if (!hasGreetedInLiveSession) {
                         hasGreetedInLiveSession = true
@@ -393,14 +453,14 @@ class JarvisWakeWordService : Service() {
                 override fun onClosed(code: Int, reason: String) {
                     if (isCurrentLiveSession(sessionEpoch)) {
                         sendLiveEvent("reconnecting", code.toString() + ":" + reason.take(100))
-                        scheduleLiveReconnect("Gemini Live disconnected", sessionEpoch)
+                        scheduleLiveReconnect("Gemini Live disconnected ($code): ${reason.take(100)}", sessionEpoch)
                     }
                 }
                 override fun onError(message: String) {
                     if (isCurrentLiveSession(sessionEpoch)) {
                         Log.e(TAG, "Gemini Live: $message")
                         sendLiveEvent("reconnecting", message)
-                        scheduleLiveReconnect("Gemini Live connection error", sessionEpoch)
+                        scheduleLiveReconnect(message, sessionEpoch)
                     }
                 }
             }
@@ -410,7 +470,8 @@ class JarvisWakeWordService : Service() {
             track.play()
             liveRunning = true
             getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
-                .putBoolean("enabled", true).putString("status", "live_connecting").apply()
+                .putBoolean("enabled", true).putString("status", "live_connecting")
+                .putString("status_message", "Preparing Gemini Live audio and secure connection").apply()
             updateNotification("Gemini Live active · Speak to JARVIS")
             liveClient?.start()
             liveWorker = thread(name = "JarvisGeminiLiveAudio", isDaemon = true) {
@@ -452,6 +513,10 @@ class JarvisWakeWordService : Service() {
 
     private fun resumeWakeWordAfterLiveFailure(reason: String, expectedEpoch: Long) {
         if (explicitStopRequested || !liveRequested || !isCurrentLiveSession(expectedEpoch)) return
+        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+            .putString("last_error", reason.take(180))
+            .putString("status_message", "Gemini Live fallback: ${reason.take(140)}")
+            .apply()
         sendLiveEvent("fallback", reason.take(180))
         stopLiveSession {
             try {
@@ -498,8 +563,15 @@ class JarvisWakeWordService : Service() {
     }
 
     private fun setLiveStatus(status: String, message: String) {
-        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
-            .putString("status", status).putBoolean("enabled", status != "stopped" && status != "error").apply()
+        val preferences = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+        val editor = preferences.edit()
+            .putString("status", status)
+            .putString("status_message", message.take(180))
+            .putBoolean("enabled", status != "stopped" && status != "error")
+        if (status == "live_reconnecting") {
+            editor.putString("last_error", message.take(180))
+        }
+        editor.apply()
         updateNotification(message.take(120))
         broadcastStatus(status)
     }

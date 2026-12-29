@@ -108,6 +108,8 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         String status = preferences.getString("status", "stopped");
         String keyword = preferences.getString("keyword", "");
         String errorMessage = preferences.getString("error_message", "");
+        String statusMessage = preferences.getString("status_message", "");
+        String lastError = preferences.getString("last_error", "");
         boolean enabled = preferences.getBoolean("enabled", false);
         int ownerPid = preferences.getInt("owner_pid", -1);
         // Capacitor and the foreground service share one process. A PID mismatch
@@ -119,6 +121,16 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         result.put("status", status);
         result.put("keyword", keyword);
         result.put("errorMessage", errorMessage);
+        result.put("statusMessage", statusMessage);
+        result.put("lastError", lastError);
+        result.put("audioRms", preferences.getFloat("wake_audio_rms", 0f));
+        result.put("audioPeak", preferences.getInt("wake_audio_peak", 0));
+        long audioAt = preferences.getLong("wake_audio_at", 0L);
+        result.put("audioAgeMs", audioAt > 0L ? Math.max(0L, System.currentTimeMillis() - audioAt) : -1L);
+        result.put("audioSamples", preferences.getLong("wake_audio_samples", 0L));
+        result.put("pcmChunks", preferences.getLong("wake_pcm_chunks", 0L));
+        result.put("kwsDecodeCalls", preferences.getLong("kws_decode_calls", 0L));
+        result.put("kwsThreshold", preferences.getFloat("kws_threshold", 0.25f));
         result.put("enabled", enabled);
         call.resolve(result);
     }

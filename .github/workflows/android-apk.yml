@@ -135,8 +135,8 @@ jobs:
           test -s "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
           # Generate a model-tokenized wake phrase. Inline raw text passed to
           # KeywordSpotter.createStream() is not valid BPE input for this model.
-          python3 -m pip install --disable-pip-version-check --no-cache-dir "sherpa-onnx==1.13.5" sentencepiece pypinyin
-          python3 -c "import sentencepiece, pypinyin, sherpa_onnx; print(\"Sherpa BPE tokenizer dependencies ready\")"
+          python3 -m pip install --disable-pip-version-check --no-cache-dir "sherpa-onnx==1.13.5" sentencepiece pypinyin numpy
+          python3 -c "import sentencepiece, pypinyin, sherpa_onnx, numpy; print(\"Sherpa BPE tokenizer dependencies ready\")"
           printf 'HEY JARVIS\n' > "$MODEL_DIR/keywords_raw.txt"
           sherpa-onnx-cli text2token \
             --tokens "$MODEL_DIR/tokens.txt" \
@@ -144,8 +144,16 @@ jobs:
             --bpe-model "$MODEL_DIR/bpe.model" \
             "$MODEL_DIR/keywords_raw.txt" "$MODEL_DIR/keywords.txt"
           test -s "$MODEL_DIR/keywords.txt"
-          grep -q '▁HE' "$MODEL_DIR/keywords.txt"
+          grep -Fxq '▁HE Y ▁JA R VI S' "$MODEL_DIR/keywords.txt"
+          # Generate an English speech fixture containing the exact production wake phrase.
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends espeak-ng ffmpeg
+          espeak-ng -v en-us -s 135 -w "$RUNNER_TEMP/hey-jarvis-source.wav" "Hey JARVIS"
+          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/hey-jarvis-source.wav" -ar 16000 -ac 1 -c:a pcm_s16le "$MODEL_DIR/hey-jarvis.wav"
+          # Test the exact generated Android keyword file with Android-equivalent KWS defaults.
+          python3 tests/wake-model-smoke.py "$MODEL_DIR" "$MODEL_DIR/hey-jarvis.wav"
           rm -rf "$MODEL_DIR/test_wavs"
+          rm -f "$MODEL_DIR/hey-jarvis.wav"
           rm -f "$MODEL_DIR"/*.int8.onnx "$MODEL_DIR"/README.md "$MODEL_DIR"/bpe.model "$MODEL_DIR"/keywords_raw.txt
           mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
           cp android-native/JarvisWakeWordService.kt android/app/src/main/java/com/hemanth/jarvis/next/
