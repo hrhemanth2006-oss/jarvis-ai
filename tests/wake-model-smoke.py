@@ -24,7 +24,8 @@ def detect(spotter, path):
     stream.accept_waveform(sample_rate, np.zeros(int(0.2 * sample_rate), dtype=np.float32))
     stream.input_finished()
     found = []
-    while spotter.is_ready(stream):
+    while True:
+        ready = spotter.is_ready(stream)
         result = spotter.get_result(stream)
         if result:
             payload = json.loads(result)
@@ -32,6 +33,8 @@ def detect(spotter, path):
             if keyword:
                 found.append(keyword)
             spotter.reset_stream(stream)
+        if not ready:
+            break
         spotter.decode_streams([stream])
     return found
 
