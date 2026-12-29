@@ -1393,12 +1393,17 @@ updateButtons();
  setStatus("CONNECTING TO GEMINI LIVE...");
 
  try{
+  if(!agentDeviceIdentity) await agentCreateIdentity();
+  const deviceSessionToken=await agentAuthenticate();
   audioContext=new(window.AudioContext||window.webkitAudioContext)();
   await audioContext.resume();
 
   const response=await fetch(API_URL+"token",{
    method:"POST",
-   headers:{"Content-Type":"application/json"},
+   headers:{
+    "Content-Type":"application/json",
+    "Authorization":"Bearer "+deviceSessionToken
+   },
    body:"{}"
   });
   const data=await response.json();
