@@ -53,6 +53,7 @@ class JarvisProactiveFriendService : Service() {
     @Volatile private var liveRequested = false
     @Volatile private var explicitStopRequested = false
     @Volatile private var liveRunning = false
+    @Volatile private var liveReady = false
     @Volatile private var liveMuted = false
     @Volatile private var liveClient: JarvisGeminiLiveClient? = null
     @Volatile private var liveListener: JarvisGeminiLiveClient.Listener? = null
@@ -199,6 +200,7 @@ class JarvisProactiveFriendService : Service() {
                 }
                 override fun onReady() {
                     if (!isCurrentLiveSession(sessionEpoch)) return
+                    liveReady = true
                     reconnectAttempts = 0
                     getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
                         .remove("last_error").apply()
@@ -259,12 +261,14 @@ class JarvisProactiveFriendService : Service() {
                     sendLiveEvent("interrupted", "")
                 }
                 override fun onClosed(code: Int, reason: String) {
+                    liveReady = false
                     if (isCurrentLiveSession(sessionEpoch)) {
                         sendLiveEvent("reconnecting", code.toString() + ":" + reason.take(100))
                         scheduleLiveReconnect("Gemini Live disconnected ($code): ${reason.take(100)}", sessionEpoch)
                     }
                 }
                 override fun onError(message: String) {
+                    liveReady = false
                     if (isCurrentLiveSession(sessionEpoch)) {
                         Log.e(TAG, "Gemini Live: $message")
                         sendLiveEvent("reconnecting", message)
@@ -276,6 +280,7 @@ class JarvisProactiveFriendService : Service() {
             liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, { JarvisDeviceSessionAuthenticator(applicationContext).authenticate() }, listener)
             recorder.startRecording()
             track.play()
+            liveReady = false
             liveRunning = true
             getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
                 .putBoolean("enabled", true).putString("status", "live_connecting")
@@ -404,6 +409,7 @@ class JarvisProactiveFriendService : Service() {
             reconnectHandler.removeCallbacksAndMessages(null)
             reconnectScheduled.set(false)
             liveRunning = false
+            liveReady = false
             liveMuted = false
             liveRequested = false
             liveTeardownInProgress = true
@@ -455,7 +461,7 @@ class JarvisProactiveFriendService : Service() {
     }
 
     private fun runProactiveChecks() {
-        if (serviceDestroyed.get() || !liveRunning || proactiveCheckInFlight) return
+        if (serviceDestroyed.get() || !liveRunning || !liveReady || proactiveCheckInFlight) return
         val preferences = getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
         if (!preferences.getBoolean("enabled", false)) {
             stopSelf()
