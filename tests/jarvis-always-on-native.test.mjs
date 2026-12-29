@@ -352,7 +352,7 @@ test("native Gemini Live reconnect uses bounded exponential backoff and cancels 
 test("native Gemini Live renews sessions when the server sends goAway", () => {
   assert.match(liveClient, /message\.has\("goAway"\)/);
   assert.match(liveClient, /listener\.onClosed\(1012, "Gemini Live requested session renewal"\)/);
-  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected"\)/);
+  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected", sessionEpoch\)/);
 });
 
 test("native background Memory session keeps only wrapped DEK and bearer token in process memory", () => {
@@ -511,5 +511,14 @@ test("Gemini Live playback executor is recreated after session cleanup", () => {
 test("Gemini microphone capture failure also restores local wake-word listening", () => {
   const capture = service.slice(service.indexOf('Log.e(TAG, "Gemini audio capture failed"'), service.indexOf("} finally {", service.indexOf('Log.e(TAG, "Gemini audio capture failed"')));
   assert.match(capture, /reconnectHandler\.post/);
-  assert.match(capture, /resumeWakeWordAfterLiveFailure\("Gemini microphone capture failed"\)/);
+  assert.match(capture, /resumeWakeWordAfterLiveFailure\("Gemini microphone capture failed", sessionEpoch\)/);
+});
+
+
+test("stale Gemini Live callbacks cannot affect a later wake conversation", () => {
+  assert.match(service, /private val liveSessionEpoch = AtomicLong\(0L\)/);
+  assert.match(service, /sessionEpoch == liveSessionEpoch\.get\(\) && !liveClosed\.get\(\)/);
+  assert.match(service, /liveSessionEpoch\.incrementAndGet\(\)\s*liveClosed\.set\(true\)/);
+  assert.match(service, /if \(sessionEpoch != liveSessionEpoch\.get\(\) \|\| !liveRunning \|\| liveClosed\.get\(\)\)/);
+  assert.match(service, /isCurrentLiveSession\(sessionEpoch\)/);
 });
