@@ -76,7 +76,7 @@ test("wake-word service is intentionally non-sticky and does not claim automatic
 
 test("native bridge publishes starting state before Android schedules the foreground service", () => {
   const start = plugin.slice(plugin.indexOf("private void startService"), plugin.indexOf("@PluginMethod", plugin.indexOf("private void startService")));
-  assert.match(start, /putString\("status", "starting"\)\.putBoolean\("enabled", true\)/);
+  assert.match(start, /putString\("status", "starting"\)[\s\S]*putBoolean\("enabled", true\)/);
   assert.ok(start.indexOf("putString") < start.indexOf("startForegroundService"));
   assert.match(start, /catch \(RuntimeException error\)[\s\S]*putString\("status", "error"\)[\s\S]*putBoolean\("enabled", false\)/);
 });
@@ -483,7 +483,7 @@ test("native status detects a process-death stale listening flag and exposes res
 
 test("wake startup records the current process owner before Android schedules the service", () => {
   const start = plugin.slice(plugin.indexOf("private void startService"), plugin.indexOf("@PluginMethod", plugin.indexOf("private void startService")));
-  assert.match(start, /putString\("status", "starting"\)\.putBoolean\("enabled", true\)[\s\S]*putInt\("owner_pid", android\.os\.Process\.myPid\(\)\)/);
+  assert.match(start, /putString\("status", "starting"\)[\s\S]*putBoolean\("enabled", true\)[\s\S]*putInt\("owner_pid", android\.os\.Process\.myPid\(\)\)/);
   assert.ok(start.indexOf("putInt(\"owner_pid\"") < start.indexOf("startForegroundService"));
 });
 
@@ -515,7 +515,7 @@ test("Gemini Live reconnect exhaustion returns to local wake-word listening inst
   assert.doesNotMatch(reconnect, /stopSelf\(\)/);
   const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
   assert.match(fallback, /stopLiveSession \{[\s\S]*startDetector\(\)/);
-  assert.match(fallback, /putString\("status", "error"\)\.putBoolean\("enabled", false\)/);
+  assert.match(fallback, /recordServiceError\("Could not restore local wake-word listening after Gemini Live failure", error\)/);
 });
 
 test("a new wake event re-arms Live session state after returning to local listening", () => {
