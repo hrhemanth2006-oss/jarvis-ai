@@ -487,7 +487,7 @@ class JarvisWakeWordService : Service() {
                 liveClient?.start()
             } catch (error: Exception) {
                 Log.e(TAG, "Could not schedule Gemini Live reconnect", error)
-                scheduleLiveReconnect("Gemini Live retry failed")
+                scheduleLiveReconnect("Gemini Live retry failed", sessionEpoch)
             }
         }, delayMs)
     }
