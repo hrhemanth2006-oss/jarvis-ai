@@ -81,7 +81,8 @@ public final class JarvisProactiveFriendPlugin extends Plugin {
 
     @PermissionCallback
     public void microphonePermissionCallback(PluginCall call) {
-        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
             call.reject("Microphone permission was not granted.");
             return;
         }
