@@ -1856,7 +1856,17 @@ async function checkNativeWakeHandoff(){
   if(state.status==="listening"){
    nativeLiveActive=false;
    const lastError=String(state.lastError||"").replace(/[\\r\\n]+/g," ").slice(0,120);
-   setStatus(lastError?"LISTENING LOCALLY · LAST GEMINI ISSUE: "+lastError:"LISTENING LOCALLY FOR HEY JARVIS");
+   const audioAgeMs=Number(state.audioAgeMs??-1);
+   const audioPeak=Number(state.audioPeak||0);
+   const audioRms=Number(state.audioRms||0);
+   if(audioAgeMs<0||audioAgeMs>6000){
+    setStatus("WAKE MIC INPUT NOT CONFIRMED · CHECK MICROPHONE CAPTURE");
+   }else if(audioPeak<24){
+    setStatus("WAKE MIC INPUT NEAR SILENT · PEAK "+audioPeak);
+   }else{
+    setStatus("MIC ACTIVE · PEAK "+audioPeak+" · RMS "+audioRms.toFixed(4)+" · HEY JARVIS READY");
+   }
+   if(lastError) setStatus("MIC ACTIVE · LAST GEMINI ISSUE: "+lastError);
   }else if(state.status==="live_connecting"||state.status==="live_ready"){
    nativeLiveActive=true;
    const detail=String(state.statusMessage||"").replace(/[\\r\\n]+/g," ").slice(0,120);
