@@ -37,7 +37,7 @@ test("all browser and native Hey JARVIS wake-word entry points are removed", () 
 
 test("manual Gemini Live remains available with the existing Orus voice", () => {
   assert.match(html, /async function startLive\(/);
-  assert.match(html, /models\.gemini-3\.8-live/);
+  assert.match(html, /models\/gemini-3\.8-live/);
   assert.match(html, /voiceName:"Orus"/);
   assert.match(html, /socket\.onmessage=async event/);
 });
