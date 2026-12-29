@@ -74,6 +74,8 @@ class JarvisWakeWordService : Service() {
     private var liveWorker: Thread? = null
     private val liveClosed = AtomicBoolean(false)
     private val liveSessionEpoch = AtomicLong(0L)
+    @Volatile private var liveTeardownInProgress = false
+    private val serviceDestroyed = AtomicBoolean(false)
     @Volatile private var livePlaybackExecutor: java.util.concurrent.ExecutorService = newLivePlaybackExecutor()
 
     private fun newLivePlaybackExecutor(): java.util.concurrent.ExecutorService =
@@ -276,7 +278,7 @@ class JarvisWakeWordService : Service() {
 
 
     private fun startLiveSession() {
-        if (liveRunning || liveClosed.get()) return
+        if (liveRunning || liveClosed.get() || liveTeardownInProgress || serviceDestroyed.get()) return
         val sessionEpoch = liveSessionEpoch.incrementAndGet()
         try {
             if (livePlaybackExecutor.isShutdown) {
@@ -446,20 +448,21 @@ class JarvisWakeWordService : Service() {
     private fun resumeWakeWordAfterLiveFailure(reason: String, expectedEpoch: Long) {
         if (explicitStopRequested || !liveRequested || !isCurrentLiveSession(expectedEpoch)) return
         sendLiveEvent("fallback", reason.take(180))
-        stopLiveSession()
-        try {
-            synchronized(lifecycleLock) {
-                if (explicitStopRequested) return
-                hasGreetedInLiveSession = false
-                reconnectAttempts = 0
-                startDetector()
+        stopLiveSession {
+            try {
+                synchronized(lifecycleLock) {
+                    if (explicitStopRequested || serviceDestroyed.get()) return@ synchronized
+                    hasGreetedInLiveSession = false
+                    reconnectAttempts = 0
+                    startDetector()
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not restore local wake-word listening after Gemini Live failure", error)
+                getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+                    .edit().putString("status", "error").putBoolean("enabled", false).apply()
+                broadcastStatus("error")
+                stopSelf()
             }
-        } catch (error: Exception) {
-            Log.e(TAG, "Could not restore local wake-word listening after Gemini Live failure", error)
-            getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-                .edit().putString("status", "error").putBoolean("enabled", false).apply()
-            broadcastStatus("error")
-            stopSelf()
         }
     }
 
@@ -516,37 +519,71 @@ class JarvisWakeWordService : Service() {
             .putExtra("type", type).putExtra("value", value.take(4000)))
     }
 
-    private fun stopLiveSession() {
+    private fun stopLiveSession(onStopped: (() -> Unit)? = null) {
         transcriptFlushHandler.removeCallbacks(transcriptFlushTask)
         JarvisMemorySession.flush(applicationContext)
-        liveSessionEpoch.incrementAndGet()
-        liveClosed.set(true)
-        reconnectHandler.removeCallbacksAndMessages(null)
-        reconnectScheduled.set(false)
-        liveRunning = false
-        liveMuted = false
-        liveRequested = false
-        try { liveRecorder?.stop() } catch (_: Exception) {}
-        liveWorker?.interrupt()
-        if (liveWorker !== Thread.currentThread()) {
-            try { liveWorker?.join(1500) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        val teardownWorker: Thread?
+        val recorder: AudioRecord?
+        val track: AudioTrack?
+        val client: JarvisGeminiLiveClient?
+        val echo: AcousticEchoCanceler?
+        val noise: NoiseSuppressor?
+        val executor: java.util.concurrent.ExecutorService
+        val lock: PowerManager.WakeLock?
+        synchronized(lifecycleLock) {
+            liveSessionEpoch.incrementAndGet()
+            liveClosed.set(true)
+            reconnectHandler.removeCallbacksAndMessages(null)
+            reconnectScheduled.set(false)
+            liveRunning = false
+            liveMuted = false
+            liveRequested = false
+            liveTeardownInProgress = true
+            teardownWorker = liveWorker
+            recorder = liveRecorder
+            track = liveTrack
+            client = liveClient
+            echo = echoCanceler
+            noise = noiseSuppressor
+            executor = livePlaybackExecutor
+            lock = wakeLock
+            liveClient = null
+            liveListener = null
+            try { recorder?.stop() } catch (_: Exception) {}
+            teardownWorker?.interrupt()
+            try { track?.pause(); track?.flush(); track?.stop() } catch (_: Exception) {}
+            client?.close()
+            executor.shutdownNow()
         }
-        liveWorker = null
-        liveClient?.close()
-        liveClient = null
-        liveListener = null
-        try { liveTrack?.pause(); liveTrack?.flush(); liveTrack?.stop() } catch (_: Exception) {}
-        liveTrack?.release()
-        liveTrack = null
-        liveRecorder?.release()
-        liveRecorder = null
-        try { echoCanceler?.release() } catch (_: Exception) {}
-        echoCanceler = null
-        try { noiseSuppressor?.release() } catch (_: Exception) {}
-        noiseSuppressor = null
-        livePlaybackExecutor.shutdownNow()
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        thread(name = "JarvisLiveTeardown", isDaemon = true) {
+            var interrupted = false
+            try {
+                if (teardownWorker != null && teardownWorker !== Thread.currentThread()) {
+                    while (teardownWorker.isAlive) {
+                        try { teardownWorker.join() } catch (_: InterruptedException) { interrupted = true }
+                    }
+                }
+                try { executor.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS) }
+                catch (_: InterruptedException) { interrupted = true }
+                try { track?.release() } catch (_: Exception) {}
+                try { recorder?.release() } catch (_: Exception) {}
+                try { echo?.release() } catch (_: Exception) {}
+                try { noise?.release() } catch (_: Exception) {}
+                lock?.let { if (it.isHeld) it.release() }
+            } finally {
+                synchronized(lifecycleLock) {
+                    if (liveWorker === teardownWorker) liveWorker = null
+                    if (liveRecorder === recorder) liveRecorder = null
+                    if (liveTrack === track) liveTrack = null
+                    if (echoCanceler === echo) echoCanceler = null
+                    if (noiseSuppressor === noise) noiseSuppressor = null
+                    if (wakeLock === lock) wakeLock = null
+                    liveTeardownInProgress = false
+                }
+                if (interrupted) Thread.currentThread().interrupt()
+                reconnectHandler.post { onStopped?.invoke() }
+            }
+        }
     }
 
     private fun broadcastStatus(status: String) {
@@ -602,6 +639,7 @@ class JarvisWakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        serviceDestroyed.set(true)
         synchronized(lifecycleLock) { explicitStopRequested = true }
         if (liveRunning || liveClient != null) sendLiveEvent("closed", "service_stopped")
         stopLiveSession()
