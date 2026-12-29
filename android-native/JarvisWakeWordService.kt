@@ -104,7 +104,7 @@ class JarvisWakeWordService : Service() {
                         startForegroundCompat(buildNotification("Loading offline wake-word model…"))
                         startDetector()
                     } catch (error: Exception) {
-                        Log.e(TAG, "Could not start wake-word service", error)
+                        recordServiceError("Wake-word startup failed", error)
                         // Roll back every partially initialized native resource before the
                         // service is destroyed; startDetector can fail after model creation.
                         running = false
@@ -218,16 +218,23 @@ class JarvisWakeWordService : Service() {
             }
         } catch (error: Exception) {
             if (running) {
-                Log.e(TAG, "Wake-word audio loop failed", error)
-                getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-                    .edit().putString("status", "error").putBoolean("enabled", false).apply()
-                broadcastStatus("error")
+                recordServiceError("Wake-word microphone capture failed", error)
                 stopSelf()
             }
         } finally {
             synchronized(lifecycleLock) { releaseDetectorResources() }
             if (liveRequested && !liveClosed.get()) startLiveSession()
         }
+    }
+
+    private fun recordServiceError(phase: String, error: Throwable) {
+        val detail = error.message?.take(180)?.ifBlank { null } ?: "No system detail was supplied"
+        val reason = "$phase · ${error.javaClass.simpleName}: $detail"
+        Log.e(TAG, reason, error)
+        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+            .edit().putString("status", "error").putString("error_message", reason)
+            .putBoolean("enabled", false).apply()
+        broadcastStatus("error")
     }
 
     private fun releaseDetectorResources() {
@@ -456,10 +463,7 @@ class JarvisWakeWordService : Service() {
                     startDetector()
                 }
             } catch (error: Exception) {
-                Log.e(TAG, "Could not restore local wake-word listening after Gemini Live failure", error)
-                getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-                    .edit().putString("status", "error").putBoolean("enabled", false).apply()
-                broadcastStatus("error")
+                recordServiceError("Could not restore local wake-word listening after Gemini Live failure", error)
                 stopSelf()
             }
         }
