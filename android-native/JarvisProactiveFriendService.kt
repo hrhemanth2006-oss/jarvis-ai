@@ -472,13 +472,14 @@ class JarvisProactiveFriendService : Service() {
             preferences.edit().putLong("last_important_check_at", now).apply()
             thread(name = "JarvisImportantUpdateCheck", isDaemon = true) {
                 try {
+                    val activityAtStart = lastUserActivityAt
                     val previous = preferences.getString("last_update_summary", "").orEmpty()
                     val prompt = "Check for genuinely important current time-sensitive updates using only live news/status search sources available to the JARVIS service. Prioritize safety, major service outages, severe weather and major events relevant to the user in India. " +
                         (if (previous.isBlank()) "No prior update reported." else "Previously reported update; do not repeat unless materially changed: " + previous) +
                         " If live search is unavailable, or no verified materially new important update exists, reply exactly NO_IMPORTANT_UPDATE. Do not speculate, repeat old items or invent sources. For a verified update, state its source and publication time."
                     val reply = fetchFriendReply(prompt)
                     if (!serviceDestroyed.get() && preferences.getBoolean("enabled", false) &&
-                        reply.isNotBlank() && !reply.matches(Regex("(?i)NO[_ ]IMPORTANT[_ ]UPDATE[.!\\s]*"))) {
+                        lastUserActivityAt == activityAtStart && reply.isNotBlank() && !reply.matches(Regex("(?i)NO[_ ]IMPORTANT[_ ]UPDATE[.!\\s]*"))) {
                         val summary = reply.take(700)
                         val completedAt = System.currentTimeMillis()
                         preferences.edit().putString("last_update_summary", summary)
