@@ -128,6 +128,9 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         long audioAt = preferences.getLong("wake_audio_at", 0L);
         result.put("audioAgeMs", audioAt > 0L ? Math.max(0L, System.currentTimeMillis() - audioAt) : -1L);
         result.put("audioSamples", preferences.getLong("wake_audio_samples", 0L));
+        result.put("pcmChunks", preferences.getLong("wake_pcm_chunks", 0L));
+        result.put("kwsDecodeCalls", preferences.getLong("kws_decode_calls", 0L));
+        result.put("kwsThreshold", preferences.getFloat("kws_threshold", 0.25f));
         result.put("enabled", enabled);
         call.resolve(result);
     }
