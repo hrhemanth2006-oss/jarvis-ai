@@ -522,3 +522,12 @@ test("stale Gemini Live callbacks cannot affect a later wake conversation", () =
   assert.match(service, /if \(sessionEpoch != liveSessionEpoch\.get\(\) \|\| !liveRunning \|\| liveClosed\.get\(\)\)/);
   assert.match(service, /isCurrentLiveSession\(sessionEpoch\)/);
 });
+
+
+test("explicit JARVIS off prevents a queued Live recovery from restarting the wake listener", () => {
+  assert.match(service, /ACTION_STOP -> \{\s*synchronized\(lifecycleLock\) \{ explicitStopRequested = true \}/);
+  assert.match(service, /command\.contains\("jarvis off"\)[\s\S]*explicitStopRequested = true[\s\S]*stopSelf\(\)/);
+  const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
+  assert.match(fallback, /if \(explicitStopRequested \|\| !liveRequested \|\| !isCurrentLiveSession\(expectedEpoch\)\) return/);
+  assert.match(fallback, /synchronized\(lifecycleLock\) \{\s*if \(explicitStopRequested\) return[\s\S]*startDetector\(\)/);
+});
