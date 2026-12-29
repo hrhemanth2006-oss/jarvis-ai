@@ -199,14 +199,10 @@ class JarvisProactiveFriendService : Service() {
                 }
                 override fun onReady() {
                     if (!isCurrentLiveSession(sessionEpoch)) return
-                    // Count consecutive failures, not the lifetime reconnects of a healthy session.
                     reconnectAttempts = 0
                     getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
                         .remove("last_error").apply()
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
-                    hasGreetedInLiveSession = true else {
-                        liveClient?.sendText("The connection was restored. Briefly tell the user you are back, then continue listening.")
-                    }
                 }
                 override fun onInputTranscript(text: String) {
                     if (!isCurrentLiveSession(sessionEpoch)) return
@@ -350,7 +346,7 @@ class JarvisProactiveFriendService : Service() {
             try {
                 liveClient?.close()
                 val listener = liveListener ?: throw IllegalStateException("Gemini Live listener is unavailable")
-                liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, listener)
+                liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, { JarvisDeviceSessionAuthenticator(applicationContext).authenticate() }, listener)
                 liveClient?.start()
             } catch (error: Exception) {
                 Log.e(TAG, "Could not schedule Gemini Live reconnect", error)
@@ -576,7 +572,7 @@ class JarvisProactiveFriendService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "JARVIS Always Listening", NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "JARVIS Proactive Friend", NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Visible notification while JARVIS Proactive Friend Mode uses the microphone."
                 setShowBadge(false)
