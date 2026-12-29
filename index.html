@@ -1984,8 +1984,7 @@ async function setProactiveEnabled(enabled){
     await nativeBridge.stop();
     setStatus("PROACTIVE FRIEND OFF · RELEASING MICROPHONE");
    }catch(error){
-    nativeServiceStopping=false;
-    setStatus("PROACTIVE FRIEND STOP ERROR · "+String(error?.message||error).slice(0,120));
+    setStatus("PROACTIVE FRIEND STOP ERROR · MICROPHONE RELEASE NOT CONFIRMED · "+String(error?.message||error).slice(0,90));
    }
    proactiveOutputActive=false;
   }
