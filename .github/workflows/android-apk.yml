@@ -145,6 +145,8 @@ jobs:
             "$MODEL_DIR/keywords_raw.txt" "$MODEL_DIR/keywords.txt"
           test -s "$MODEL_DIR/keywords.txt"
           grep -Fxq '▁HE Y ▁JA R VI S' "$MODEL_DIR/keywords.txt"
+          # Verify real offline inference with the model release fixtures before pruning them.
+          python3 tests/wake-model-smoke.py "$MODEL_DIR"
           rm -rf "$MODEL_DIR/test_wavs"
           rm -f "$MODEL_DIR"/*.int8.onnx "$MODEL_DIR"/README.md "$MODEL_DIR"/bpe.model "$MODEL_DIR"/keywords_raw.txt
           mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
