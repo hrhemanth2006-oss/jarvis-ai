@@ -1361,7 +1361,7 @@ async function startMicrophone(expectedEpoch=liveStartEpoch){
  micSource=audioContext.createMediaStreamSource(micStream);
  processor=audioContext.createScriptProcessor(4096,1,1);
  processor.onaudioprocess=event=>{
-  if(!liveActive||micMuted||!setupReady||!socket||
+  if(!liveActive||expectedEpoch!==liveStartEpoch||micMuted||!setupReady||!socket||
      socket.readyState!==WebSocket.OPEN)return;
   const input=event.inputBuffer.getChannelData(0);
   const converted=resample(input,audioContext.sampleRate,16000);
