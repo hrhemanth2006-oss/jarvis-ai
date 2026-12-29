@@ -440,7 +440,7 @@ input::placeholder{color:#6389a2}
 
 <div class="controls">
  <button id="mute" disabled>🎤 MUTE MIC</button>
- <button id="wake">HEY JARVIS: OFF</button>
+ <button id="proactiveConversation" class="stop" type="button" aria-pressed="false">PROACTIVE FRIEND: OFF</button>
 </div>
 
 <div class="panel corner">
@@ -891,12 +891,21 @@ let micStream = null;
 let micSource = null;
 let processor = null;
 let liveActive = false;
-let nativeLiveActive = false;
 let micMuted = false;
 let setupReady = false;
 let nextPlayTime = 0;
 let playbackSources = [];
-let wakeEnabled = (()=>{try{return localStorage.getItem("jarvis_always_on_enabled")==="true";}catch(_){return false;}})();
+const PROACTIVE_ENABLED_KEY="jarvis_proactive_friend_enabled_v1";
+const PROACTIVE_LAST_CHECK_KEY="jarvis_proactive_last_update_check_v1";
+const PROACTIVE_LAST_UPDATE_KEY="jarvis_proactive_last_update_summary_v1";
+let proactiveEnabled=false,proactiveOutputActive=false,proactiveAbortController=null,proactiveCheckInFlight=false;
+let lastUserActivityAt=Date.now(),lastProactiveAt=0,lastImportantCheckAt=0,lastProactiveUpdateSummary="";
+try{
+ proactiveEnabled=localStorage.getItem(PROACTIVE_ENABLED_KEY)==="enabled";
+ lastImportantCheckAt=Number(localStorage.getItem(PROACTIVE_LAST_CHECK_KEY))||0;
+ lastProactiveUpdateSummary=localStorage.getItem(PROACTIVE_LAST_UPDATE_KEY)||"";
+}catch(error){console.warn("Could not load proactive settings:",error);}
+const proactiveConversationButton=document.getElementById("proactiveConversation");
 
 let lastVoiceCommand = "";
 
@@ -919,7 +928,7 @@ function mergeLiveTranscript(existing, incoming) {
 }
 function collectLiveTranscript(role,value) {
  const text=String(value||"").trim();
- if(!text||(!liveActive&&!nativeLiveActive))return;
+ if(!text||!liveActive)return;
  if(!liveTranscriptTurn.turnId){
   liveTranscriptTurn.turnId=crypto.randomUUID?crypto.randomUUID():"voice-"+Date.now()+"-"+Math.random().toString(16).slice(2);
   liveTranscriptTurn.startedAt=new Date().toISOString();
@@ -937,19 +946,6 @@ async function flushLiveTranscriptTurn() {
  }
  await window.jarvisSaveConversationTurn({source:"voice",turnId:pending.turnId,startedAt:pending.startedAt,userText:pending.userText,assistantText:pending.assistantText});
 }
-window.addEventListener("jarvis-native-live-event",event=>{
- const detail=event.detail||{},type=String(detail.type||""),value=String(detail.value||"");
- if(type==="input_transcript"){
-  nativeLiveActive=true;
-  collectLiveTranscript("user",value);
- }else if(type==="output_transcript"){
-  nativeLiveActive=true;
-  collectLiveTranscript("assistant",value);
- }else if(type==="closed"||type==="error"){
-  nativeLiveActive=false;
-  void flushLiveTranscriptTurn().catch(error=>console.warn("Native voice transcript save failed:",error));
- }
-});
 async function saveChatTranscriptTurn(userText,assistantText) {
  if(typeof window.jarvisSaveConversationTurn!=="function")return;
  try{
@@ -1238,6 +1234,7 @@ function updateModelIndicator(data){
 }
 
 function say(text){
+  if(proactiveOutputActive&&!proactiveEnabled)return;
   answer.textContent = text;
   if(liveActive)collectLiveTranscript("assistant",text);
 
@@ -1317,7 +1314,7 @@ function stopPlayback(){
 }
 
 function playAudio(base64){
- if(!audioContext)return;
+ if(!audioContext||(proactiveOutputActive&&!proactiveEnabled))return;
  try{
   const binary=atob(base64);
   const samples=new Int16Array(binary.length/2);
@@ -1378,8 +1375,7 @@ async function startMicrophone(){
 
 async function startLive(){
  if(liveActive)return;
- // The native foreground service remains alive after wake detection; its AudioRecord
- // has been released. Do not stop the service during the WebView Gemini handoff.
+ recordUserActivity();
  if(!navigator.mediaDevices?.getUserMedia){
   say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
   return;
@@ -1678,6 +1674,8 @@ if(msg.toolCall?.functionCalls){
     }
 
     if(msg.inputTranscription?.text){
+     proactiveOutputActive=false;
+     recordUserActivity();
      collectLiveTranscript("user",msg.inputTranscription.text);
      transcript.textContent="YOU: "+msg.inputTranscription.text;
 
@@ -1699,6 +1697,8 @@ if(msg.toolCall?.functionCalls){
       app.classList.remove("talking");
      }
      if(content.inputTranscription?.text){
+ proactiveOutputActive=false;
+ recordUserActivity();
  const spokenText = content.inputTranscription.text;
  collectLiveTranscript("user",spokenText);
  transcript.textContent = "YOU: " + spokenText;
@@ -1722,6 +1722,7 @@ if(msg.toolCall?.functionCalls){
       if(part.text && !waLocalTurn) answer.textContent+=part.text;
      }
      if(content.turnComplete){
+     proactiveOutputActive=false;
      void flushLiveTranscriptTurn().catch(error=>console.warn("Voice transcript flush failed:",error));
      setStatus("JARVIS LIVE · LISTENING");
      app.classList.remove("talking");
@@ -1791,127 +1792,7 @@ function stopLive(){
  app.classList.remove("listening","talking");
  muteBtn.textContent="🎤 MUTE MIC";
  updateButtons();
- if(wakeEnabled)window.setTimeout(startWakeWord,1000);
 }
-let wakeStartPromise=null;
-let wakeTransitionEpoch=0;
-let wakeStatusCheckInProgress=false;
-let wakeHandoffInProgress=false;
-
-async function startWakeWord(){
- if(!wakeEnabled||liveActive)return;
- if(wakeStartPromise)return wakeStartPromise;
- const startEpoch=wakeTransitionEpoch;
- const startTask=(async()=>{
-  if(!window.JarvisAlwaysOn){
-   wakeEnabled=false;
-   const btn=document.getElementById("wake");
-   btn.textContent="HEY JARVIS: OFF";
-   setStatus("NATIVE WAKE SERVICE UNAVAILABLE · ANDROID APK REQUIRED");
-   return;
-  }
-  try{
-   const result=await window.JarvisAlwaysOn.start();
-   if(startEpoch!==wakeTransitionEpoch){
-    await window.JarvisAlwaysOn.stop();
-    if(wakeEnabled)queueMicrotask(()=>void startWakeWord());
-    return;
-   }
-   wakeEnabled=true;
-   try{localStorage.setItem("jarvis_always_on_enabled","true");}catch(_){}
-   document.getElementById("wake").textContent="HEY JARVIS: ON";
-   setStatus(result.status==="starting"?"STARTING OFFLINE HEY JARVIS DETECTOR":"LISTENING LOCALLY FOR HEY JARVIS");
-  }catch(error){
-   if(startEpoch!==wakeTransitionEpoch)return;
-   wakeEnabled=false;
-   try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
-   document.getElementById("wake").textContent="HEY JARVIS: OFF";
-   setStatus("ALWAYS-ON ERROR · "+String(error?.message||error).slice(0,100));
-  }
- })();
- wakeStartPromise=startTask;
- try{await startTask;}finally{if(wakeStartPromise===startTask)wakeStartPromise=null;}
-}
-
-async function toggleWakeWord(){
- const btn=document.getElementById("wake");
- wakeTransitionEpoch++;
- if(wakeEnabled){
-  wakeEnabled=false;
-  try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
-  try{await window.JarvisAlwaysOn?.stop();}catch(error){console.error("Could not stop Always-On service:",error);}
-  btn.textContent="HEY JARVIS: OFF";
-  setStatus("ALWAYS LISTENING OFF");
- }else{
-  wakeEnabled=true;
-  await startWakeWord();
- }
-}
-
-async function checkNativeWakeHandoff(){
- if(wakeStatusCheckInProgress||!wakeEnabled||liveActive||document.visibilityState!=="visible"||!window.JarvisAlwaysOn)return;
- wakeStatusCheckInProgress=true;
- try{
-  const state=await window.JarvisAlwaysOn.getStatus();
-  if(state.status==="listening"){
-   nativeLiveActive=false;
-   const lastError=String(state.lastError||"").replace(/[\\r\\n]+/g," ").slice(0,120);
-   const audioAgeMs=Number(state.audioAgeMs??-1);
-   const audioPeak=Number(state.audioPeak||0);
-   const audioRms=Number(state.audioRms||0);
-   const pcmChunks=Number(state.pcmChunks||0);
-   const kwsDecodeCalls=Number(state.kwsDecodeCalls||0);
-   const kwsThreshold=Number(state.kwsThreshold??0.25);
-   const geminiNote=lastError?" · LAST GEMINI ISSUE: "+lastError:"";
-   if(audioAgeMs<0||audioAgeMs>6000){
-    setStatus("WAKE MIC INPUT NOT CONFIRMED · CHECK MICROPHONE CAPTURE"+geminiNote);
-   }else if(audioPeak<24){
-    setStatus("WAKE MIC INPUT NEAR SILENT · PEAK "+audioPeak+geminiNote);
-   }else{
-    setStatus("MIC ACTIVE · PEAK "+audioPeak+" · RMS "+audioRms.toFixed(4)+" · PCM "+pcmChunks+" · KWS "+kwsDecodeCalls+" · THR "+kwsThreshold.toFixed(2)+geminiNote);
-   }
-  }else if(state.status==="live_connecting"||state.status==="live_ready"){
-   nativeLiveActive=true;
-   const detail=String(state.statusMessage||"").replace(/[\\r\\n]+/g," ").slice(0,120);
-   setStatus(state.status==="live_ready"?"JARVIS LIVE · NATIVE AUDIO":(detail||"JARVIS CONNECTING TO GEMINI"));
-  }else if(state.status==="live_reconnecting"){
-   nativeLiveActive=true;
-   const detail=String(state.statusMessage||state.lastError||"Gemini connection interrupted").replace(/[\\r\\n]+/g," ").slice(0,140);
-   setStatus("JARVIS GEMINI RECONNECTING · "+detail);
-  }else if(state.status==="wake_detected"&&!wakeHandoffInProgress){
-   wakeHandoffInProgress=true;
-   try{
-    await window.JarvisAlwaysOn.clearWakeDetected();
-    setStatus("HEY JARVIS DETECTED · CONNECTING TO GEMINI");
-    await startLive();
-   }finally{
-    wakeHandoffInProgress=false;
-   }
-  }else if(state.status==="error"||(state.enabled===false&&state.status==="stopped"&&wakeEnabled)){
-   wakeEnabled=false;
-   wakeTransitionEpoch++;
-   try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
-   document.getElementById("wake").textContent="HEY JARVIS: OFF";
-   const nativeReason=String(state.errorMessage||"Native service stopped without reporting a cause").replace(/[\r\n]+/g," ").slice(0,180);
-   setStatus("WAKE SERVICE ERROR · "+nativeReason);
-  }else if(state.status==="stopped"&&state.enabled&&wakeEnabled){
-   await startWakeWord();
-  }
- }catch(error){
-  console.warn("Native wake status check failed:",error);
- }finally{
-  wakeStatusCheckInProgress=false;
- }
-}
-
-document.addEventListener("visibilitychange",()=>{
- if(document.visibilityState==="visible")void checkNativeWakeHandoff();
-});
-window.setInterval(()=>void checkNativeWakeHandoff(),2000);
-window.setTimeout(async()=>{
- await checkNativeWakeHandoff();
- if(wakeEnabled&&!liveActive)await startWakeWord();
-},1200);
 
 function toggleMute(){
  if(!liveActive)return;
@@ -1925,9 +1806,12 @@ function toggleMute(){
  }
 }
 
-async function handleMessage(raw){
- const message=raw.trim();
+async function handleMessage(raw,options={}){
+ const isProactive=options.proactive===true;
+ if(isProactive&&!proactiveEnabled)return;
+ const message=String(raw||"").trim();
  if(!message)return;
+ if(!isProactive)recordUserActivity();
  command.value=message;
  const q=message.toLowerCase();
 
@@ -1977,6 +1861,7 @@ async function handleMessage(raw){
   setStatus(memoryNotice);
   const friendRequest=friendModeEnabled;
   const requestController=new AbortController();
+  if(isProactive)proactiveAbortController=requestController;
   const requestLimit=friendRequest?45000:35000;
   const requestTimer=window.setTimeout(()=>requestController.abort(),requestLimit);
   let response,rawResponse;
@@ -1995,6 +1880,14 @@ async function handleMessage(raw){
   try{data=JSON.parse(rawResponse);}catch{throw new Error("Worker returned a non-JSON response (HTTP "+response.status+").");}
   if(!response.ok)throw new Error("HTTP "+response.status+": "+String(data.details||data.error||"AI request failed").slice(0,220));
   if(!data.reply)throw new Error("Worker returned no AI reply.");
+  if(isProactive&&!proactiveEnabled)return;
+  const proactiveReply=String(data.reply).trim();
+  if(options.silentIfNoImportant&&/^(NO_IMPORTANT_UPDATE|NO IMPORTANT UPDATE)[.!\s]*$/i.test(proactiveReply))return;
+  if(isProactive&&options.silentIfNoImportant){
+   lastProactiveAt=Date.now();
+   lastProactiveUpdateSummary=proactiveReply.slice(0,700);
+   try{localStorage.setItem(PROACTIVE_LAST_UPDATE_KEY,lastProactiveUpdateSummary);}catch(_){}
+  }
   void saveChatTranscriptTurn(message,data.reply);
   if(friendRequest){
    friendConversation.push({role:"user",content:message},{role:"assistant",content:data.reply});
@@ -2004,24 +1897,85 @@ async function handleMessage(raw){
    setStatus("JARVIS · GEMINI · "+(data.fallback_used?"BACKUP USED":"PRIMARY")+" · "+memoryNotice);
   }
   updateModelIndicator(data);
+  if(isProactive)proactiveOutputActive=true;
   if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
-   const voiceIntro=friendRequest?"JARVIS Friend Mode has prepared this reply. Speak it faithfully using your existing Orus voice. Do not add or change factual claims:\n\n":"JARVIS has prepared this reply. Read it faithfully using your existing Orus voice. Do not add claims or change technical instructions:\n\n";
+   const voiceIntro=isProactive?"JARVIS is proactively speaking because the user enabled Proactive Friend Mode. Speak faithfully using Orus. Do not invent facts:\n\n":friendRequest?"JARVIS Friend Mode has prepared this reply. Speak it faithfully using your existing Orus voice. Do not add or change factual claims:\n\n":"JARVIS has prepared this reply. Read it faithfully using your existing Orus voice. Do not add claims or change technical instructions:\n\n";
    socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:voiceIntro+data.reply}]}],turnComplete:true}}));
    setStatus(friendRequest?"FRIEND MODE · SPEAKING":"JARVIS · SPEAKING");
   }else{say(data.reply);}
  }catch(error){
+  if(isProactive&&!proactiveEnabled){proactiveOutputActive=false;return;}
   console.error("JARVIS chat failed:",error);
   const detail=String(error?.message||error||"Unknown connection error").slice(0,260);
   void saveChatTranscriptTurn(message,"AI connection failed. "+detail);
   setStatus("AI ERROR · "+detail.slice(0,90));
-  say("AI connection failed. "+detail);
+  if(!isProactive)say("AI connection failed. "+detail);
+ }finally{
+  if(isProactive){proactiveAbortController=null;proactiveCheckInFlight=false;}
  }
 }
+
+function recordUserActivity(){
+ lastUserActivityAt=Date.now();lastProactiveAt=0;
+ const wasProactiveOutput=proactiveOutputActive;
+ proactiveOutputActive=false;
+ if(wasProactiveOutput)stopPlayback();
+ if(proactiveAbortController)proactiveAbortController.abort();
+ proactiveAbortController=null;
+ proactiveCheckInFlight=false;
+}
+function setProactiveEnabled(enabled){
+ proactiveEnabled=!!enabled;
+ try{localStorage.setItem(PROACTIVE_ENABLED_KEY,proactiveEnabled?"enabled":"disabled");}catch(error){console.warn(error);}
+ proactiveConversationButton.textContent=proactiveEnabled?"PROACTIVE FRIEND: ON":"PROACTIVE FRIEND: OFF";
+ proactiveConversationButton.classList.toggle("stop",!proactiveEnabled);
+ proactiveConversationButton.classList.toggle("primary",proactiveEnabled);
+ proactiveConversationButton.setAttribute("aria-pressed",String(proactiveEnabled));
+ if(proactiveEnabled){
+  lastUserActivityAt=Date.now();lastProactiveAt=0;lastImportantCheckAt=Date.now();
+  try{localStorage.setItem(PROACTIVE_LAST_CHECK_KEY,String(lastImportantCheckAt));}catch(_){}
+  setStatus("PROACTIVE FRIEND ON · LIVE SESSION REQUIRED");
+ }else{
+  const cancelProactiveSpeech=proactiveOutputActive;
+  proactiveOutputActive=false;
+  if(proactiveAbortController)proactiveAbortController.abort();
+  proactiveCheckInFlight=false;
+  if(cancelProactiveSpeech){
+   stopPlayback();
+   if("speechSynthesis" in window)window.speechSynthesis.cancel();
+   if(window.jarvisStopSpeaking)window.jarvisStopSpeaking().catch(error=>console.warn(error));
+  }
+  setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
+ }
+}
+proactiveConversationButton.addEventListener("click",()=>setProactiveEnabled(!proactiveEnabled));
+async function runProactiveChecks(){
+ if(!proactiveEnabled||!liveActive||!setupReady||socket?.readyState!==WebSocket.OPEN||proactiveCheckInFlight)return;
+ const now=Date.now();
+ const importantDue=now-lastImportantCheckAt>=15*60*1000;
+ const hourlyDue=now-lastUserActivityAt>=60*60*1000&&now-lastProactiveAt>=60*60*1000;
+ if(!importantDue&&!hourlyDue)return;
+ proactiveCheckInFlight=true;
+ if(importantDue){
+  lastImportantCheckAt=now;
+  try{localStorage.setItem(PROACTIVE_LAST_CHECK_KEY,String(now));}catch(_){}
+  const previous=lastProactiveUpdateSummary?("Previously reported update; do not repeat unless materially changed: "+lastProactiveUpdateSummary):"No prior update reported.";
+  const prompt="Check for genuinely important current time-sensitive updates using only live news/status search sources available to the JARVIS service. Prioritize safety, major service outages, severe weather and major events relevant to the user in India. "+previous+" If live search is unavailable, or no verified materially new important update exists, reply exactly NO_IMPORTANT_UPDATE. Do not speculate, repeat old items or invent sources. For a verified update, state its source and publication time.";
+  await handleMessage(prompt,{proactive:true,silentIfNoImportant:true});
+  if(!proactiveEnabled)return;
+ }
+ if(hourlyDue&&!importantDue&&!proactiveCheckInFlight){
+  lastProactiveAt=now;
+  await handleMessage("The user has been quiet for about one hour and enabled Proactive Friend Mode. Start a short, natural, non-repetitive Kannada/English-friendly conversation using existing context. Do not claim feelings or pretend to be human. Ask at most one light relevant question. Do not mention monitoring or silence.",{proactive:true});
+ }
+}
+window.setInterval(()=>{void runProactiveChecks().catch(error=>console.warn("Proactive check failed:",error));},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void runProactiveChecks().catch(error=>console.warn("Proactive resume check failed:",error));});
 
 startBtn.addEventListener("click",startLive);
 stopBtn.addEventListener("click",stopLive);
 muteBtn.addEventListener("click",toggleMute);
-document.getElementById("wake").addEventListener("click",()=>void toggleWakeWord());
+setProactiveEnabled(proactiveEnabled);
 
 document.getElementById("send").onclick=()=>{
  handleMessage(command.value);

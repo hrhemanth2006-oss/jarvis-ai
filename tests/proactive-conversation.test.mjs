@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const workflow = readFileSync(new URL("../.github/workflows/android-apk.yml", import.meta.url), "utf8");
+const bridge = readFileSync(new URL("../jarvis-native-bridge.js", import.meta.url), "utf8");
+const contacts = readFileSync(new URL("../contacts.js", import.meta.url), "utf8");
+
+test("inline JARVIS scripts parse as valid JavaScript", () => {
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  const inlineScripts = scripts.filter(([, attrs]) => !/\bsrc\s*=/i.test(attrs));
+  assert.ok(inlineScripts.length > 0);
+  for (let i = 0; i < inlineScripts.length; i += 1) {
+    new vm.Script(inlineScripts[i][2], { filename: `index-inline-${i + 1}.js` });
+  }
+});
+
+test("all browser and native Hey JARVIS wake-word entry points are removed", () => {
+  for (const token of [
+    'id="wake"',
+    "wakeEnabled",
+    "startWakeWord",
+    "toggleWakeWord",
+    "checkNativeWakeHandoff",
+    "JarvisAlwaysOn",
+    "JarvisWakeWordService",
+    "JarvisGeminiLiveClient",
+    "jarvis-native-live-event"
+  ]) {
+    assert.equal(html.includes(token), false, `wake-word reference remains: ${token}`);
+  }
+  assert.doesNotMatch(workflow, /JarvisWakeWordService|JarvisAlwaysOnPlugin|JarvisGeminiLiveClient|sherpa-onnx|FOREGROUND_SERVICE_MICROPHONE/);
+  assert.doesNotMatch(bridge, /JarvisAlwaysOn/);
+});
+
+test("manual Gemini Live remains available with the existing Orus voice", () => {
+  assert.match(html, /async function startLive\(/);
+  assert.match(html, /models\/gemini-3\.8-live/);
+  assert.match(html, /voiceName:"Orus"/);
+  assert.match(html, /socket\.onmessage=async event/);
+});
+
+test("proactive friend mode has a persistent explicit ON/OFF control", () => {
+  assert.match(html, /id="proactiveConversation"/);
+  assert.match(html, /PROACTIVE FRIEND: OFF/);
+  assert.match(html, /localStorage\.setItem\(PROACTIVE_ENABLED_KEY/);
+  assert.match(html, /localStorage\.getItem\(PROACTIVE_ENABLED_KEY\)/);
+  assert.match(html, /isProactive\&\&!proactiveEnabled/);
+});
+
+test("hourly conversation and important-update checks require an active Live session", () => {
+  assert.match(html, /60\*60\*1000/);
+  assert.match(html, /15\*60\*1000/);
+  assert.match(html, /!liveActive\|\|!setupReady/);
+  assert.match(html, /NO_IMPORTANT_UPDATE/);
+});
+
+test("OFF cancels proactive speech while preserving direct replies", () => {
+  assert.match(html, /proactiveAbortController\.abort\(\)/);
+  assert.match(html, /stopPlayback\(\)/);
+  assert.match(html, /window\.speechSynthesis\.cancel\(\)/);
+  assert.match(html, /window\.jarvisStopSpeaking/);
+  assert.match(html, /cancelProactiveSpeech/);
+  assert.match(html, /DIRECT REPLIES STILL WORK/);
+  assert.match(html, /proactiveOutputActive&&!proactiveEnabled/);
+  assert.match(contacts, /window\.jarvisStopSpeaking\s*=\s*async function/);
+  assert.match(contacts, /await TextToSpeech\.stop\(\)/);
+});
+
+test("the Capacitor bridge keeps Memory Vault registration only", () => {
+  assert.match(bridge, /registerPlugin\("JarvisVaultBridge"\)/);
+  assert.doesNotMatch(bridge, /JarvisAlwaysOn|liveEvent/);
+});

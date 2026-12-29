@@ -1,0 +1,55 @@
+name: Validate JARVIS Native Memory Bridge
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "android-native/JarvisMemorySession.java"
+      - "android-native/JarvisTranscriptBuffer.java"
+      - "android-native/JarvisTranscriptRedactor.java"
+      - "android-native/JarvisVaultBridgePlugin.java"
+      - "android-native/JarvisVaultCrypto.java"
+      - "jarvis-native-bridge.js"
+      - "tests/proactive-conversation.test.mjs"
+      - "tests/java/**"
+      - ".github/workflows/native-memory-tests.yml"
+  push:
+    paths:
+      - "android-native/JarvisMemorySession.java"
+      - "android-native/JarvisTranscriptBuffer.java"
+      - "android-native/JarvisTranscriptRedactor.java"
+      - "android-native/JarvisVaultBridgePlugin.java"
+      - "android-native/JarvisVaultCrypto.java"
+      - "jarvis-native-bridge.js"
+      - "tests/proactive-conversation.test.mjs"
+      - "tests/java/**"
+      - ".github/workflows/native-memory-tests.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Run proactive conversation and wake-removal regression tests
+        run: node --test tests/proactive-conversation.test.mjs
+
+      - name: Run native Java transcript buffer and redactor tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/jarvis-transcript-tests"
+          javac -d "$RUNNER_TEMP/jarvis-transcript-tests" android-native/JarvisTranscriptBuffer.java tests/java/JarvisTranscriptBufferTest.java
+          java -cp "$RUNNER_TEMP/jarvis-transcript-tests" com.hemanth.jarvis.next.JarvisTranscriptBufferTest
+          javac -d "$RUNNER_TEMP/jarvis-transcript-tests" android-native/JarvisTranscriptRedactor.java tests/java/JarvisTranscriptRedactorTest.java
+          java -cp "$RUNNER_TEMP/jarvis-transcript-tests" com.hemanth.jarvis.next.JarvisTranscriptRedactorTest
