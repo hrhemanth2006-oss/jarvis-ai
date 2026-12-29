@@ -123,6 +123,11 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         result.put("errorMessage", errorMessage);
         result.put("statusMessage", statusMessage);
         result.put("lastError", lastError);
+        result.put("audioRms", preferences.getFloat("wake_audio_rms", 0f));
+        result.put("audioPeak", preferences.getInt("wake_audio_peak", 0));
+        long audioAt = preferences.getLong("wake_audio_at", 0L);
+        result.put("audioAgeMs", audioAt > 0L ? Math.max(0L, System.currentTimeMillis() - audioAt) : -1L);
+        result.put("audioSamples", preferences.getLong("wake_audio_samples", 0L));
         result.put("enabled", enabled);
         call.resolve(result);
     }
