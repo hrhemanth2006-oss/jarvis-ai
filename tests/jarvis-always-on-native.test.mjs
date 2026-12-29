@@ -252,14 +252,14 @@ test("wake detection transitions the same microphone foreground service into nat
 
 test("a healthy Gemini Live reconnect resets the consecutive retry budget", () => {
   const start = service.slice(service.indexOf("private fun startLiveSession"), service.indexOf("private fun scheduleLiveReconnect"));
-  assert.match(start, /override fun onReady\(\)\s*\{\s*\/\/ Count consecutive failures[\s\S]*reconnectAttempts = 0/);
+  assert.match(start, /override fun onReady\(\)\s*\{\s*if \(!isCurrentLiveSession\(sessionEpoch\)\) return\s*\/\/ Count consecutive failures[\s\S]*reconnectAttempts = 0/);
   assert.match(service, /if \(reconnectAttempts >= MAX_LIVE_RECONNECT_ATTEMPTS\)/);
 });
 
 test("Gemini Live retry scheduling is single-flight and stops after the session closes", () => {
   const retry = service.slice(service.indexOf("private fun scheduleLiveReconnect"), service.indexOf("private fun setLiveStatus"));
   assert.match(retry, /!reconnectScheduled\.compareAndSet\(false, true\)/);
-  assert.match(retry, /if \(!liveRunning \|\| liveClosed\.get\(\)\) return@postDelayed/);
+  assert.match(retry, /if \(sessionEpoch != liveSessionEpoch\.get\(\) \|\| !liveRunning \|\| liveClosed\.get\(\)\) return@postDelayed/);
   assert.match(service, /reconnectHandler\.removeCallbacksAndMessages\(null\)/);
 });
 
@@ -316,7 +316,7 @@ test("native Gemini Live supports proactive greeting through realtime text input
 });
 
 test("native microphone sends audioStreamEnd when its capture loop exits", () => {
-  assert.match(service, /if \(!liveClosed\.get\(\)\) liveClient\?\.endAudioStream\(\)/);
+  assert.match(service, /if \(isCurrentLiveSession\(sessionEpoch\)\) liveClient\?\.endAudioStream\(\)/);
   assert.match(liveClient, /fun endAudioStream\(\)/);
 });
 
