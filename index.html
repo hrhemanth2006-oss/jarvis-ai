@@ -1988,7 +1988,16 @@ if(window.JarvisProactiveFriend && typeof window.JarvisProactiveFriend.addListen
   if(nativeStatus==="live_ready")setStatus("PROACTIVE FRIEND ON · NATIVE GEMINI LIVE · ORUS");
   else if(nativeStatus==="live_connecting"||nativeStatus==="live_reconnecting")setStatus("PROACTIVE FRIEND ON · "+nativeStatus.toUpperCase());
   else if(nativeStatus==="error")setStatus("PROACTIVE FRIEND ERROR · CHECK SERVICE STATUS");
-  else if(nativeStatus==="stopped"&&!proactiveEnabled)setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
+  else if(nativeStatus==="stopped"){
+   proactiveEnabled=false;
+   try{localStorage.setItem(PROACTIVE_ENABLED_KEY,"disabled");}catch(_){}
+   proactiveConversationButton.textContent="PROACTIVE FRIEND: OFF";
+   proactiveConversationButton.classList.remove("primary");
+   proactiveConversationButton.classList.add("stop");
+   proactiveConversationButton.setAttribute("aria-pressed","false");
+   updateButtons();
+   setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
+  }
  });
  window.JarvisProactiveFriend.addListener("liveEvent",event=>{
   const type=String(event?.type||""),value=String(event?.value||"");
