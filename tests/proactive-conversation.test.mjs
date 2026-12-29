@@ -34,7 +34,7 @@ test("proactive friend mode has a persistent explicit ON/OFF control", () => {
   assert.match(html, /PROACTIVE FRIEND: OFF/);
   assert.match(html, /localStorage\.setItem\(PROACTIVE_ENABLED_KEY/);
   assert.match(html, /localStorage\.getItem\(PROACTIVE_ENABLED_KEY\)/);
-  assert.match(html, /if\(!proactiveEnabled\)return/);
+  assert.match(html, /isProactive\&\&!proactiveEnabled/);
 });
 
 test("hourly check-in and important-update checks require an active Gemini Live session", () => {
