@@ -148,7 +148,8 @@ jobs:
           # Generate an English speech fixture containing the exact production wake phrase.
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends espeak-ng ffmpeg
-          espeak-ng -v en-us -s 135 -w "$RUNNER_TEMP/hey-jarvis-source.wav" "Hey JARVIS"
+          # Use title case so eSpeak pronounces Jarvis as a name, not as an all-caps initialism.
+espeak-ng -v en-us -s 135 -w "$RUNNER_TEMP/hey-jarvis-source.wav" "Hey Jarvis"
           ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/hey-jarvis-source.wav" -ar 16000 -ac 1 -c:a pcm_s16le "$MODEL_DIR/hey-jarvis.wav"
           # Test the exact generated Android keyword file with Android-equivalent KWS defaults.
           python3 tests/wake-model-smoke.py "$MODEL_DIR" "$MODEL_DIR/hey-jarvis.wav"
