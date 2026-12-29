@@ -579,3 +579,25 @@ test("explicit JARVIS off prevents a queued Live recovery from restarting the wa
   assert.match(fallback, /if \(explicitStopRequested \|\| !liveRequested \|\| !isCurrentLiveSession\(expectedEpoch\)\) return/);
   assert.match(fallback, /synchronized\(lifecycleLock\) \{\s*if \(explicitStopRequested \|\| serviceDestroyed\.get\(\)\) return@synchronized[\s\S]*startDetector\(\)/);
 });
+
+
+test("native wake UI reports the actual listening state and Live reconnect diagnostics", () => {
+  assert.match(html, /state\.status==="listening"[\s\S]*LISTENING LOCALLY FOR HEY JARVIS/);
+  assert.match(html, /state\.status==="live_reconnecting"[\s\S]*state\.statusMessage\|\|state\.lastError/);
+  assert.match(html, /state\.status==="live_ready"[\s\S]*JARVIS LIVE · NATIVE AUDIO/);
+});
+
+test("native status bridge exposes persisted Live diagnostics without exposing tokens", () => {
+  assert.match(plugin, /getString\("status_message", ""\)/);
+  assert.match(plugin, /getString\("last_error", ""\)/);
+  assert.match(plugin, /result\.put\("statusMessage", statusMessage\)/);
+  assert.match(plugin, /result\.put\("lastError", lastError\)/);
+  assert.doesNotMatch(plugin, /auth_tokens|access_token|GEMINI_API_KEY/);
+});
+
+test("native Live reconnect preserves the actual token, WebSocket, and fallback failure reason", () => {
+  assert.match(service, /scheduleLiveReconnect\(message, sessionEpoch\)/);
+  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected \(\$code\): \$\{reason\.take\(100\)\}", sessionEpoch\)/);
+  assert.match(service, /putString\("last_error", reason\.take\(180\)\)/);
+  assert.match(service, /putString\("status_message", message\.take\(180\)\)/);
+});
