@@ -582,7 +582,7 @@ test("explicit JARVIS off prevents a queued Live recovery from restarting the wa
 
 
 test("native wake UI reports the actual listening state and Live reconnect diagnostics", () => {
-  assert.match(html, /state\.status==="listening"[\s\S]*LISTENING LOCALLY FOR HEY JARVIS/);
+  assert.match(html, /state\.status==="listening"[\s\S]*WAKE MIC INPUT NOT CONFIRMED[\s\S]*WAKE MIC INPUT NEAR SILENT[\s\S]*MIC ACTIVE · PEAK/);
   assert.match(html, /state\.status==="live_reconnecting"[\s\S]*state\.statusMessage\|\|state\.lastError/);
   assert.match(html, /state\.status==="live_ready"[\s\S]*JARVIS LIVE · NATIVE AUDIO/);
 });
