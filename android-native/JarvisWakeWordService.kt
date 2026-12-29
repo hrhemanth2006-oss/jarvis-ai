@@ -71,7 +71,12 @@ class JarvisWakeWordService : Service() {
     private var liveTrack: AudioTrack? = null
     private var liveWorker: Thread? = null
     private val liveClosed = AtomicBoolean(false)
-    private val livePlaybackExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "JarvisGeminiLivePlayback").apply { isDaemon = true } }
+    @Volatile private var livePlaybackExecutor: java.util.concurrent.ExecutorService = newLivePlaybackExecutor()
+
+    private fun newLivePlaybackExecutor(): java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "JarvisGeminiLivePlayback").apply { isDaemon = true }
+        }
 
     override fun onCreate() {
         super.onCreate()
@@ -234,6 +239,9 @@ class JarvisWakeWordService : Service() {
 
     private fun onWakeDetected(keyword: String) {
         running = false
+        liveClosed.set(false)
+        reconnectAttempts = 0
+        hasGreetedInLiveSession = false
         liveRequested = true
         Log.i(TAG, "Wake word detected")
         broadcastStatus("live_connecting")
@@ -265,6 +273,9 @@ class JarvisWakeWordService : Service() {
     private fun startLiveSession() {
         if (liveRunning || liveClosed.get()) return
         try {
+            if (livePlaybackExecutor.isShutdown) {
+                livePlaybackExecutor = newLivePlaybackExecutor()
+            }
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JARVIS:GeminiLive").apply {
                 setReferenceCounted(false)
@@ -403,8 +414,23 @@ class JarvisWakeWordService : Service() {
             broadcastStatus("live_connecting")
         } catch (error: Exception) {
             Log.e(TAG, "Could not start Gemini Live audio", error)
-            setLiveStatus("error", error.message ?: "Gemini Live audio could not start")
-            stopLiveSession()
+            resumeWakeWordAfterLiveFailure(error.message ?: "Gemini Live audio could not start")
+        }
+    }
+
+    private fun resumeWakeWordAfterLiveFailure(reason: String) {
+        if (!liveRequested || liveClosed.get()) return
+        sendLiveEvent("fallback", reason.take(180))
+        stopLiveSession()
+        try {
+            hasGreetedInLiveSession = false
+            reconnectAttempts = 0
+            startDetector()
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not restore local wake-word listening after Gemini Live failure", error)
+            getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+                .edit().putString("status", "error").putBoolean("enabled", false).apply()
+            broadcastStatus("error")
             stopSelf()
         }
     }
@@ -413,9 +439,10 @@ class JarvisWakeWordService : Service() {
         if (!liveRunning || liveClosed.get() || !reconnectScheduled.compareAndSet(false, true)) return
         if (reconnectAttempts >= MAX_LIVE_RECONNECT_ATTEMPTS) {
             reconnectScheduled.set(false)
-            setLiveStatus("error", "Gemini Live could not reconnect. Turn JARVIS off and on to retry.")
-            sendLiveEvent("error", "Gemini Live reconnect limit reached")
-            stopSelf()
+            sendLiveEvent("error", "Gemini Live reconnect limit reached; restoring local wake-word listening")
+            reconnectHandler.post {
+                resumeWakeWordAfterLiveFailure("Gemini Live reconnect limit reached")
+            }
             return
         }
         val attempt = ++reconnectAttempts
