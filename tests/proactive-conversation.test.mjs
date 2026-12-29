@@ -70,6 +70,6 @@ test("OFF cancels proactive speech while preserving direct replies", () => {
 
 test("the Capacitor bridge exposes Memory Vault and the wake-word-free Proactive Friend plugin", () => {
   assert.match(bridge, /registerPlugin\("JarvisVaultBridge"\)/);
-  assert.match(bridge, /registerPlugin("JarvisProactiveFriend")/);
+  assert.match(bridge, /registerPlugin\("JarvisProactiveFriend"\)/);
   assert.doesNotMatch(bridge, /JarvisAlwaysOn|liveEvent/);
 });
