@@ -1265,6 +1265,7 @@ function say(text){
 }
 
 function updateButtons(){
+ proactiveConversationButton.disabled=nativeServiceStopping;
  startBtn.disabled=liveActive || nativeServiceStopping || (proactiveEnabled && !!window.JarvisProactiveFriend);
  stopBtn.disabled=!liveActive;
  muteBtn.disabled=!liveActive;
