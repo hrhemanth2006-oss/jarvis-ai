@@ -1676,6 +1676,8 @@ if(msg.toolCall?.functionCalls){
     }
 
     if(msg.inputTranscription?.text){
+     proactiveOutputActive=false;
+     recordUserActivity();
      collectLiveTranscript("user",msg.inputTranscription.text);
      transcript.textContent="YOU: "+msg.inputTranscription.text;
 
@@ -1896,6 +1898,7 @@ async function handleMessage(raw,options={}){
   const proactiveReply=String(data.reply).trim();
   if(options.silentIfNoImportant&&/^(NO_IMPORTANT_UPDATE|NO IMPORTANT UPDATE)[.!\s]*$/i.test(proactiveReply))return;
   if(isProactive&&options.silentIfNoImportant){
+   lastProactiveAt=Date.now();
    lastProactiveUpdateSummary=proactiveReply.slice(0,700);
    try{localStorage.setItem(PROACTIVE_LAST_UPDATE_KEY,lastProactiveUpdateSummary);}catch(_){}
   }
