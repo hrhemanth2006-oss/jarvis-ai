@@ -507,3 +507,9 @@ test("Gemini Live playback executor is recreated after session cleanup", () => {
   assert.match(service, /livePlaybackExecutor\.shutdownNow\(\)/);
 });
 
+
+test("Gemini microphone capture failure also restores local wake-word listening", () => {
+  const capture = service.slice(service.indexOf('Log.e(TAG, "Gemini audio capture failed"'), service.indexOf("} finally {", service.indexOf('Log.e(TAG, "Gemini audio capture failed"')));
+  assert.match(capture, /reconnectHandler\.post/);
+  assert.match(capture, /resumeWakeWordAfterLiveFailure\("Gemini microphone capture failed"\)/);
+});
