@@ -47,7 +47,7 @@ test("manual Gemini Live remains available with the existing Orus voice", () => 
   assert.match(html, /async function startLive\(/);
   assert.match(html, /models\/gemini-3\.8-live/);
   assert.match(html, /voiceName:"Orus"/);
-  assert.match(html, /socket\.onmessage=async event/);
+  assert.match(html, /attemptSocket\.onmessage=async event/);
 });
 
 test("proactive friend mode has a persistent explicit ON/OFF control", () => {
