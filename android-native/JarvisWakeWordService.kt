@@ -24,6 +24,7 @@ import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.k2fsa.sherpa.onnx.KeywordSpotter
@@ -33,6 +34,7 @@ import com.k2fsa.sherpa.onnx.getFeatureConfig
 import com.k2fsa.sherpa.onnx.getKwsModelConfig
 import com.k2fsa.sherpa.onnx.getKeywordsFile
 import kotlin.concurrent.thread
+import kotlin.math.sqrt
 
 class JarvisWakeWordService : Service() {
     companion object {
@@ -186,6 +188,8 @@ class JarvisWakeWordService : Service() {
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", true).putString("status", "listening")
             .putString("status_message", "Listening locally for Hey JARVIS")
+            .putFloat("wake_audio_rms", 0f).putInt("wake_audio_peak", 0)
+            .putLong("wake_audio_at", 0L).putLong("wake_audio_samples", 0L)
             .putInt("owner_pid", android.os.Process.myPid()).apply()
         startForegroundCompat(buildNotification("Listening locally for “Hey JARVIS”"))
         worker = thread(name = "JarvisKwsAudio", isDaemon = true) {
@@ -197,19 +201,60 @@ class JarvisWakeWordService : Service() {
 
     private fun processAudio(recorder: AudioRecord, kws: KeywordSpotter, kwsStream: OnlineStream) {
         val buffer = ShortArray(SAMPLE_RATE / 10)
+        var zeroReadCount = 0
+        var diagnosticWindowStartedAt = SystemClock.elapsedRealtime()
+        var diagnosticSamples = 0L
+        var diagnosticSquares = 0.0
+        var diagnosticPeak = 0
+        var totalSamples = 0L
         try {
             while (running && !Thread.currentThread().isInterrupted) {
                 val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                 if (count < 0) {
                     throw IllegalStateException("AudioRecord.read failed with code $count")
                 }
-                if (count == 0) continue
+                if (count == 0) {
+                    zeroReadCount++
+                    if (zeroReadCount >= 100) {
+                        throw IllegalStateException("Microphone returned no PCM samples for 100 consecutive reads")
+                    }
+                    Thread.sleep(10)
+                    continue
+                }
+                zeroReadCount = 0
+
+                // Keep only aggregate signal levels for diagnostics. Never persist or log
+                // microphone samples or speech content.
+                for (index in 0 until count) {
+                    val sample = buffer[index].toInt()
+                    diagnosticSquares += sample.toDouble() * sample.toDouble()
+                    diagnosticPeak = maxOf(diagnosticPeak, kotlin.math.abs(sample))
+                }
+                diagnosticSamples += count
+                totalSamples += count
+                val now = SystemClock.elapsedRealtime()
+                if (now - diagnosticWindowStartedAt >= 2000L && diagnosticSamples > 0L) {
+                    val rms = (sqrt(diagnosticSquares / diagnosticSamples.toDouble()) / 32768.0).toFloat()
+                    getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+                        .putFloat("wake_audio_rms", rms)
+                        .putInt("wake_audio_peak", diagnosticPeak)
+                        .putLong("wake_audio_at", System.currentTimeMillis())
+                        .putLong("wake_audio_samples", totalSamples)
+                        .apply()
+                    Log.i(TAG, "Wake mic input: rms=$rms peak=$diagnosticPeak samples=$totalSamples")
+                    diagnosticWindowStartedAt = now
+                    diagnosticSamples = 0L
+                    diagnosticSquares = 0.0
+                    diagnosticPeak = 0
+                }
+
                 val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
                 kwsStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
                 while (kws.isReady(kwsStream)) {
                     kws.decode(kwsStream)
                     val result = kws.getResult(kwsStream)
                     if (result.keyword.isNotBlank()) {
+                        Log.i(TAG, "Wake keyword matched: ${result.keyword}")
                         kws.reset(kwsStream)
                         onWakeDetected(result.keyword)
                         return
