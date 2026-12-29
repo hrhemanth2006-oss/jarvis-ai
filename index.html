@@ -1430,12 +1430,13 @@ updateButtons();
    "BidiGenerateContentConstrained?access_token="+
    encodeURIComponent(data.token);
 
-  socket=new WebSocket(wsURL);
+  const attemptSocket=new WebSocket(wsURL);
+  socket=attemptSocket;
 
-  socket.onopen=()=>{
-   if(!liveActive||attemptEpoch!==liveStartEpoch){try{socket?.close();}catch(_){}return;}
+  attemptSocket.onopen=event=>{
+   if(!liveActive||attemptEpoch!==liveStartEpoch){try{event.target?.close();}catch(_){}return;}
    setStatus("CONFIGURING JARVIS...");
-   socket.send(JSON.stringify({
+   attemptSocket.send(JSON.stringify({
     setup:{
      model:"models/gemini-3.8-live",
      generationConfig:{
@@ -1518,7 +1519,7 @@ sessionResumption:{}
    }));
   };
 
-  socket.onmessage=async event=>{
+  attemptSocket.onmessage=async event=>{
    if(!liveActive||attemptEpoch!==liveStartEpoch)return;
    try{
     const rawMessage = event.data instanceof Blob? await event.data.text() : event.data;
@@ -1675,7 +1676,8 @@ if(msg.toolCall?.functionCalls){
   }
  }
 
- socket.send(JSON.stringify({
+ if(!liveActive||attemptEpoch!==liveStartEpoch)return;
+ attemptSocket.send(JSON.stringify({
   toolResponse:{
    functionResponses:responses
   }
@@ -1758,11 +1760,11 @@ if(msg.toolCall?.functionCalls){
    }
   };
 
-  socket.onerror=()=>{
+  attemptSocket.onerror=()=>{
    if(liveActive&&attemptEpoch===liveStartEpoch)setStatus("LIVE CONNECTION ERROR");
   };
 
-  socket.onclose=event=>{
+  attemptSocket.onclose=event=>{
    if(liveActive&&attemptEpoch===liveStartEpoch){
     stopLive();
     setStatus("CONNECTION CLOSED · "+event.code);
