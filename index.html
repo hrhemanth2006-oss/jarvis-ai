@@ -1916,7 +1916,10 @@ async function handleMessage(raw,options={}){
 }
 
 function recordUserActivity(){
- lastUserActivityAt=Date.now();lastProactiveAt=0;proactiveOutputActive=false;
+ lastUserActivityAt=Date.now();lastProactiveAt=0;
+ const wasProactiveOutput=proactiveOutputActive;
+ proactiveOutputActive=false;
+ if(wasProactiveOutput)stopPlayback();
  if(proactiveAbortController)proactiveAbortController.abort();
  proactiveAbortController=null;
  proactiveCheckInFlight=false;
@@ -1933,12 +1936,15 @@ function setProactiveEnabled(enabled){
   try{localStorage.setItem(PROACTIVE_LAST_CHECK_KEY,String(lastImportantCheckAt));}catch(_){}
   setStatus("PROACTIVE FRIEND ON · LIVE SESSION REQUIRED");
  }else{
+  const cancelProactiveSpeech=proactiveOutputActive;
   proactiveOutputActive=false;
   if(proactiveAbortController)proactiveAbortController.abort();
   proactiveCheckInFlight=false;
-  stopPlayback();
-  if("speechSynthesis" in window)window.speechSynthesis.cancel();
-  if(window.jarvisStopSpeaking)window.jarvisStopSpeaking().catch(error=>console.warn(error));
+  if(cancelProactiveSpeech){
+   stopPlayback();
+   if("speechSynthesis" in window)window.speechSynthesis.cancel();
+   if(window.jarvisStopSpeaking)window.jarvisStopSpeaking().catch(error=>console.warn(error));
+  }
   setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
  }
 }
