@@ -76,6 +76,10 @@ window.jarvisOpenWhatsApp = async function(url) {
   }
 };
 
+window.jarvisStopSpeaking = async function() {
+  await TextToSpeech.stop();
+};
+
 window.jarvisSpeak = async function(text) {
   const value = String(text || "").trim();
   if (!value) return;
