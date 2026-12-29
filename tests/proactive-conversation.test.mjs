@@ -46,6 +46,7 @@ test("hourly check-in and important-update checks require an active Gemini Live 
 
 test("turning proactive mode OFF cancels in-flight and queued speech without muting direct replies", () => {
   assert.match(html, /proactiveAbortController\.abort\(\)/);
+  assert.match(html, /lastUserActivityAt=Date\.now\(\)/);
   assert.match(html, /stopPlayback\(\)/);
   assert.match(html, /window\.speechSynthesis\.cancel\(\)/);
   assert.match(html, /window\.jarvisStopSpeaking/);
