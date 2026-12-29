@@ -1931,6 +1931,9 @@ async function handleMessage(raw,options={}){
 
 function recordUserActivity(){
  lastUserActivityAt=Date.now();lastProactiveAt=0;proactiveOutputActive=false;
+ if(proactiveAbortController)proactiveAbortController.abort();
+ proactiveAbortController=null;
+ proactiveCheckInFlight=false;
 }
 function setProactiveEnabled(enabled){
  proactiveEnabled=!!enabled;
