@@ -115,8 +115,7 @@ jobs:
           if "com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5" not in gradle_text:
               gradle_text = re.sub(
                   r"(dependencies\s*\{)",
-                  r"\1\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
+                  r"\1\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
                   gradle_text,
                   count=1
               )
