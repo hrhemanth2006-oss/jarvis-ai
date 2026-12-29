@@ -83,8 +83,8 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         // This prevents a stale stopped/disabled poll from cancelling the WebView switch.
         android.content.SharedPreferences preferences = getContext()
                 .getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE);
-        preferences.edit().putString("status", "starting").putBoolean("enabled", true)
-                .putInt("owner_pid", android.os.Process.myPid()).apply();
+        preferences.edit().putString("status", "starting").putString("error_message", "")
+                .putBoolean("enabled", true).putInt("owner_pid", android.os.Process.myPid()).apply();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ContextCompat.startForegroundService(getContext(), intent);
@@ -107,6 +107,7 @@ public class JarvisAlwaysOnPlugin extends Plugin {
                 .getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE);
         String status = preferences.getString("status", "stopped");
         String keyword = preferences.getString("keyword", "");
+        String errorMessage = preferences.getString("error_message", "");
         boolean enabled = preferences.getBoolean("enabled", false);
         int ownerPid = preferences.getInt("owner_pid", -1);
         // Capacitor and the foreground service share one process. A PID mismatch
@@ -117,6 +118,7 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("status", status);
         result.put("keyword", keyword);
+        result.put("errorMessage", errorMessage);
         result.put("enabled", enabled);
         call.resolve(result);
     }
