@@ -274,10 +274,26 @@ test("native Gemini Live releases microphone, speaker, WebSocket, playback execu
   const stop = service.slice(service.indexOf("private fun stopLiveSession"), service.indexOf("private fun broadcastStatus"));
   assert.match(stop, /liveRecorder\?\.stop\(\)/);
   assert.match(stop, /liveClient\?\.close\(\)/);
-  assert.match(stop, /liveTrack\?\.release\(\)/);
-  assert.match(stop, /liveRecorder\?\.release\(\)/);
-  assert.match(stop, /livePlaybackExecutor\.shutdownNow\(\)/);
-  assert.match(stop, /wakeLock\?\.let[\s\S]*it\.release\(\)/);
+  assert.match(stop, /track\?\.release\(\)/));
+  assert.match(stop, /recorder\?\.release\(\)/));
+  assert.match(stop, /executor\.shutdownNow\(\)/));
+  assert.match(stop, /lock\?\.let[\s\S]*it\.release\(\)/));
+});
+
+test("Gemini Live microphone resources are not released until the capture worker exits", () => {
+  const stop = service.slice(service.indexOf("private fun stopLiveSession"), service.indexOf("private fun broadcastStatus"));
+  assert.match(stop, /teardownWorker\?\.interrupt\(\)/);
+  assert.match(stop, /while \(teardownWorker\.isAlive\)[\s\S]*teardownWorker\.join\(\)/);
+  assert.ok(stop.indexOf("teardownWorker.join()") < stop.indexOf("recorder?.release()"));
+  assert.match(stop, /liveTeardownInProgress = true/);
+  assert.match(stop, /liveTeardownInProgress = false/);
+});
+
+test("local wake-word fallback waits for completed Gemini teardown and respects service destruction", () => {
+  const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
+  assert.match(fallback, /stopLiveSession \{[\s\S]*serviceDestroyed\.get\(\)[\s\S]*startDetector\(\)/);
+  assert.match(service, /liveTeardownInProgress \|\| serviceDestroyed\.get\(\)/);
+  assert.match(service, /if \(liveTeardownInProgress\) return/);
 });
 
 test("native Gemini Live forwards transcript events without writing audio or plaintext transcripts to disk", () => {
@@ -489,7 +505,7 @@ test("Gemini Live reconnect exhaustion returns to local wake-word listening inst
   assert.match(reconnect, /reconnectHandler\.post\s*\{\s*resumeWakeWordAfterLiveFailure/);
   assert.doesNotMatch(reconnect, /stopSelf\(\)/);
   const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
-  assert.match(fallback, /stopLiveSession\(\)[\s\S]*startDetector\(\)/);
+  assert.match(fallback, /stopLiveSession \{[\s\S]*startDetector\(\)/));
   assert.match(fallback, /putString\("status", "error"\)\.putBoolean\("enabled", false\)/);
 });
 
