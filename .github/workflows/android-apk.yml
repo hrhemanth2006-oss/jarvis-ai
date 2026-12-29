@@ -2,6 +2,20 @@ name: Build JARVIS Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "index.html"
+      - "contacts.js"
+      - "jarvis-native-bridge.js"
+      - "tests/proactive-conversation.test.mjs"
+      - ".github/workflows/android-apk.yml"
+  push:
+    paths:
+      - "index.html"
+      - "contacts.js"
+      - "jarvis-native-bridge.js"
+      - "tests/proactive-conversation.test.mjs"
+      - ".github/workflows/android-apk.yml"
 
 jobs:
   build:
@@ -19,8 +33,8 @@ jobs:
       - name: Validate agent approval UI and device-auth boundaries
         run: node --test tests/agent-execution-approval-ui.test.mjs
 
-      - name: Validate native Always-On wake-word integration
-        run: node --test tests/jarvis-always-on-native.test.mjs
+      - name: Validate proactive friend mode and manual Gemini Live boundaries
+        run: node --test tests/proactive-conversation.test.mjs
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -59,111 +73,20 @@ jobs:
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
           cp agent-device-key.js www/
           npx esbuild www/agent-device-key.js --bundle --format=iife --outfile=www/agent-device-key.bundle.js
-          cp jarvis-always-on.js www/
-          npx esbuild www/jarvis-always-on.js --bundle --format=iife --outfile=www/jarvis-always-on.bundle.js
-          sed -i 's|</body>|<script src="jarvis-always-on.bundle.js"></script></body>|' www/index.html
+          cp jarvis-native-bridge.js www/
+          npx esbuild www/jarvis-native-bridge.js --bundle --format=iife --outfile=www/jarvis-native-bridge.bundle.js
+          sed -i 's|</body>|<script src="jarvis-native-bridge.bundle.js"></script></body>|' www/index.html
 
           npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
           npx cap add android
           npx cap sync android
 
-          # Pinned sherpa-onnx Kotlin API and offline English wake-word model.
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          settings = Path("android/settings.gradle")
-          settings_text = settings.read_text()
-          if "https://jitpack.io" not in settings_text:
-              match = re.search(r"(dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{)", settings_text)
-              if match:
-                  settings_text = settings_text[:match.end()] + "\n        maven { url 'https://jitpack.io' }" + settings_text[match.end():]
-                  settings.write_text(settings_text)
-              else:
-                  root_build = Path("android/build.gradle")
-                  root_text = root_build.read_text()
-                  root_match = re.search(r"(allprojects\s*\{\s*repositories\s*\{)", root_text)
-                  if not root_match:
-                      raise SystemExit("Could not locate a Gradle dependency repository block for JitPack")
-                  root_text = root_text[:root_match.end()] + "\n        maven { url 'https://jitpack.io' }" + root_text[root_match.end():]
-                  root_build.write_text(root_text)
-          app_gradle = Path("android/app/build.gradle")
-          gradle_text = app_gradle.read_text()
-          if "kotlin-android" not in gradle_text and "org.jetbrains.kotlin.android" not in gradle_text:
-              if re.search(r"plugins\s*\{", gradle_text):
-                  gradle_text = re.sub(
-                      r"(plugins\s*\{)",
-                      r"\1\n    id 'org.jetbrains.kotlin.android' version '2.0.21'",
-                      gradle_text,
-                      count=1
-                  )
-              else:
-                  root_build = Path("android/build.gradle")
-                  root_text = root_build.read_text()
-                  buildscript_match = re.search(r"(buildscript\s*\{[\s\S]*?dependencies\s*\{)", root_text)
-                  if not buildscript_match:
-                      raise SystemExit("Could not locate root Gradle buildscript.dependencies for Kotlin plugin")
-                  root_text = root_text[:buildscript_match.end()] + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'" + root_text[buildscript_match.end():]
-                  root_build.write_text(root_text)
-                  app_marker = "apply plugin: 'com.android.application'"
-                  if app_marker not in gradle_text:
-                      raise SystemExit("Could not locate Android application plugin declaration")
-                  gradle_text = gradle_text.replace(
-                      app_marker,
-                      app_marker + "\napply plugin: 'kotlin-android'",
-                      1
-                  )
-          if "com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5" not in gradle_text:
-              gradle_text = re.sub(
-                  r"(dependencies\s*\{)",
-                  r"\1\n    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
-                  gradle_text,
-                  count=1
-              )
-          if ("kotlin-android" not in gradle_text and "org.jetbrains.kotlin.android" not in gradle_text) or "com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5" not in gradle_text:
-              raise SystemExit("Could not add Kotlin plugin and sherpa-onnx dependency")
-          app_gradle.write_text(gradle_text)
-          PY
-
-          mkdir -p android/app/src/main/assets
-          MODEL_ARCHIVE="$RUNNER_TEMP/sherpa-onnx-kws-en.tar.bz2"
-          curl --fail --location --retry 3 --output "$MODEL_ARCHIVE" "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
-          tar -xjf "$MODEL_ARCHIVE" -C android/app/src/main/assets
-          MODEL_DIR="android/app/src/main/assets/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
-          test -s "$MODEL_DIR/tokens.txt"
-          test -s "$MODEL_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.onnx"
-          test -s "$MODEL_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
-          test -s "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
-          # Generate a model-tokenized wake phrase. Inline raw text passed to
-          # KeywordSpotter.createStream() is not valid BPE input for this model.
-          python3 -m pip install --disable-pip-version-check --no-cache-dir "sherpa-onnx==1.13.5" sentencepiece pypinyin numpy
-          python3 -c "import sentencepiece, pypinyin, sherpa_onnx, numpy; print(\"Sherpa BPE tokenizer dependencies ready\")"
-          printf 'HEY JARVIS\n' > "$MODEL_DIR/keywords_raw.txt"
-          sherpa-onnx-cli text2token \
-            --tokens "$MODEL_DIR/tokens.txt" \
-            --tokens-type bpe \
-            --bpe-model "$MODEL_DIR/bpe.model" \
-            "$MODEL_DIR/keywords_raw.txt" "$MODEL_DIR/keywords.txt"
-          test -s "$MODEL_DIR/keywords.txt"
-          grep -Fxq '▁HE Y ▁JA R VI S' "$MODEL_DIR/keywords.txt"
-          # Generate an English speech fixture containing the exact production wake phrase.
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends espeak-ng ffmpeg
-          espeak-ng -v en-us -s 135 -w "$RUNNER_TEMP/hey-jarvis-source.wav" "Hey JARVIS"
-          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/hey-jarvis-source.wav" -ar 16000 -ac 1 -c:a pcm_s16le "$MODEL_DIR/hey-jarvis.wav"
-          # Test the exact generated Android keyword file with Android-equivalent KWS defaults.
-          python3 tests/wake-model-smoke.py "$MODEL_DIR" "$MODEL_DIR/hey-jarvis.wav"
-          rm -rf "$MODEL_DIR/test_wavs"
-          rm -f "$MODEL_DIR/hey-jarvis.wav"
-          rm -f "$MODEL_DIR"/*.int8.onnx "$MODEL_DIR"/README.md "$MODEL_DIR"/bpe.model "$MODEL_DIR"/keywords_raw.txt
           mkdir -p android/app/src/main/java/com/hemanth/jarvis/next
-          cp android-native/JarvisWakeWordService.kt android/app/src/main/java/com/hemanth/jarvis/next/
-          cp android-native/JarvisAlwaysOnPlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisVaultCrypto.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisVaultBridgePlugin.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisMemorySession.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisTranscriptBuffer.java android/app/src/main/java/com/hemanth/jarvis/next/
           cp android-native/JarvisTranscriptRedactor.java android/app/src/main/java/com/hemanth/jarvis/next/
-          cp android-native/JarvisGeminiLiveClient.kt android/app/src/main/java/com/hemanth/jarvis/next/
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisMemorySession.java
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisTranscriptBuffer.java
           test -s android/app/src/main/java/com/hemanth/jarvis/next/JarvisTranscriptRedactor.java
@@ -340,23 +263,16 @@ jobs:
               )
               main.write_text(source)
           source = main.read_text()
-          if "registerPlugin(JarvisAlwaysOnPlugin.class)" not in source:
-              source = source.replace(
-                  "registerPlugin(JarvisDeviceKeyPlugin.class);",
-                  "registerPlugin(JarvisDeviceKeyPlugin.class);\n        registerPlugin(JarvisAlwaysOnPlugin.class);"
-              )
-              main.write_text(source)
-          source = main.read_text()
           if "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
               source = source.replace(
-                  "registerPlugin(JarvisAlwaysOnPlugin.class);",
-                  "registerPlugin(JarvisAlwaysOnPlugin.class);\n        registerPlugin(JarvisVaultBridgePlugin.class);"
+                  "registerPlugin(JarvisDeviceKeyPlugin.class);",
+                  "registerPlugin(JarvisDeviceKeyPlugin.class);\\n        registerPlugin(JarvisVaultBridgePlugin.class);"
               )
               main.write_text(source)
           source = main.read_text()
-          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in source or "registerPlugin(JarvisAlwaysOnPlugin.class)" not in source or "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
-              raise SystemExit("Could not register all native JARVIS plugins.")
-          print("Android Keystore and Always-On plugins registered.")
+          if "registerPlugin(JarvisDeviceKeyPlugin.class)" not in source or "registerPlugin(JarvisVaultBridgePlugin.class)" not in source:
+              raise SystemExit("Could not register Android Keystore and Memory Vault plugins.")
+          print("Android Keystore and Memory Vault plugins registered.")
           PY
 
           python3 - <<'PY'
@@ -370,9 +286,6 @@ jobs:
             '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
             '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
             '    <uses-permission android:name="android.permission.WRITE_CONTACTS" />',
-            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
-            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />',
-            '    <uses-permission android:name="android.permission.WAKE_LOCK" />'
           ]
 
           for permission in permissions:
@@ -403,17 +316,8 @@ jobs:
           if "<queries>" not in content:
               content = content.replace("<application", queries + "\n    <application", 1)
 
-          service = """        <service
-                      android:name=".JarvisWakeWordService"
-                      android:enabled="true"
-                      android:exported="false"
-                      android:foregroundServiceType="microphone"
-                      android:stopWithTask="false" />
-          """
-          if "JarvisWakeWordService" not in content:
-              content = content.replace("</application>", service + "\n    </application>", 1)
           path.write_text(content)
-          print("Android permissions, queries and microphone foreground service configured.")
+          print("Android permissions and queries configured.")
 
           gradle = Path("android/app/build.gradle")
           gradle_text = gradle.read_text()
