@@ -1378,6 +1378,7 @@ async function startMicrophone(){
 
 async function startLive(){
  if(liveActive)return;
+ recordUserActivity();
  if(!navigator.mediaDevices?.getUserMedia){
   say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
   return;
@@ -1968,7 +1969,7 @@ async function runProactiveChecks(){
   lastImportantCheckAt=now;
   try{localStorage.setItem(PROACTIVE_LAST_CHECK_KEY,String(now));}catch(_){}
   const previous=lastProactiveUpdateSummary?("Previously reported update; do not repeat unless materially changed: "+lastProactiveUpdateSummary):"No prior update reported.";
-  const prompt="Check for genuinely important current time-sensitive updates using only live news/status search sources available to the JARVIS service. Prioritize safety, major service outages, severe weather and major events relevant to Bengaluru, India. "+previous+" If no verified materially new important update exists, reply exactly NO_IMPORTANT_UPDATE. Do not speculate, repeat old items or invent sources. For a verified update, state its source and publication time.";
+  const prompt="Check for genuinely important current time-sensitive updates using only live news/status search sources available to the JARVIS service. Prioritize safety, major service outages, severe weather and major events relevant to the user in India. "+previous+" If live search is unavailable, or no verified materially new important update exists, reply exactly NO_IMPORTANT_UPDATE. Do not speculate, repeat old items or invent sources. For a verified update, state its source and publication time.";
   await handleMessage(prompt,{proactive:true,silentIfNoImportant:true});
   if(!proactiveEnabled)return;
  }
