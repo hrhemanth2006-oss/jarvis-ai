@@ -274,10 +274,10 @@ test("native Gemini Live releases microphone, speaker, WebSocket, playback execu
   const stop = service.slice(service.indexOf("private fun stopLiveSession"), service.indexOf("private fun broadcastStatus"));
   assert.match(stop, /liveRecorder\?\.stop\(\)/);
   assert.match(stop, /liveClient\?\.close\(\)/);
-  assert.match(stop, /track\?\.release\(\)/))
-  assert.match(stop, /recorder\?\.release\(\)/))
-  assert.match(stop, /executor\.shutdownNow\(\)/))
-  assert.match(stop, /lock\?\.let[\s\S]*it\.release\(\)/))
+  assert.match(stop, /track\?\.release\(\)/);
+  assert.match(stop, /recorder\?\.release\(\)/);
+  assert.match(stop, /executor\.shutdownNow\(\)/);
+  assert.match(stop, /lock\?\.let[\s\S]*it\.release\(\)/);
 });
 
 test("Gemini Live microphone resources are not released until the capture worker exits", () => {
