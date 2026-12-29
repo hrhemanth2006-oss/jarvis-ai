@@ -886,6 +886,7 @@ const stopBtn = document.getElementById("stop");
 const muteBtn = document.getElementById("mute");
 
 let socket = null;
+let liveStartEpoch = 0;
 let audioContext = null;
 let micStream = null;
 let micSource = null;
@@ -1343,8 +1344,8 @@ function playAudio(base64){
  }
 }
 
-async function startMicrophone(){
- micStream=await navigator.mediaDevices.getUserMedia({
+async function startMicrophone(expectedEpoch=liveStartEpoch){
+ const acquiredStream=await navigator.mediaDevices.getUserMedia({
   audio:{
    channelCount:1,
    echoCancellation:true,
@@ -1352,6 +1353,11 @@ async function startMicrophone(){
    autoGainControl:true
   }
  });
+ if(!liveActive||expectedEpoch!==liveStartEpoch){
+  acquiredStream.getTracks().forEach(track=>track.stop());
+  return false;
+ }
+ micStream=acquiredStream;
  micSource=audioContext.createMediaStreamSource(micStream);
  processor=audioContext.createScriptProcessor(4096,1,1);
  processor.onaudioprocess=event=>{
@@ -1371,11 +1377,13 @@ async function startMicrophone(){
  };
  micSource.connect(processor);
  processor.connect(audioContext.destination);
+ return true;
 }
 
 async function startLive(){
  if(proactiveEnabled && window.JarvisProactiveFriend){setStatus("PROACTIVE FRIEND ON · NATIVE GEMINI LIVE IS ALREADY LISTENING");return;}
  if(liveActive)return;
+ const attemptEpoch=++liveStartEpoch;
  recordUserActivity();
  if(!navigator.mediaDevices?.getUserMedia){
   say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
@@ -1395,9 +1403,12 @@ updateButtons();
 
  try{
   if(!agentDeviceIdentity) await agentCreateIdentity();
+  if(!liveActive||attemptEpoch!==liveStartEpoch)return;
   const deviceSessionToken=await agentAuthenticate();
+  if(!liveActive||attemptEpoch!==liveStartEpoch)return;
   audioContext=new(window.AudioContext||window.webkitAudioContext)();
   await audioContext.resume();
+  if(!liveActive||attemptEpoch!==liveStartEpoch)return;
 
   const response=await fetch(API_URL+"token",{
    method:"POST",
@@ -1408,6 +1419,7 @@ updateButtons();
    body:"{}"
   });
   const data=await response.json();
+  if(!liveActive||attemptEpoch!==liveStartEpoch)return;
   if(!response.ok||!data.token){
    throw new Error(data.error||"Could not obtain Live Voice token");
   }
@@ -1421,7 +1433,7 @@ updateButtons();
   socket=new WebSocket(wsURL);
 
   socket.onopen=()=>{
-   if(!liveActive)return;
+   if(!liveActive||attemptEpoch!==liveStartEpoch){try{socket?.close();}catch(_){}return;}
    setStatus("CONFIGURING JARVIS...");
    socket.send(JSON.stringify({
     setup:{
@@ -1507,8 +1519,11 @@ sessionResumption:{}
   };
 
   socket.onmessage=async event=>{
+   if(!liveActive||attemptEpoch!==liveStartEpoch)return;
    try{
-    const rawMessage = event.data instanceof Blob? await event.data.text() : event.data;const msg = JSON.parse(rawMessage);
+    const rawMessage = event.data instanceof Blob? await event.data.text() : event.data;
+    if(!liveActive||attemptEpoch!==liveStartEpoch)return;
+    const msg = JSON.parse(rawMessage);
     if(msg.error){
     throw new Error(msg.error.message||"Gemini Live error");
   }
@@ -1672,7 +1687,8 @@ if(msg.toolCall?.functionCalls){
     if(msg.setupComplete){
      setupReady=true;
      updateModelIndicator(lastTextModelMetadata);
-     await startMicrophone();
+     const microphoneStarted=await startMicrophone(attemptEpoch);
+     if(!microphoneStarted||!liveActive||attemptEpoch!==liveStartEpoch)return;
      setStatus("JARVIS LIVE · LISTENING");
      transcript.textContent="Live conversation connected. Speak now.";
      app.classList.add("listening");
@@ -1743,17 +1759,18 @@ if(msg.toolCall?.functionCalls){
   };
 
   socket.onerror=()=>{
-   if(liveActive)setStatus("LIVE CONNECTION ERROR");
+   if(liveActive&&attemptEpoch===liveStartEpoch)setStatus("LIVE CONNECTION ERROR");
   };
 
   socket.onclose=event=>{
-   if(liveActive){
+   if(liveActive&&attemptEpoch===liveStartEpoch){
     stopLive();
     setStatus("CONNECTION CLOSED · "+event.code);
    }
   };
 
  }catch(error){
+  if(!liveActive||attemptEpoch!==liveStartEpoch)return;
   console.error(error);
   stopLive();
   setStatus("JARVIS CONNECTION ERROR");
@@ -1762,6 +1779,7 @@ if(msg.toolCall?.functionCalls){
 }
 
 function stopLive(){
+ liveStartEpoch++;
  void flushLiveTranscriptTurn().catch(error=>console.warn("Final voice transcript save failed:",error));
  liveActive=false;
  updateModelIndicator(lastTextModelMetadata);
