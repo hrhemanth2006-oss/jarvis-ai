@@ -481,3 +481,29 @@ test("vault lock disconnects every concurrent encrypted transcript upload", () =
   assert.match(memorySession, /activeConnections\.remove\(connection\)/);
   assert.doesNotMatch(memorySession, /\bactiveConnection\b/);
 });
+
+
+test("Gemini Live reconnect exhaustion returns to local wake-word listening instead of stopping the service", () => {
+  const reconnect = service.slice(service.indexOf("private fun scheduleLiveReconnect"), service.indexOf("private fun setLiveStatus"));
+  assert.match(reconnect, /reconnect limit reached; restoring local wake-word listening/);
+  assert.match(reconnect, /reconnectHandler\.post\s*\{\s*resumeWakeWordAfterLiveFailure/);
+  assert.doesNotMatch(reconnect, /stopSelf\(\)/);
+  const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
+  assert.match(fallback, /stopLiveSession\(\)[\s\S]*startDetector\(\)/);
+  assert.match(fallback, /putString\("status", "error"\)\.putBoolean\("enabled", false\)/);
+});
+
+test("a new wake event re-arms Live session state after returning to local listening", () => {
+  const wake = service.slice(service.indexOf("private fun onWakeDetected"), service.indexOf("private fun startLiveSession"));
+  assert.match(wake, /liveClosed\.set\(false\)/);
+  assert.match(wake, /reconnectAttempts = 0/);
+  assert.match(wake, /hasGreetedInLiveSession = false/);
+});
+
+test("Gemini Live playback executor is recreated after session cleanup", () => {
+  assert.match(service, /private var livePlaybackExecutor:[\s\S]*newLivePlaybackExecutor\(\)/);
+  const start = service.slice(service.indexOf("private fun startLiveSession"), service.indexOf("private fun resumeWakeWordAfterLiveFailure"));
+  assert.match(start, /if \(livePlaybackExecutor\.isShutdown\)[\s\S]*livePlaybackExecutor = newLivePlaybackExecutor\(\)/);
+  assert.match(service, /livePlaybackExecutor\.shutdownNow\(\)/);
+});
+
