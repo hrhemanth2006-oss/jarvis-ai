@@ -18,6 +18,7 @@ import android.media.audiofx.NoiseSuppressor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import android.os.Build
 import android.os.IBinder
 import android.os.Handler
@@ -71,6 +72,7 @@ class JarvisWakeWordService : Service() {
     private var liveTrack: AudioTrack? = null
     private var liveWorker: Thread? = null
     private val liveClosed = AtomicBoolean(false)
+    private val liveSessionEpoch = AtomicLong(0L)
     @Volatile private var livePlaybackExecutor: java.util.concurrent.ExecutorService = newLivePlaybackExecutor()
 
     private fun newLivePlaybackExecutor(): java.util.concurrent.ExecutorService =
@@ -272,6 +274,7 @@ class JarvisWakeWordService : Service() {
 
     private fun startLiveSession() {
         if (liveRunning || liveClosed.get()) return
+        val sessionEpoch = liveSessionEpoch.incrementAndGet()
         try {
             if (livePlaybackExecutor.isShutdown) {
                 livePlaybackExecutor = newLivePlaybackExecutor()
@@ -309,8 +312,13 @@ class JarvisWakeWordService : Service() {
             liveTrack = track
             check(track.state == AudioTrack.STATE_INITIALIZED) { "Gemini speaker output could not be initialized" }
             val listener = object : JarvisGeminiLiveClient.Listener {
-                override fun onConnecting() = setLiveStatus("live_connecting", "Connecting securely to Gemini Live")
+                override fun onConnecting() {
+                    if (isCurrentLiveSession(sessionEpoch)) {
+                        setLiveStatus("live_connecting", "Connecting securely to Gemini Live")
+                    }
+                }
                 override fun onReady() {
+                    if (!isCurrentLiveSession(sessionEpoch)) return
                     // Count consecutive failures, not the lifetime reconnects of a healthy session.
                     reconnectAttempts = 0
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
@@ -322,6 +330,7 @@ class JarvisWakeWordService : Service() {
                     }
                 }
                 override fun onInputTranscript(text: String) {
+                    if (!isCurrentLiveSession(sessionEpoch)) return
                     val command = text.lowercase()
                     when {
                         command.contains("jarvis off") || command.contains("ಜಾರ್ವಿಸ್ ಆಫ್") -> {
@@ -339,14 +348,17 @@ class JarvisWakeWordService : Service() {
                     }
                     sendLiveEvent("input_transcript", text)
                 }
-                override fun onOutputTranscript(text: String) = sendLiveEvent("output_transcript", text)
+                override fun onOutputTranscript(text: String) {
+                    if (isCurrentLiveSession(sessionEpoch)) sendLiveEvent("output_transcript", text)
+                }
                 override fun onAudio(pcm16: ByteArray, sampleRate: Int) {
-                    if (liveClosed.get() || liveMuted || sampleRate != LIVE_OUTPUT_RATE || pcm16.isEmpty()) return
+                    if (!isCurrentLiveSession(sessionEpoch) || liveMuted || sampleRate != LIVE_OUTPUT_RATE || pcm16.isEmpty()) return
                     val copy = pcm16.copyOf()
-                    livePlaybackExecutor.execute {
-                        try {
-                            val output = liveTrack
-                            if (!liveClosed.get() && output != null && output.state == AudioTrack.STATE_INITIALIZED) {
+                    try {
+                        livePlaybackExecutor.execute {
+                            try {
+                                val output = liveTrack
+                                if (isCurrentLiveSession(sessionEpoch) && output != null && output.state == AudioTrack.STATE_INITIALIZED) {
                                 var offset = 0
                                 while (offset < copy.size && !liveClosed.get()) {
                                     val written = output.write(copy, offset, copy.size - offset, AudioTrack.WRITE_BLOCKING)
@@ -355,25 +367,29 @@ class JarvisWakeWordService : Service() {
                                 }
                             }
                         } catch (error: Exception) {
-                            if (!liveClosed.get()) Log.e(TAG, "Gemini speaker playback failed", error)
+                            if (isCurrentLiveSession(sessionEpoch)) Log.e(TAG, "Gemini speaker playback failed", error)
                         } finally { copy.fill(0) }
+                    }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        copy.fill(0)
                     }
                 }
                 override fun onInterrupted() {
+                    if (!isCurrentLiveSession(sessionEpoch)) return
                     try { liveTrack?.pause(); liveTrack?.flush(); liveTrack?.play() } catch (_: Exception) {}
                     sendLiveEvent("interrupted", "")
                 }
                 override fun onClosed(code: Int, reason: String) {
-                    if (!liveClosed.get()) {
+                    if (isCurrentLiveSession(sessionEpoch)) {
                         sendLiveEvent("reconnecting", code.toString() + ":" + reason.take(100))
-                        scheduleLiveReconnect("Gemini Live disconnected")
+                        scheduleLiveReconnect("Gemini Live disconnected", sessionEpoch)
                     }
                 }
                 override fun onError(message: String) {
-                    if (!liveClosed.get()) {
+                    if (isCurrentLiveSession(sessionEpoch)) {
                         Log.e(TAG, "Gemini Live: $message")
                         sendLiveEvent("reconnecting", message)
-                        scheduleLiveReconnect("Gemini Live connection error")
+                        scheduleLiveReconnect("Gemini Live connection error", sessionEpoch)
                     }
                 }
             }
@@ -389,7 +405,7 @@ class JarvisWakeWordService : Service() {
             liveWorker = thread(name = "JarvisGeminiLiveAudio", isDaemon = true) {
                 val samples = ShortArray(SAMPLE_RATE / 10)
                 try {
-                    while (liveRunning && !liveClosed.get() && !Thread.currentThread().isInterrupted) {
+                    while (liveRunning && isCurrentLiveSession(sessionEpoch) && !Thread.currentThread().isInterrupted) {
                         val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
                         if (count < 0) throw IllegalStateException("Gemini microphone read failed: $count")
                         if (count == 0) continue
@@ -402,26 +418,29 @@ class JarvisWakeWordService : Service() {
                         }
                     }
                 } catch (error: Exception) {
-                    if (liveRunning && !liveClosed.get()) {
+                    if (liveRunning && isCurrentLiveSession(sessionEpoch)) {
                         Log.e(TAG, "Gemini audio capture failed", error)
                         reconnectHandler.post {
-                            resumeWakeWordAfterLiveFailure("Gemini microphone capture failed")
+                            resumeWakeWordAfterLiveFailure("Gemini microphone capture failed", sessionEpoch)
                         }
                     }
                 } finally {
                     samples.fill(0)
-                    if (!liveClosed.get()) liveClient?.endAudioStream()
+                    if (isCurrentLiveSession(sessionEpoch)) liveClient?.endAudioStream()
                 }
             }
             broadcastStatus("live_connecting")
         } catch (error: Exception) {
             Log.e(TAG, "Could not start Gemini Live audio", error)
-            resumeWakeWordAfterLiveFailure(error.message ?: "Gemini Live audio could not start")
+            resumeWakeWordAfterLiveFailure(error.message ?: "Gemini Live audio could not start", sessionEpoch)
         }
     }
 
-    private fun resumeWakeWordAfterLiveFailure(reason: String) {
-        if (!liveRequested || liveClosed.get()) return
+    private fun isCurrentLiveSession(sessionEpoch: Long): Boolean =
+        sessionEpoch == liveSessionEpoch.get() && !liveClosed.get()
+
+    private fun resumeWakeWordAfterLiveFailure(reason: String, expectedEpoch: Long) {
+        if (!liveRequested || !isCurrentLiveSession(expectedEpoch)) return
         sendLiveEvent("fallback", reason.take(180))
         stopLiveSession()
         try {
@@ -437,13 +456,14 @@ class JarvisWakeWordService : Service() {
         }
     }
 
-    private fun scheduleLiveReconnect(reason: String) {
-        if (!liveRunning || liveClosed.get() || !reconnectScheduled.compareAndSet(false, true)) return
+    private fun scheduleLiveReconnect(reason: String, sessionEpoch: Long) {
+        if (sessionEpoch != liveSessionEpoch.get() || !liveRunning || liveClosed.get() ||
+            !reconnectScheduled.compareAndSet(false, true)) return
         if (reconnectAttempts >= MAX_LIVE_RECONNECT_ATTEMPTS) {
             reconnectScheduled.set(false)
             sendLiveEvent("error", "Gemini Live reconnect limit reached; restoring local wake-word listening")
             reconnectHandler.post {
-                resumeWakeWordAfterLiveFailure("Gemini Live reconnect limit reached")
+                resumeWakeWordAfterLiveFailure("Gemini Live reconnect limit reached", sessionEpoch)
             }
             return
         }
@@ -452,7 +472,7 @@ class JarvisWakeWordService : Service() {
         setLiveStatus("live_reconnecting", "$reason · retry $attempt/$MAX_LIVE_RECONNECT_ATTEMPTS")
         reconnectHandler.postDelayed({
             reconnectScheduled.set(false)
-            if (!liveRunning || liveClosed.get()) return@postDelayed
+            if (sessionEpoch != liveSessionEpoch.get() || !liveRunning || liveClosed.get()) return@postDelayed
             try {
                 liveClient?.close()
                 val listener = liveListener ?: throw IllegalStateException("Gemini Live listener is unavailable")
@@ -492,6 +512,7 @@ class JarvisWakeWordService : Service() {
     private fun stopLiveSession() {
         transcriptFlushHandler.removeCallbacks(transcriptFlushTask)
         JarvisMemorySession.flush(applicationContext)
+        liveSessionEpoch.incrementAndGet()
         liveClosed.set(true)
         reconnectHandler.removeCallbacksAndMessages(null)
         reconnectScheduled.set(false)
