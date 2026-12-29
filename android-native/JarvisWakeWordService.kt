@@ -185,6 +185,7 @@ class JarvisWakeWordService : Service() {
         running = true
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", true).putString("status", "listening")
+            .putString("status_message", "Listening locally for Hey JARVIS")
             .putInt("owner_pid", android.os.Process.myPid()).apply()
         startForegroundCompat(buildNotification("Listening locally for “Hey JARVIS”"))
         worker = thread(name = "JarvisKwsAudio", isDaemon = true) {
@@ -331,6 +332,8 @@ class JarvisWakeWordService : Service() {
                     if (!isCurrentLiveSession(sessionEpoch)) return
                     // Count consecutive failures, not the lifetime reconnects of a healthy session.
                     reconnectAttempts = 0
+                    getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+                        .remove("last_error").apply()
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
                     if (!hasGreetedInLiveSession) {
                         hasGreetedInLiveSession = true
@@ -393,14 +396,14 @@ class JarvisWakeWordService : Service() {
                 override fun onClosed(code: Int, reason: String) {
                     if (isCurrentLiveSession(sessionEpoch)) {
                         sendLiveEvent("reconnecting", code.toString() + ":" + reason.take(100))
-                        scheduleLiveReconnect("Gemini Live disconnected", sessionEpoch)
+                        scheduleLiveReconnect("Gemini Live disconnected ($code): ${reason.take(100)}", sessionEpoch)
                     }
                 }
                 override fun onError(message: String) {
                     if (isCurrentLiveSession(sessionEpoch)) {
                         Log.e(TAG, "Gemini Live: $message")
                         sendLiveEvent("reconnecting", message)
-                        scheduleLiveReconnect("Gemini Live connection error", sessionEpoch)
+                        scheduleLiveReconnect(message, sessionEpoch)
                     }
                 }
             }
@@ -410,7 +413,8 @@ class JarvisWakeWordService : Service() {
             track.play()
             liveRunning = true
             getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
-                .putBoolean("enabled", true).putString("status", "live_connecting").apply()
+                .putBoolean("enabled", true).putString("status", "live_connecting")
+                .putString("status_message", "Preparing Gemini Live audio and secure connection").apply()
             updateNotification("Gemini Live active · Speak to JARVIS")
             liveClient?.start()
             liveWorker = thread(name = "JarvisGeminiLiveAudio", isDaemon = true) {
@@ -452,6 +456,10 @@ class JarvisWakeWordService : Service() {
 
     private fun resumeWakeWordAfterLiveFailure(reason: String, expectedEpoch: Long) {
         if (explicitStopRequested || !liveRequested || !isCurrentLiveSession(expectedEpoch)) return
+        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+            .putString("last_error", reason.take(180))
+            .putString("status_message", "Gemini Live fallback: ${reason.take(140)}")
+            .apply()
         sendLiveEvent("fallback", reason.take(180))
         stopLiveSession {
             try {
@@ -499,7 +507,12 @@ class JarvisWakeWordService : Service() {
 
     private fun setLiveStatus(status: String, message: String) {
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
-            .putString("status", status).putBoolean("enabled", status != "stopped" && status != "error").apply()
+            .putString("status", status)
+            .putString("status_message", message.take(180))
+            .apply {
+                putBoolean("enabled", status != "stopped" && status != "error")
+                if (status == "live_reconnecting") putString("last_error", message.take(180))
+            }
         updateNotification(message.take(120))
         broadcastStatus(status)
     }
