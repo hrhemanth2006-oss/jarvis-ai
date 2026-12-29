@@ -404,7 +404,9 @@ class JarvisWakeWordService : Service() {
                 } catch (error: Exception) {
                     if (liveRunning && !liveClosed.get()) {
                         Log.e(TAG, "Gemini audio capture failed", error)
-                        setLiveStatus("error", "Microphone capture failed")
+                        reconnectHandler.post {
+                            resumeWakeWordAfterLiveFailure("Gemini microphone capture failed")
+                        }
                     }
                 } finally {
                     samples.fill(0)
