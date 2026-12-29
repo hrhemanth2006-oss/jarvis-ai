@@ -62,6 +62,7 @@ test("OFF cancels proactive speech while preserving direct replies", () => {
   assert.match(html, /stopPlayback\(\)/);
   assert.match(html, /window\.speechSynthesis\.cancel\(\)/);
   assert.match(html, /window\.jarvisStopSpeaking/);
+  assert.match(html, /cancelProactiveSpeech/);
   assert.match(html, /DIRECT REPLIES STILL WORK/);
   assert.match(html, /proactiveOutputActive&&!proactiveEnabled/);
   assert.match(contacts, /window\.jarvisStopSpeaking\s*=\s*async function/);
