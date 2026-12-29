@@ -899,7 +899,7 @@ let playbackSources = [];
 const PROACTIVE_ENABLED_KEY="jarvis_proactive_friend_enabled_v1";
 const PROACTIVE_LAST_CHECK_KEY="jarvis_proactive_last_update_check_v1";
 const PROACTIVE_LAST_UPDATE_KEY="jarvis_proactive_last_update_summary_v1";
-let proactiveEnabled=false,proactiveOutputActive=false,proactiveAbortController=null,proactiveCheckInFlight=false;
+let proactiveEnabled=false,proactiveOutputActive=false,proactiveAbortController=null,proactiveCheckInFlight=false,nativeServiceStopping=false;
 let lastUserActivityAt=Date.now(),lastProactiveAt=0,lastImportantCheckAt=0,lastProactiveUpdateSummary="";
 try{
  proactiveEnabled=localStorage.getItem(PROACTIVE_ENABLED_KEY)==="enabled";
@@ -1265,7 +1265,7 @@ function say(text){
 }
 
 function updateButtons(){
- startBtn.disabled=liveActive || (proactiveEnabled && !!window.JarvisProactiveFriend);
+ startBtn.disabled=liveActive || nativeServiceStopping || (proactiveEnabled && !!window.JarvisProactiveFriend);
  stopBtn.disabled=!liveActive;
  muteBtn.disabled=!liveActive;
 }
@@ -1381,6 +1381,7 @@ async function startMicrophone(expectedEpoch=liveStartEpoch){
 }
 
 async function startLive(){
+ if(nativeServiceStopping){setStatus("WAITING FOR NATIVE MICROPHONE RELEASE");return;}
  if(proactiveEnabled && window.JarvisProactiveFriend){setStatus("PROACTIVE FRIEND ON · NATIVE GEMINI LIVE IS ALREADY LISTENING");return;}
  if(liveActive)return;
  const attemptEpoch=++liveStartEpoch;
@@ -1960,6 +1961,7 @@ async function setProactiveEnabled(enabled){
  const nativeBridge=window.JarvisProactiveFriend;
  if(nativeBridge){
   if(proactiveEnabled){
+   nativeServiceStopping=false;
    if(liveActive)stopLive();
    setStatus("PROACTIVE FRIEND ON · STARTING ANDROID MICROPHONE SERVICE");
    try{
@@ -1976,9 +1978,16 @@ async function setProactiveEnabled(enabled){
     setStatus("PROACTIVE FRIEND FAILED · "+String(error?.message||error).slice(0,130));
    }
   }else{
-   try{await nativeBridge.stop();}catch(error){setStatus("PROACTIVE FRIEND STOP ERROR · "+String(error?.message||error).slice(0,120));}
+   nativeServiceStopping=true;
+   updateButtons();
+   try{
+    await nativeBridge.stop();
+    setStatus("PROACTIVE FRIEND OFF · RELEASING MICROPHONE");
+   }catch(error){
+    nativeServiceStopping=false;
+    setStatus("PROACTIVE FRIEND STOP ERROR · "+String(error?.message||error).slice(0,120));
+   }
    proactiveOutputActive=false;
-   setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
   }
   updateButtons();
   return;
@@ -2005,9 +2014,10 @@ proactiveConversationButton.addEventListener("click",()=>{void setProactiveEnabl
 if(window.JarvisProactiveFriend && typeof window.JarvisProactiveFriend.addListener==="function"){
  window.JarvisProactiveFriend.addListener("status",event=>{
   const nativeStatus=String(event?.status||"unknown");
-  if(nativeStatus==="live_ready")setStatus("PROACTIVE FRIEND ON · NATIVE GEMINI LIVE · ORUS");
-  else if(nativeStatus==="live_connecting"||nativeStatus==="live_reconnecting")setStatus("PROACTIVE FRIEND ON · "+nativeStatus.toUpperCase());
+  if(nativeStatus==="live_ready"){nativeServiceStopping=false;setStatus("PROACTIVE FRIEND ON · NATIVE GEMINI LIVE · ORUS");}
+  else if(nativeStatus==="live_connecting"||nativeStatus==="live_reconnecting"){nativeServiceStopping=false;setStatus("PROACTIVE FRIEND ON · "+nativeStatus.toUpperCase());}
   else if(nativeStatus==="error"){
+   nativeServiceStopping=false;
    proactiveEnabled=false;
    try{localStorage.setItem(PROACTIVE_ENABLED_KEY,"disabled");}catch(_){}
    proactiveConversationButton.textContent="PROACTIVE FRIEND: OFF";
@@ -2018,6 +2028,7 @@ if(window.JarvisProactiveFriend && typeof window.JarvisProactiveFriend.addListen
    setStatus("PROACTIVE FRIEND ERROR · CHECK SERVICE STATUS");
   }
   else if(nativeStatus==="stopped"){
+   nativeServiceStopping=false;
    proactiveEnabled=false;
    try{localStorage.setItem(PROACTIVE_ENABLED_KEY,"disabled");}catch(_){}
    proactiveConversationButton.textContent="PROACTIVE FRIEND: OFF";
