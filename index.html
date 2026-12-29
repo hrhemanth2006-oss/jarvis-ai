@@ -1919,6 +1919,8 @@ async function handleMessage(raw,options={}){
   console.error("JARVIS chat failed:",error);
   const detail=String(error?.message||error||"Unknown connection error").slice(0,260);
   void saveChatTranscriptTurn(message,"AI connection failed. "+detail);
+  setStatus("AI ERROR · "+detail.slice(0,90));
+  say("AI connection failed. "+detail);
  }finally{
   if(isProactive){proactiveAbortController=null;proactiveCheckInFlight=false;}
  }
