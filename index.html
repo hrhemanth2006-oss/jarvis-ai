@@ -1870,7 +1870,8 @@ async function checkNativeWakeHandoff(){
    wakeTransitionEpoch++;
    try{localStorage.setItem("jarvis_always_on_enabled","false");}catch(_){}
    document.getElementById("wake").textContent="HEY JARVIS: OFF";
-   setStatus("WAKE SERVICE ERROR · CHECK MICROPHONE");
+   const nativeReason=String(state.errorMessage||"Native service stopped without reporting a cause").replace(/[\r\n]+/g," ").slice(0,180);
+   setStatus("WAKE SERVICE ERROR · "+nativeReason);
   }else if(state.status==="stopped"&&state.enabled&&wakeEnabled){
    await startWakeWord();
   }
