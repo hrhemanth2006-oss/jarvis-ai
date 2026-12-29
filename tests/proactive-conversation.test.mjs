@@ -26,12 +26,11 @@ test("all browser and native Hey JARVIS wake-word entry points are removed", () 
     "checkNativeWakeHandoff",
     "JarvisAlwaysOn",
     "JarvisWakeWordService",
-    "JarvisGeminiLiveClient",
     "jarvis-native-live-event"
   ]) {
     assert.equal(html.includes(token), false, `wake-word reference remains: ${token}`);
   }
-  assert.doesNotMatch(workflow, /JarvisWakeWordService|JarvisAlwaysOnPlugin|JarvisGeminiLiveClient|sherpa-onnx|FOREGROUND_SERVICE_MICROPHONE/);
+  assert.doesNotMatch(workflow, /JarvisWakeWordService|JarvisAlwaysOnPlugin|sherpa-onnx/);
   assert.doesNotMatch(bridge, /JarvisAlwaysOn/);
 });
 
@@ -69,7 +68,7 @@ test("OFF cancels proactive speech while preserving direct replies", () => {
   assert.match(contacts, /await TextToSpeech\.stop\(\)/);
 });
 
-test("the Capacitor bridge keeps Memory Vault registration only", () => {
-  assert.match(bridge, /registerPlugin\("JarvisVaultBridge"\)/);
+test("the Capacitor bridge exposes Memory Vault and the wake-word-free Proactive Friend plugin", () => {
+  assert.match(bridge, /registerPlugin\("JarvisVaultBridge"\)/);\n  assert.match(bridge, /registerPlugin\("JarvisProactiveFriend"\)/);
   assert.doesNotMatch(bridge, /JarvisAlwaysOn|liveEvent/);
 });
