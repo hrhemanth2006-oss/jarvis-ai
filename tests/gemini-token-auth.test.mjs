@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import worker from "../worker.js";
 
 function makeDb() {
@@ -135,4 +136,16 @@ test("Gemini Live token route rejects non-HTTPS Gateway configuration", async ()
     assert.equal(response.status, 503);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("manual Gemini Live obtains the Android device session before requesting an ephemeral token", async () => {
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const start = html.indexOf("async function startLive()");
+  assert.notEqual(start, -1);
+  const end = html.indexOf("async function stopLive", start);
+  const liveStart = html.slice(start, end < 0 ? start + 12000 : end);
+  assert.match(liveStart, /if\(!agentDeviceIdentity\)\s*await agentCreateIdentity\(\)/);
+  assert.match(liveStart, /const deviceSessionToken=await agentAuthenticate\(\)/);
+  assert.match(liveStart, /"Authorization":"Bearer "\+deviceSessionToken/);
+  assert.doesNotMatch(liveStart, /headers:\{"Content-Type":"application\/json"\},\s*body:"\{\}"/);
 });
