@@ -272,7 +272,7 @@ test("Gemini Live initialization publishes recorder and track before later failu
 
 test("native Gemini Live releases microphone, speaker, WebSocket, playback executor and wake lock", () => {
   const stop = service.slice(service.indexOf("private fun stopLiveSession"), service.indexOf("private fun broadcastStatus"));
-  assert.match(stop, /liveRecorder\?\.stop\(\)/);
+  assert.match(stop, /recorder\?\.stop\(\)/);
   assert.match(stop, /liveClient\?\.close\(\)/);
   assert.match(stop, /track\?\.release\(\)/);
   assert.match(stop, /recorder\?\.release\(\)/);
@@ -352,8 +352,8 @@ test("native Gemini Live enables available echo cancellation and noise suppressi
   assert.match(service, /AcousticEchoCanceler\.create\(recorder\.audioSessionId\)/);
   assert.match(service, /NoiseSuppressor\.isAvailable\(\)/);
   assert.match(service, /NoiseSuppressor\.create\(recorder\.audioSessionId\)/);
-  assert.match(service, /echoCanceler\?\.release\(\)/);
-  assert.match(service, /noiseSuppressor\?\.release\(\)/);
+  assert.match(service, /echo\?\.release\(\)/);
+  assert.match(service, /noise\?\.release\(\)/);
 });
 
 test("native Gemini Live reconnect uses bounded exponential backoff and cancels retries on stop", () => {
@@ -520,7 +520,7 @@ test("Gemini Live playback executor is recreated after session cleanup", () => {
   assert.match(service, /private var livePlaybackExecutor:[\s\S]*newLivePlaybackExecutor\(\)/);
   const start = service.slice(service.indexOf("private fun startLiveSession"), service.indexOf("private fun resumeWakeWordAfterLiveFailure"));
   assert.match(start, /if \(livePlaybackExecutor\.isShutdown\)[\s\S]*livePlaybackExecutor = newLivePlaybackExecutor\(\)/);
-  assert.match(service, /livePlaybackExecutor\.shutdownNow\(\)/);
+  assert.match(service, /executor\.shutdownNow\(\)/);
 });
 
 
