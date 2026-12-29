@@ -15,6 +15,7 @@ import android.media.AudioAttributes
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -129,6 +130,16 @@ class JarvisProactiveFriendService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun recordServiceError(phase: String, error: Throwable) {
+        val detail = error.message?.take(180)?.ifBlank { null } ?: "No system detail was supplied"
+        val reason = phase + " · " + error.javaClass.simpleName + ": " + detail
+        Log.e(TAG, reason, error)
+        getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+            .edit().putString("status", "error").putString("error_message", reason)
+            .putBoolean("enabled", false).apply()
+        broadcastStatus("error")
+    }
+
     private fun startForegroundCompat(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -193,8 +204,7 @@ class JarvisProactiveFriendService : Service() {
                     getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
                         .remove("last_error").apply()
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
-                    hasGreetedInLiveSession = true
-                    liveClient?.sendText("You are connected in Proactive Friend Mode. Do not speak first. Listen for the user. Only speak proactively when the service explicitly sends a proactive prompt. Answer direct user speech normally in Kannada or English.") else {
+                    hasGreetedInLiveSession = true else {
                         liveClient?.sendText("The connection was restored. Briefly tell the user you are back, then continue listening.")
                     }
                 }
