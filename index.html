@@ -1264,7 +1264,7 @@ function say(text){
 }
 
 function updateButtons(){
- startBtn.disabled=liveActive;
+ startBtn.disabled=liveActive || (proactiveEnabled && !!window.JarvisProactiveFriend);
  stopBtn.disabled=!liveActive;
  muteBtn.disabled=!liveActive;
 }
@@ -1374,6 +1374,7 @@ async function startMicrophone(){
 }
 
 async function startLive(){
+ if(proactiveEnabled && window.JarvisProactiveFriend){setStatus("PROACTIVE FRIEND ON · NATIVE GEMINI LIVE IS ALREADY LISTENING");return;}
  if(liveActive)return;
  recordUserActivity();
  if(!navigator.mediaDevices?.getUserMedia){
@@ -1929,17 +1930,43 @@ function recordUserActivity(){
  proactiveAbortController=null;
  proactiveCheckInFlight=false;
 }
-function setProactiveEnabled(enabled){
+async function setProactiveEnabled(enabled){
  proactiveEnabled=!!enabled;
  try{localStorage.setItem(PROACTIVE_ENABLED_KEY,proactiveEnabled?"enabled":"disabled");}catch(error){console.warn(error);}
  proactiveConversationButton.textContent=proactiveEnabled?"PROACTIVE FRIEND: ON":"PROACTIVE FRIEND: OFF";
  proactiveConversationButton.classList.toggle("stop",!proactiveEnabled);
  proactiveConversationButton.classList.toggle("primary",proactiveEnabled);
  proactiveConversationButton.setAttribute("aria-pressed",String(proactiveEnabled));
+ const nativeBridge=window.JarvisProactiveFriend;
+ if(nativeBridge){
+  if(proactiveEnabled){
+   if(liveActive)stopLive();
+   setStatus("PROACTIVE FRIEND ON · STARTING ANDROID MICROPHONE SERVICE");
+   try{
+    const result=await nativeBridge.start();
+    if(!result||result.requested!==true)throw new Error("Android did not confirm the service start request.");
+    setStatus("PROACTIVE FRIEND ON · ANDROID FOREGROUND SERVICE STARTING");
+   }catch(error){
+    proactiveEnabled=false;
+    try{localStorage.setItem(PROACTIVE_ENABLED_KEY,"disabled");}catch(_){}
+    proactiveConversationButton.textContent="PROACTIVE FRIEND: OFF";
+    proactiveConversationButton.classList.remove("primary");
+    proactiveConversationButton.classList.add("stop");
+    proactiveConversationButton.setAttribute("aria-pressed","false");
+    setStatus("PROACTIVE FRIEND FAILED · "+String(error?.message||error).slice(0,130));
+   }
+  }else{
+   try{await nativeBridge.stop();}catch(error){setStatus("PROACTIVE FRIEND STOP ERROR · "+String(error?.message||error).slice(0,120));}
+   proactiveOutputActive=false;
+   setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
+  }
+  updateButtons();
+  return;
+ }
  if(proactiveEnabled){
   lastUserActivityAt=Date.now();lastProactiveAt=0;lastImportantCheckAt=Date.now();
   try{localStorage.setItem(PROACTIVE_LAST_CHECK_KEY,String(lastImportantCheckAt));}catch(_){}
-  setStatus("PROACTIVE FRIEND ON · LIVE SESSION REQUIRED");
+  setStatus("PROACTIVE FRIEND ON · WEB LIVE SESSION REQUIRED");
  }else{
   const cancelProactiveSpeech=proactiveOutputActive;
   proactiveOutputActive=false;
@@ -1953,8 +1980,29 @@ function setProactiveEnabled(enabled){
   setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
  }
 }
-proactiveConversationButton.addEventListener("click",()=>setProactiveEnabled(!proactiveEnabled));
+proactiveConversationButton.addEventListener("click",()=>{void setProactiveEnabled(!proactiveEnabled);});
+
+if(window.JarvisProactiveFriend && typeof window.JarvisProactiveFriend.addListener==="function"){
+ window.JarvisProactiveFriend.addListener("status",event=>{
+  const nativeStatus=String(event?.status||"unknown");
+  if(nativeStatus==="live_ready")setStatus("PROACTIVE FRIEND ON · NATIVE GEMINI LIVE · ORUS");
+  else if(nativeStatus==="live_connecting"||nativeStatus==="live_reconnecting")setStatus("PROACTIVE FRIEND ON · "+nativeStatus.toUpperCase());
+  else if(nativeStatus==="error")setStatus("PROACTIVE FRIEND ERROR · CHECK SERVICE STATUS");
+  else if(nativeStatus==="stopped"&&!proactiveEnabled)setStatus("PROACTIVE FRIEND OFF · DIRECT REPLIES STILL WORK");
+ });
+ window.JarvisProactiveFriend.addListener("liveEvent",event=>{
+  const type=String(event?.type||""),value=String(event?.value||"");
+  if(type==="input_transcript"&&value){transcript.textContent="YOU: "+value;recordUserActivity();}
+  else if(type==="output_transcript"&&value){answer.textContent=value;}
+  else if(type==="error"||type==="fallback"){setStatus("NATIVE LIVE · "+value.slice(0,120));}
+  else if(type==="closed"){setStatus("NATIVE LIVE · CONNECTION CLOSED");}
+ });
+ window.JarvisProactiveFriend.getStatus().then(status=>{
+  if(status?.enabled){proactiveEnabled=true;proactiveConversationButton.textContent="PROACTIVE FRIEND: ON";proactiveConversationButton.classList.add("primary");proactiveConversationButton.classList.remove("stop");proactiveConversationButton.setAttribute("aria-pressed","true");updateButtons();}
+ }).catch(error=>console.warn("Native Proactive Friend status unavailable:",error));
+}
 async function runProactiveChecks(){
+ if(window.JarvisProactiveFriend)return;
  if(!proactiveEnabled||!liveActive||!setupReady||socket?.readyState!==WebSocket.OPEN||proactiveCheckInFlight)return;
  const now=Date.now();
  const importantDue=now-lastImportantCheckAt>=15*60*1000;
