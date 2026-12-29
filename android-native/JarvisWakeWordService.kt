@@ -190,6 +190,8 @@ class JarvisWakeWordService : Service() {
             .putString("status_message", "Listening locally for Hey JARVIS")
             .putFloat("wake_audio_rms", 0f).putInt("wake_audio_peak", 0)
             .putLong("wake_audio_at", 0L).putLong("wake_audio_samples", 0L)
+            .putLong("wake_pcm_chunks", 0L).putLong("kws_decode_calls", 0L)
+            .putFloat("kws_threshold", 0.25f)
             .putInt("owner_pid", android.os.Process.myPid()).apply()
         startForegroundCompat(buildNotification("Listening locally for “Hey JARVIS”"))
         worker = thread(name = "JarvisKwsAudio", isDaemon = true) {
@@ -207,6 +209,8 @@ class JarvisWakeWordService : Service() {
         var diagnosticSquares = 0.0
         var diagnosticPeak = 0
         var totalSamples = 0L
+        var totalPcmChunks = 0L
+        var totalDecodeCalls = 0L
         try {
             while (running && !Thread.currentThread().isInterrupted) {
                 val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
@@ -240,8 +244,11 @@ class JarvisWakeWordService : Service() {
                         .putInt("wake_audio_peak", diagnosticPeak)
                         .putLong("wake_audio_at", System.currentTimeMillis())
                         .putLong("wake_audio_samples", totalSamples)
+                        .putLong("wake_pcm_chunks", totalPcmChunks)
+                        .putLong("kws_decode_calls", totalDecodeCalls)
+                        .putFloat("kws_threshold", 0.25f)
                         .apply()
-                    Log.i(TAG, "Wake mic input: rms=$rms peak=$diagnosticPeak samples=$totalSamples")
+                    Log.i(TAG, "Wake pipeline: rms=$rms peak=$diagnosticPeak samples=$totalSamples pcmChunks=$totalPcmChunks decodeCalls=$totalDecodeCalls threshold=0.25")
                     diagnosticWindowStartedAt = now
                     diagnosticSamples = 0L
                     diagnosticSquares = 0.0
@@ -250,8 +257,10 @@ class JarvisWakeWordService : Service() {
 
                 val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
                 kwsStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
+                totalPcmChunks++
                 while (kws.isReady(kwsStream)) {
                     kws.decode(kwsStream)
+                    totalDecodeCalls++
                     val result = kws.getResult(kwsStream)
                     if (result.keyword.isNotBlank()) {
                         Log.i(TAG, "Wake keyword matched: ${result.keyword}")
