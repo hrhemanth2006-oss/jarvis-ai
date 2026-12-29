@@ -506,13 +506,15 @@ class JarvisWakeWordService : Service() {
     }
 
     private fun setLiveStatus(status: String, message: String) {
-        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+        val preferences = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+        val editor = preferences.edit()
             .putString("status", status)
             .putString("status_message", message.take(180))
-            .apply {
-                putBoolean("enabled", status != "stopped" && status != "error")
-                if (status == "live_reconnecting") putString("last_error", message.take(180))
-            }
+            .putBoolean("enabled", status != "stopped" && status != "error")
+        if (status == "live_reconnecting") {
+            editor.putString("last_error", message.take(180))
+        }
+        editor.apply()
         updateNotification(message.take(120))
         broadcastStatus(status)
     }
