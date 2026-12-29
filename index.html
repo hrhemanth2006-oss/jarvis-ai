@@ -1859,13 +1859,16 @@ async function checkNativeWakeHandoff(){
    const audioAgeMs=Number(state.audioAgeMs??-1);
    const audioPeak=Number(state.audioPeak||0);
    const audioRms=Number(state.audioRms||0);
+   const pcmChunks=Number(state.pcmChunks||0);
+   const kwsDecodeCalls=Number(state.kwsDecodeCalls||0);
+   const kwsThreshold=Number(state.kwsThreshold??0.25);
    const geminiNote=lastError?" · LAST GEMINI ISSUE: "+lastError:"";
    if(audioAgeMs<0||audioAgeMs>6000){
     setStatus("WAKE MIC INPUT NOT CONFIRMED · CHECK MICROPHONE CAPTURE"+geminiNote);
    }else if(audioPeak<24){
     setStatus("WAKE MIC INPUT NEAR SILENT · PEAK "+audioPeak+geminiNote);
    }else{
-    setStatus("MIC ACTIVE · PEAK "+audioPeak+" · RMS "+audioRms.toFixed(4)+" · HEY JARVIS READY"+geminiNote);
+    setStatus("MIC ACTIVE · PEAK "+audioPeak+" · RMS "+audioRms.toFixed(4)+" · PCM "+pcmChunks+" · KWS "+kwsDecodeCalls+" · THR "+kwsThreshold.toFixed(2)+geminiNote);
    }
   }else if(state.status==="live_connecting"||state.status==="live_ready"){
    nativeLiveActive=true;
