@@ -60,7 +60,7 @@ public final class JarvisProactiveFriendPlugin extends Plugin {
     }
 
     @Override
-    protected void handleOnDestroy() {
+    public void handleOnDestroy() {
         if (eventReceiver != null) {
             try { getContext().unregisterReceiver(eventReceiver); }
             catch (IllegalArgumentException ignored) { }
@@ -80,7 +80,7 @@ public final class JarvisProactiveFriendPlugin extends Plugin {
     }
 
     @PermissionCallback
-    private void microphonePermissionCallback(PluginCall call) {
+    public void microphonePermissionCallback(PluginCall call) {
         if (getPermissionState("microphone") != PermissionState.GRANTED) {
             call.reject("Microphone permission was not granted.");
             return;
