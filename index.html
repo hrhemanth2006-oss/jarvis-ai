@@ -1853,9 +1853,18 @@ async function checkNativeWakeHandoff(){
  wakeStatusCheckInProgress=true;
  try{
   const state=await window.JarvisAlwaysOn.getStatus();
-  if(state.status==="live_connecting"||state.status==="live_ready"){
+  if(state.status==="listening"){
+   nativeLiveActive=false;
+   const lastError=String(state.lastError||"").replace(/[\\r\\n]+/g," ").slice(0,120);
+   setStatus(lastError?"LISTENING LOCALLY · LAST GEMINI ISSUE: "+lastError:"LISTENING LOCALLY FOR HEY JARVIS");
+  }else if(state.status==="live_connecting"||state.status==="live_ready"){
    nativeLiveActive=true;
-   setStatus(state.status==="live_ready"?"JARVIS LIVE · NATIVE AUDIO":"JARVIS CONNECTING TO GEMINI");
+   const detail=String(state.statusMessage||"").replace(/[\\r\\n]+/g," ").slice(0,120);
+   setStatus(state.status==="live_ready"?"JARVIS LIVE · NATIVE AUDIO":(detail||"JARVIS CONNECTING TO GEMINI"));
+  }else if(state.status==="live_reconnecting"){
+   nativeLiveActive=true;
+   const detail=String(state.statusMessage||state.lastError||"Gemini connection interrupted").replace(/[\\r\\n]+/g," ").slice(0,140);
+   setStatus("JARVIS GEMINI RECONNECTING · "+detail);
   }else if(state.status==="wake_detected"&&!wakeHandoffInProgress){
    wakeHandoffInProgress=true;
    try{
