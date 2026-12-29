@@ -58,6 +58,7 @@ class JarvisWakeWordService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private val lifecycleLock = Any()
     @Volatile private var liveRequested = false
+    @Volatile private var explicitStopRequested = false
     @Volatile private var liveRunning = false
     @Volatile private var liveMuted = false
     @Volatile private var liveClient: JarvisGeminiLiveClient? = null
@@ -88,6 +89,7 @@ class JarvisWakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                synchronized(lifecycleLock) { explicitStopRequested = true }
                 stopLiveSession()
                 getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
                     .edit().putString("status", "stopped").putBoolean("enabled", false).apply()
@@ -95,6 +97,7 @@ class JarvisWakeWordService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START, null -> {
+                synchronized(lifecycleLock) { explicitStopRequested = false }
                 if (!running) {
                     try {
                         startForegroundCompat(buildNotification("Loading offline wake-word model…"))
@@ -334,6 +337,7 @@ class JarvisWakeWordService : Service() {
                     val command = text.lowercase()
                     when {
                         command.contains("jarvis off") || command.contains("ಜಾರ್ವಿಸ್ ಆಫ್") -> {
+                            synchronized(lifecycleLock) { explicitStopRequested = true }
                             setLiveStatus("stopped", "JARVIS is turning off")
                             stopSelf()
                         }
@@ -440,13 +444,16 @@ class JarvisWakeWordService : Service() {
         sessionEpoch == liveSessionEpoch.get() && !liveClosed.get()
 
     private fun resumeWakeWordAfterLiveFailure(reason: String, expectedEpoch: Long) {
-        if (!liveRequested || !isCurrentLiveSession(expectedEpoch)) return
+        if (explicitStopRequested || !liveRequested || !isCurrentLiveSession(expectedEpoch)) return
         sendLiveEvent("fallback", reason.take(180))
         stopLiveSession()
         try {
-            hasGreetedInLiveSession = false
-            reconnectAttempts = 0
-            startDetector()
+            synchronized(lifecycleLock) {
+                if (explicitStopRequested) return
+                hasGreetedInLiveSession = false
+                reconnectAttempts = 0
+                startDetector()
+            }
         } catch (error: Exception) {
             Log.e(TAG, "Could not restore local wake-word listening after Gemini Live failure", error)
             getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
@@ -595,6 +602,7 @@ class JarvisWakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        synchronized(lifecycleLock) { explicitStopRequested = true }
         if (liveRunning || liveClient != null) sendLiveEvent("closed", "service_stopped")
         stopLiveSession()
         running = false
