@@ -60,6 +60,15 @@ test("microphone permission or device revocation errors stop listening and clear
   assert.match(destroy, /savedStatus != "error"/);
 });
 
+test("native wake startup errors are surfaced in the UI instead of being mislabeled as microphone failures", () => {
+  assert.match(service, /recordServiceError\("Wake-word startup failed", error\)/);
+  assert.match(service, /putString\("error_message", reason\)/);
+  assert.match(plugin, /result\.put\("errorMessage", errorMessage\)/);
+  assert.match(plugin, /putString\("error_message", ""\)/);
+  assert.match(html, /state\.errorMessage/);
+  assert.doesNotMatch(html, /setStatus\("WAKE SERVICE ERROR · CHECK MICROPHONE"\)/);
+});
+
 test("wake-word service is intentionally non-sticky and does not claim automatic background restart", () => {
   assert.match(service, /return START_NOT_STICKY/);
   assert.doesNotMatch(service, /return START_STICKY/);
