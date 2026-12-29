@@ -6,6 +6,7 @@ on:
     paths:
       - "contacts.js"
       - "index.html"
+      - "tests/proactive-conversation.test.mjs"
       - ".github/workflows/android-apk.yml"
 
 jobs:
@@ -23,6 +24,9 @@ jobs:
 
       - name: Validate agent approval UI and device-auth boundaries
         run: node --test tests/agent-execution-approval-ui.test.mjs
+
+      - name: Validate proactive friend mode and wake-word removal
+        run: node --test tests/proactive-conversation.test.mjs
 
       - name: Setup Java
         uses: actions/setup-java@v4
