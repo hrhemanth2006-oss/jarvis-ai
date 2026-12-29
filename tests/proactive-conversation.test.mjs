@@ -42,6 +42,7 @@ test("manual microphone handoff invalidates pending WebView capture and stale so
   assert.match(html, /const attemptSocket=new WebSocket\(wsURL\)/);
   assert.match(html, /attemptEpoch!==liveStartEpoch/);
   assert.match(html, /nativeServiceStopping=true/);
+  assert.match(html, /proactiveConversationButton.disabled=nativeServiceStopping/);
   assert.match(html, /WAITING FOR NATIVE MICROPHONE RELEASE/);
 });
 
