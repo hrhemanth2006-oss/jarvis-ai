@@ -98,8 +98,13 @@ class JarvisProactiveFriendService : Service() {
             ACTION_STOP -> {
                 synchronized(lifecycleLock) { explicitStopRequested = true }
                 getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
-                    .edit().putBoolean("enabled", false).putString("status", "stopped").apply()
-                stopSelf()
+                    .edit().putBoolean("enabled", false).putString("status", "stopping").apply()
+                stopLiveSession {
+                    getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+                        .edit().putBoolean("enabled", false).putString("status", "stopped").apply()
+                    broadcastStatus("stopped")
+                    stopSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_START, null -> {
@@ -330,7 +335,10 @@ class JarvisProactiveFriendService : Service() {
             .putBoolean("enabled", false).putString("last_error", reason.take(180))
             .putString("status", "error").apply()
         sendLiveEvent("error", reason.take(180))
-        stopSelf()
+        stopLiveSession {
+            broadcastStatus("error")
+            stopSelf()
+        }
     }
 
     private fun scheduleLiveReconnect(reason: String, sessionEpoch: Long) {
@@ -404,6 +412,10 @@ class JarvisProactiveFriendService : Service() {
         val lock: PowerManager.WakeLock?
         synchronized(lifecycleLock) {
             if (liveTeardownInProgress) return
+            if (!liveRunning && liveClient == null && liveRecorder == null && liveTrack == null && wakeLock == null) {
+                onStopped?.invoke()
+                return
+            }
             liveSessionEpoch.incrementAndGet()
             liveClosed.set(true)
             reconnectHandler.removeCallbacksAndMessages(null)
