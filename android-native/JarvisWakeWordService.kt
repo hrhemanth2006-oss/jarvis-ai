@@ -259,7 +259,10 @@ class JarvisWakeWordService : Service() {
         Log.i(TAG, "Wake word detected")
         broadcastStatus("live_connecting")
         getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .edit().putString("status", "live_connecting").putBoolean("enabled", true).apply()
+            .edit().putString("status", "live_connecting")
+            .putString("status_message", "Hey JARVIS detected · Starting Gemini Live")
+            .remove("last_error")
+            .putBoolean("enabled", true).apply()
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val pendingIntent = launchIntent?.let {
             PendingIntent.getActivity(
