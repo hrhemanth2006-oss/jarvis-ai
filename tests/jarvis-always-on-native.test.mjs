@@ -630,3 +630,17 @@ test("wake UI distinguishes an inactive or silent microphone from a healthy inpu
 test("the packaged English BPE wake phrase is validated exactly rather than by a partial token prefix", () => {
   assert.match(workflow, /grep -Fxq '▁HE Y ▁JA R VI S' "\$MODEL_DIR\/keywords\.txt"/);
 });
+
+
+test("wake diagnostics expose PCM chunk and Sherpa decoder progress without storing speech", () => {
+  assert.match(service, /totalPcmChunks\+\+/);
+  assert.match(service, /totalDecodeCalls\+\+/);
+  assert.match(service, /putLong\("wake_pcm_chunks", totalPcmChunks\)/);
+  assert.match(service, /putLong\("kws_decode_calls", totalDecodeCalls\)/);
+  assert.match(service, /putFloat\("kws_threshold", 0\.25f\)/);
+  assert.match(plugin, /result\.put\("pcmChunks"/);
+  assert.match(plugin, /result\.put\("kwsDecodeCalls"/);
+  assert.match(plugin, /result\.put\("kwsThreshold"/);
+  assert.match(html, /PCM "\+pcmChunks\+" · KWS "\+kwsDecodeCalls/);
+  assert.doesNotMatch(service, /putString\(".*transcript|putString\(".*audio.*buffer/i);
+});
