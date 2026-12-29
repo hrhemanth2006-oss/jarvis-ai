@@ -108,6 +108,8 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         String status = preferences.getString("status", "stopped");
         String keyword = preferences.getString("keyword", "");
         String errorMessage = preferences.getString("error_message", "");
+        String statusMessage = preferences.getString("status_message", "");
+        String lastError = preferences.getString("last_error", "");
         boolean enabled = preferences.getBoolean("enabled", false);
         int ownerPid = preferences.getInt("owner_pid", -1);
         // Capacitor and the foreground service share one process. A PID mismatch
@@ -119,6 +121,8 @@ public class JarvisAlwaysOnPlugin extends Plugin {
         result.put("status", status);
         result.put("keyword", keyword);
         result.put("errorMessage", errorMessage);
+        result.put("statusMessage", statusMessage);
+        result.put("lastError", lastError);
         result.put("enabled", enabled);
         call.resolve(result);
     }
