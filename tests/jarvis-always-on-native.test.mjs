@@ -273,7 +273,7 @@ test("Gemini Live initialization publishes recorder and track before later failu
 test("native Gemini Live releases microphone, speaker, WebSocket, playback executor and wake lock", () => {
   const stop = service.slice(service.indexOf("private fun stopLiveSession"), service.indexOf("private fun broadcastStatus"));
   assert.match(stop, /recorder\?\.stop\(\)/);
-  assert.match(stop, /liveClient\?\.close\(\)/);
+  assert.match(stop, /client\?\.close\(\)/);
   assert.match(stop, /track\?\.release\(\)/);
   assert.match(stop, /recorder\?\.release\(\)/);
   assert.match(stop, /executor\.shutdownNow\(\)/);
