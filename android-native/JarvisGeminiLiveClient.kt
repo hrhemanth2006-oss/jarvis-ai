@@ -29,14 +29,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class JarvisGeminiLiveClient(
     private val workerBaseUrl: String,
-    private val deviceSessionToken: String,
+    private val deviceSessionTokenProvider: () -> String,
     private val listener: Listener
 ) {
-    init {
-        require(deviceSessionToken.length in 20..4096) {
-            "A valid authenticated Gateway device session is required."
-        }
-    }
     interface Listener {
         fun onConnecting()
         fun onReady()
@@ -89,6 +84,10 @@ internal class JarvisGeminiLiveClient(
     }
 
     private fun createEphemeralToken(): String {
+        val deviceSessionToken = deviceSessionTokenProvider()
+        require(deviceSessionToken.length in 20..4096) {
+            "A valid authenticated Gateway device session is required."
+        }
         val base = URL(workerBaseUrl.trimEnd('/') + "/token")
         require(base.protocol == "https") { "The Gemini token endpoint must use HTTPS." }
         require(base.userInfo == null && base.query == null && base.ref == null) {
