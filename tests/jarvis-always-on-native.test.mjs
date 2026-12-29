@@ -129,6 +129,8 @@ test("English model and pinned sherpa-onnx dependency are installed by the build
   assert.match(workflow, /sherpa-onnx-kws-zipformer-gigaspeech-3\.3M-2024-01-01/);
   assert.match(workflow, /com\.github\.k2-fsa\.sherpa-onnx:sherpa-onnx:v1\.13\.5/);
   assert.match(workflow, /python3 -m pip install[\s\S]*sherpa-onnx==1\.13\.5/);
+  assert.match(workflow, /sherpa-onnx==1\.13\.5[\s\S]*sentencepiece pypinyin/);
+  assert.match(workflow, /import sentencepiece, pypinyin, sherpa_onnx/);
   assert.match(workflow, /sherpa-onnx-cli text2token/);
 });
 
