@@ -545,5 +545,5 @@ test("explicit JARVIS off prevents a queued Live recovery from restarting the wa
   assert.match(service, /command\.contains\("jarvis off"\)[\s\S]*explicitStopRequested = true[\s\S]*stopSelf\(\)/);
   const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
   assert.match(fallback, /if \(explicitStopRequested \|\| !liveRequested \|\| !isCurrentLiveSession\(expectedEpoch\)\) return/);
-  assert.match(fallback, /synchronized\(lifecycleLock\) \{\s*if \(explicitStopRequested\) return[\s\S]*startDetector\(\)/);
+  assert.match(fallback, /synchronized\(lifecycleLock\) \{\s*if \(explicitStopRequested \|\| serviceDestroyed\.get\(\)\) return@synchronized[\s\S]*startDetector\(\)/);
 });
