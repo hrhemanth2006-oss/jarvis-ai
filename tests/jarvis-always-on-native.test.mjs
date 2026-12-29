@@ -601,3 +601,32 @@ test("native Live reconnect preserves the actual token, WebSocket, and fallback 
   assert.match(service, /putString\("last_error", reason\.take\(180\)\)/);
   assert.match(service, /putString\("status_message", message\.take\(180\)\)/);
 });
+
+test("wake detector records only aggregate PCM level diagnostics and detects a stalled microphone read loop", () => {
+  const capture = service.slice(service.indexOf("private fun processAudio"), service.indexOf("private fun recordServiceError"));
+  assert.match(capture, /diagnosticSquares/);
+  assert.match(capture, /wake_audio_rms/);
+  assert.match(capture, /wake_audio_peak/);
+  assert.match(capture, /wake_audio_samples/);
+  assert.match(capture, /Microphone returned no PCM samples for 100 consecutive reads/);
+  assert.doesNotMatch(capture, /FileOutputStream|FileWriter|writeBytes/);
+  assert.match(capture, /Wake keyword matched:/);
+});
+
+test("native status exposes microphone signal metrics without exposing captured audio", () => {
+  assert.match(plugin, /result\.put\("audioRms"/);
+  assert.match(plugin, /result\.put\("audioPeak"/);
+  assert.match(plugin, /result\.put\("audioAgeMs"/);
+  assert.match(plugin, /result\.put\("audioSamples"/);
+  assert.doesNotMatch(plugin, /audioBytes|pcmSamples|audioBuffer/);
+});
+
+test("wake UI distinguishes an inactive or silent microphone from a healthy input stream", () => {
+  assert.match(html, /WAKE MIC INPUT NOT CONFIRMED/);
+  assert.match(html, /WAKE MIC INPUT NEAR SILENT/);
+  assert.match(html, /MIC ACTIVE · PEAK/);
+});
+
+test("the packaged English BPE wake phrase is validated exactly rather than by a partial token prefix", () => {
+  assert.match(workflow, /grep -Fxq '▁HE Y ▁JA R VI S' "\$MODEL_DIR\/keywords\.txt"/);
+});
