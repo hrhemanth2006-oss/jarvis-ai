@@ -505,7 +505,7 @@ test("Gemini Live reconnect exhaustion returns to local wake-word listening inst
   assert.match(reconnect, /reconnectHandler\.post\s*\{\s*resumeWakeWordAfterLiveFailure/);
   assert.doesNotMatch(reconnect, /stopSelf\(\)/);
   const fallback = service.slice(service.indexOf("private fun resumeWakeWordAfterLiveFailure"), service.indexOf("private fun scheduleLiveReconnect"));
-  assert.match(fallback, /stopLiveSession \{[\s\S]*startDetector\(\)/));
+  assert.match(fallback, /stopLiveSession \{[\s\S]*startDetector\(\)/);
   assert.match(fallback, /putString\("status", "error"\)\.putBoolean\("enabled", false\)/);
 });
 
