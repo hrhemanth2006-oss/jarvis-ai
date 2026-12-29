@@ -19,6 +19,11 @@ on:
       - "index.html"
       - "contacts.js"
       - "jarvis-native-bridge.js"
+      - "android-native/JarvisProactiveFriendService.kt"
+      - "android-native/JarvisGeminiLiveClient.kt"
+      - "android-native/JarvisDeviceSessionAuthenticator.kt"
+      - "android-native/JarvisProactiveFriendPlugin.java"
+      - "tests/native-proactive-service.test.mjs"
       - "tests/proactive-conversation.test.mjs"
       - ".github/workflows/android-apk.yml"
 
