@@ -34,8 +34,11 @@ test("native plugin bridge is bundled into generated Capacitor web assets", () =
 
 test("wake detector uses sherpa-onnx with the English Hey JARVIS keyword", () => {
   assert.match(service, /KeywordSpotterConfig/);
-  assert.match(service, /createStream\(KEYWORD\)/);
-  assert.match(service, /private const val KEYWORD = "hey jarvis"/);
+  assert.match(service, /createStream\(\)/);
+  assert.doesNotMatch(service, /createStream\(KEYWORD\)|private const val KEYWORD/);
+  assert.match(workflow, /printf 'HEY JARVIS\\n' > "\$MODEL_DIR\/keywords_raw\.txt"/);
+  assert.match(workflow, /sherpa-onnx-cli text2token[\s\S]*--tokens-type bpe[\s\S]*--bpe-model/);
+  assert.match(workflow, /test -s "\$MODEL_DIR\/keywords\.txt"/);
   assert.match(service, /SAMPLE_RATE = 16000/);
 });
 
@@ -125,6 +128,8 @@ test("APK build is manual-only; source pushes do not trigger a rebuild", () => {
 test("English model and pinned sherpa-onnx dependency are installed by the build workflow", () => {
   assert.match(workflow, /sherpa-onnx-kws-zipformer-gigaspeech-3\.3M-2024-01-01/);
   assert.match(workflow, /com\.github\.k2-fsa\.sherpa-onnx:sherpa-onnx:v1\.13\.5/);
+  assert.match(workflow, /python3 -m pip install[\s\S]*sherpa-onnx==1\.13\.5/);
+  assert.match(workflow, /sherpa-onnx-cli text2token/);
 });
 
 test("service shutdown performs one running-state transition and joins before native cleanup", () => {
