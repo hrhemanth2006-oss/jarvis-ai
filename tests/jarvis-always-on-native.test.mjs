@@ -400,7 +400,7 @@ test("native Gemini Live reconnect uses bounded exponential backoff and cancels 
 test("native Gemini Live renews sessions when the server sends goAway", () => {
   assert.match(liveClient, /message\.has\("goAway"\)/);
   assert.match(liveClient, /listener\.onClosed\(1012, "Gemini Live requested session renewal"\)/);
-  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected", sessionEpoch\)/);
+  assert.match(service, /scheduleLiveReconnect\("Gemini Live disconnected \(\$code\): \$\{reason\.take\(100\)\}", sessionEpoch\)/);
 });
 
 test("native background Memory session keeps only wrapped DEK and bearer token in process memory", () => {
