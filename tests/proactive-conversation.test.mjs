@@ -34,6 +34,15 @@ test("all browser and native Hey JARVIS wake-word entry points are removed", () 
   assert.doesNotMatch(bridge, /JarvisAlwaysOn/);
 });
 
+test("manual microphone handoff invalidates pending WebView capture and stale socket callbacks", () => {
+  assert.match(html, /let liveStartEpoch = 0/);
+  assert.match(html, /const attemptEpoch=\+\+liveStartEpoch/);
+  assert.match(html, /expectedEpoch!==liveStartEpoch/);
+  assert.match(html, /acquiredStream\.getTracks\(\)\.forEach\(track=>track\.stop\(\)\)/);
+  assert.match(html, /const attemptSocket=new WebSocket\(wsURL\)/);
+  assert.match(html, /attemptEpoch!==liveStartEpoch/);
+});
+
 test("manual Gemini Live remains available with the existing Orus voice", () => {
   assert.match(html, /async function startLive\(/);
   assert.match(html, /models\/gemini-3\.8-live/);
