@@ -15,6 +15,7 @@ import android.media.AudioAttributes
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,40 +28,32 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.k2fsa.sherpa.onnx.KeywordSpotter
-import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
-import com.k2fsa.sherpa.onnx.OnlineStream
-import com.k2fsa.sherpa.onnx.getFeatureConfig
-import com.k2fsa.sherpa.onnx.getKwsModelConfig
-import com.k2fsa.sherpa.onnx.getKeywordsFile
 import kotlin.concurrent.thread
-import kotlin.math.sqrt
 
-class JarvisWakeWordService : Service() {
+class JarvisProactiveFriendService : Service() {
     companion object {
-        const val ACTION_START = "com.hemanth.jarvis.next.wake.START"
-        const val ACTION_STOP = "com.hemanth.jarvis.next.wake.STOP"
-        const val ACTION_WAKE = "com.hemanth.jarvis.next.wake.DETECTED"
+        const val ACTION_START = "com.hemanth.jarvis.next.friend.START"
+        const val ACTION_STOP = "com.hemanth.jarvis.next.friend.STOP"
+        const val ACTION_STATUS = "com.hemanth.jarvis.next.friend.STATUS"
         const val EXTRA_STATUS = "status"
-        private const val TAG = "JarvisWakeWord"
-        private const val CHANNEL_ID = "jarvis_always_on"
-        private const val NOTIFICATION_ID = 7401
+        private const val TAG = "JarvisProactiveFriend"
+        private const val CHANNEL_ID = "jarvis_proactive_friend"
+        private const val NOTIFICATION_ID = 7411
         private const val SAMPLE_RATE = 16000
         private const val LIVE_WORKER_URL = "https://jarvis-ai-brain.hrhemanth2507.workers.dev/"
         private const val LIVE_OUTPUT_RATE = 24000
-        private const val MAX_LIVE_RECONNECT_ATTEMPTS = 5
+        private const val MAX_LIVE_RECONNECT_ATTEMPTS = 8
+        private const val IMPORTANT_CHECK_INTERVAL_MS = 15 * 60 * 1000L
+        private const val IDLE_CONVERSATION_INTERVAL_MS = 60 * 60 * 1000L
     }
 
     @Volatile private var running = false
-    private var audioRecord: AudioRecord? = null
-    private var spotter: KeywordSpotter? = null
-    private var stream: OnlineStream? = null
-    private var worker: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val lifecycleLock = Any()
     @Volatile private var liveRequested = false
     @Volatile private var explicitStopRequested = false
     @Volatile private var liveRunning = false
+    @Volatile private var liveReady = false
     @Volatile private var liveMuted = false
     @Volatile private var liveClient: JarvisGeminiLiveClient? = null
     @Volatile private var liveListener: JarvisGeminiLiveClient.Listener? = null
@@ -77,6 +70,17 @@ class JarvisWakeWordService : Service() {
     private val liveSessionEpoch = AtomicLong(0L)
     @Volatile private var liveTeardownInProgress = false
     private val serviceDestroyed = AtomicBoolean(false)
+    @Volatile private var lastUserActivityAt = 0L
+    @Volatile private var lastProactiveAt = 0L
+    @Volatile private var proactiveCheckInFlight = false
+    private val proactiveHandler = Handler(Looper.getMainLooper())
+    private val proactiveCheckTask = object : Runnable {
+        override fun run() {
+            if (serviceDestroyed.get() || !liveRunning) return
+            runProactiveChecks()
+            proactiveHandler.postDelayed(this, 30_000L)
+        }
+    }
     @Volatile private var livePlaybackExecutor: java.util.concurrent.ExecutorService = newLivePlaybackExecutor()
 
     private fun newLivePlaybackExecutor(): java.util.concurrent.ExecutorService =
@@ -93,40 +97,53 @@ class JarvisWakeWordService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 synchronized(lifecycleLock) { explicitStopRequested = true }
-                getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-                    .edit().putString("status", "stopped").putBoolean("enabled", false).apply()
-                stopSelf()
+                getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+                    .edit().putBoolean("enabled", false).putString("status", "stopping").apply()
+                stopLiveSession {
+                    getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+                        .edit().putBoolean("enabled", false).putString("status", "stopped").apply()
+                    broadcastStatus("stopped")
+                    stopSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_START, null -> {
                 synchronized(lifecycleLock) { explicitStopRequested = false }
-                if (!running) {
+                if (!liveRunning && !liveTeardownInProgress) {
                     try {
-                        startForegroundCompat(buildNotification("Loading offline wake-word model…"))
-                        startDetector()
+                        check(android.os.Build.VERSION.SDK_INT < 23 ||
+                            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            "Microphone permission is not granted."
+                        }
+                        val preferences = getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+                        preferences.edit().putBoolean("enabled", true).putString("status", "starting").apply()
+                        val now = System.currentTimeMillis()
+                        lastUserActivityAt = preferences.getLong("last_user_activity_at", now).coerceAtMost(now)
+                        lastProactiveAt = preferences.getLong("last_proactive_at", 0L)
+                        startForegroundCompat(buildNotification("Starting secure Gemini Live friend mode…"))
+                        liveRequested = true
+                        startLiveSession()
+                        proactiveHandler.removeCallbacks(proactiveCheckTask)
+                        proactiveHandler.postDelayed(proactiveCheckTask, 30_000L)
                     } catch (error: Exception) {
-                        recordServiceError("Wake-word startup failed", error)
-                        // Roll back every partially initialized native resource before the
-                        // service is destroyed; startDetector can fail after model creation.
-                        running = false
-                        worker?.interrupt()
-                        if (worker !== Thread.currentThread()) {
-                            try { worker?.join(2000) } catch (_: InterruptedException) {
-                                Thread.currentThread().interrupt()
-                            }
-                        }
-                        if (worker?.isAlive != true) {
-                            synchronized(lifecycleLock) { releaseDetectorResources() }
-                        }
-                        worker = null
-                        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-                            .edit().putString("status", "error").putBoolean("enabled", false).apply()
+                        recordServiceError("Proactive Friend startup failed", error)
                         stopSelf()
                     }
                 }
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun recordServiceError(phase: String, error: Throwable) {
+        val detail = error.message?.take(180)?.ifBlank { null } ?: "No system detail was supplied"
+        val reason = phase + " · " + error.javaClass.simpleName + ": " + detail
+        Log.e(TAG, reason, error)
+        getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+            .edit().putString("status", "error").putString("error_message", reason)
+            .putBoolean("enabled", false).apply()
+        broadcastStatus("error")
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -140,205 +157,6 @@ class JarvisWakeWordService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
     }
-
-    private fun startDetector() {
-        synchronized(lifecycleLock) {
-        if (running) return
-        val modelConfig = requireNotNull(getKwsModelConfig(type = 1)) {
-            "English wake-word model configuration is unavailable"
-        }
-        val config = KeywordSpotterConfig(
-            featConfig = getFeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
-            modelConfig = modelConfig,
-            keywordsFile = getKeywordsFile(type = 1)
-        )
-        spotter = KeywordSpotter(assetManager = assets, config = config)
-        stream = requireNotNull(spotter).createStream()
-        check(requireNotNull(stream).ptr != 0L) { "Could not create wake-word stream" }
-
-        val minBuffer = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        check(minBuffer > 0) { "AudioRecord returned invalid buffer size: $minBuffer" }
-
-        val bufferBytes = maxOf(minBuffer * 2, SAMPLE_RATE * 2 / 2)
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            bufferBytes
-        )
-        // Publish ownership before checking state so startup rollback can release failures.
-        audioRecord = recorder
-        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
-            "Microphone could not be initialized"
-        }
-        recorder.startRecording()
-
-        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JARVIS:WakeWord").apply {
-            setReferenceCounted(false)
-            acquire()
-        }
-
-        running = true
-        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .edit().putBoolean("enabled", true).putString("status", "listening")
-            .putString("status_message", "Listening locally for Hey JARVIS")
-            .putFloat("wake_audio_rms", 0f).putInt("wake_audio_peak", 0)
-            .putLong("wake_audio_at", 0L).putLong("wake_audio_samples", 0L)
-            .putLong("wake_pcm_chunks", 0L).putLong("kws_decode_calls", 0L)
-            .putFloat("kws_threshold", 0.25f)
-            .putInt("owner_pid", android.os.Process.myPid()).apply()
-        startForegroundCompat(buildNotification("Listening locally for “Hey JARVIS”"))
-        worker = thread(name = "JarvisKwsAudio", isDaemon = true) {
-            processAudio(recorder, requireNotNull(spotter), requireNotNull(stream))
-        }
-        broadcastStatus("listening")
-        }
-    }
-
-    private fun processAudio(recorder: AudioRecord, kws: KeywordSpotter, kwsStream: OnlineStream) {
-        val buffer = ShortArray(SAMPLE_RATE / 10)
-        var zeroReadCount = 0
-        var diagnosticWindowStartedAt = SystemClock.elapsedRealtime()
-        var diagnosticSamples = 0L
-        var diagnosticSquares = 0.0
-        var diagnosticPeak = 0
-        var totalSamples = 0L
-        var totalPcmChunks = 0L
-        var totalDecodeCalls = 0L
-        try {
-            while (running && !Thread.currentThread().isInterrupted) {
-                val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
-                if (count < 0) {
-                    throw IllegalStateException("AudioRecord.read failed with code $count")
-                }
-                if (count == 0) {
-                    zeroReadCount++
-                    if (zeroReadCount >= 100) {
-                        throw IllegalStateException("Microphone returned no PCM samples for 100 consecutive reads")
-                    }
-                    Thread.sleep(10)
-                    continue
-                }
-                zeroReadCount = 0
-
-                // Keep only aggregate signal levels for diagnostics. Never persist or log
-                // microphone samples or speech content.
-                for (index in 0 until count) {
-                    val sample = buffer[index].toInt()
-                    diagnosticSquares += sample.toDouble() * sample.toDouble()
-                    diagnosticPeak = maxOf(diagnosticPeak, kotlin.math.abs(sample))
-                }
-                diagnosticSamples += count
-                totalSamples += count
-                val now = SystemClock.elapsedRealtime()
-                if (now - diagnosticWindowStartedAt >= 2000L && diagnosticSamples > 0L) {
-                    val rms = (sqrt(diagnosticSquares / diagnosticSamples.toDouble()) / 32768.0).toFloat()
-                    getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
-                        .putFloat("wake_audio_rms", rms)
-                        .putInt("wake_audio_peak", diagnosticPeak)
-                        .putLong("wake_audio_at", System.currentTimeMillis())
-                        .putLong("wake_audio_samples", totalSamples)
-                        .putLong("wake_pcm_chunks", totalPcmChunks)
-                        .putLong("kws_decode_calls", totalDecodeCalls)
-                        .putFloat("kws_threshold", 0.25f)
-                        .apply()
-                    Log.i(TAG, "Wake pipeline: rms=$rms peak=$diagnosticPeak samples=$totalSamples pcmChunks=$totalPcmChunks decodeCalls=$totalDecodeCalls threshold=0.25")
-                    diagnosticWindowStartedAt = now
-                    diagnosticSamples = 0L
-                    diagnosticSquares = 0.0
-                    diagnosticPeak = 0
-                }
-
-                val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
-                kwsStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
-                totalPcmChunks++
-                while (kws.isReady(kwsStream)) {
-                    kws.decode(kwsStream)
-                    totalDecodeCalls++
-                    val result = kws.getResult(kwsStream)
-                    if (result.keyword.isNotBlank()) {
-                        Log.i(TAG, "Wake keyword matched: ${result.keyword}")
-                        kws.reset(kwsStream)
-                        onWakeDetected(result.keyword)
-                        return
-                    }
-                }
-            }
-        } catch (error: Exception) {
-            if (running) {
-                recordServiceError("Wake-word microphone capture failed", error)
-                stopSelf()
-            }
-        } finally {
-            synchronized(lifecycleLock) { releaseDetectorResources() }
-            if (liveRequested && !liveClosed.get()) startLiveSession()
-        }
-    }
-
-    private fun recordServiceError(phase: String, error: Throwable) {
-        val detail = error.message?.take(180)?.ifBlank { null } ?: "No system detail was supplied"
-        val reason = "$phase · ${error.javaClass.simpleName}: $detail"
-        Log.e(TAG, reason, error)
-        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .edit().putString("status", "error").putString("error_message", reason)
-            .putBoolean("enabled", false).apply()
-        broadcastStatus("error")
-    }
-
-    private fun releaseDetectorResources() {
-        val recorder = audioRecord
-        try { recorder?.stop() } catch (_: Exception) {}
-        try { recorder?.release() } catch (_: Exception) {}
-        audioRecord = null
-        try { stream?.release() } catch (_: Exception) {}
-        stream = null
-        try { spotter?.release() } catch (_: Exception) {}
-        spotter = null
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
-    }
-
-    private fun onWakeDetected(keyword: String) {
-        running = false
-        liveClosed.set(false)
-        reconnectAttempts = 0
-        hasGreetedInLiveSession = false
-        liveRequested = true
-        Log.i(TAG, "Wake word detected")
-        broadcastStatus("live_connecting")
-        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
-            .edit().putString("status", "live_connecting")
-            .putString("status_message", "Hey JARVIS detected · Starting Gemini Live")
-            .remove("last_error")
-            .putBoolean("enabled", true).apply()
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-        val pendingIntent = launchIntent?.let {
-            PendingIntent.getActivity(
-                this, 7410, it,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-        }
-        val alert = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(applicationInfo.icon)
-            .setContentTitle("JARVIS heard you")
-            .setContentText("JARVIS is starting your voice conversation.")
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
-        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-            .notify(NOTIFICATION_ID + 1, alert)
-        // Keep this foreground service alive across the wake handoff. The audio loop
-        // exits immediately and releases AudioRecord in processAudio's finally block.
-        updateNotification("Wake detected · Connecting to Gemini Live")
-    }
-
 
     private fun startLiveSession() {
         if (liveRunning || liveClosed.get() || liveTeardownInProgress || serviceDestroyed.get()) return
@@ -387,20 +205,32 @@ class JarvisWakeWordService : Service() {
                 }
                 override fun onReady() {
                     if (!isCurrentLiveSession(sessionEpoch)) return
-                    // Count consecutive failures, not the lifetime reconnects of a healthy session.
+                    liveReady = true
                     reconnectAttempts = 0
-                    getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+                    getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
                         .remove("last_error").apply()
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
                     if (!hasGreetedInLiveSession) {
                         hasGreetedInLiveSession = true
-                        liveClient?.sendText("The user just said Hey JARVIS. Greet them briefly in their language, then listen. You may speak now.")
-                    } else {
-                        liveClient?.sendText("The connection was restored. Briefly tell the user you are back, then continue listening.")
+                        reconnectHandler.postDelayed({
+                            if (isCurrentLiveSession(sessionEpoch) && liveReady &&
+                                getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+                                    .getBoolean("enabled", false) && !liveMuted) {
+                                liveClient?.sendText(
+                                    "The user has just enabled JARVIS Proactive Friend Mode. " +
+                                    "Give one brief, natural welcome in Kannada or English matching the user's language, " +
+                                    "and invite the user to speak. Then wait for the user's reply. " +
+                                    "Do not mention background monitoring or system internals."
+                                )
+                            }
+                        }, 350L)
                     }
                 }
                 override fun onInputTranscript(text: String) {
                     if (!isCurrentLiveSession(sessionEpoch)) return
+                    lastUserActivityAt = System.currentTimeMillis()
+                    getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
+                        .putLong("last_user_activity_at", lastUserActivityAt).apply()
                     val command = text.lowercase()
                     when {
                         command.contains("jarvis off") || command.contains("ಜಾರ್ವಿಸ್ ಆಫ್") -> {
@@ -451,12 +281,14 @@ class JarvisWakeWordService : Service() {
                     sendLiveEvent("interrupted", "")
                 }
                 override fun onClosed(code: Int, reason: String) {
+                    liveReady = false
                     if (isCurrentLiveSession(sessionEpoch)) {
                         sendLiveEvent("reconnecting", code.toString() + ":" + reason.take(100))
                         scheduleLiveReconnect("Gemini Live disconnected ($code): ${reason.take(100)}", sessionEpoch)
                     }
                 }
                 override fun onError(message: String) {
+                    liveReady = false
                     if (isCurrentLiveSession(sessionEpoch)) {
                         Log.e(TAG, "Gemini Live: $message")
                         sendLiveEvent("reconnecting", message)
@@ -465,11 +297,12 @@ class JarvisWakeWordService : Service() {
                 }
             }
             liveListener = listener
-            liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, listener)
+            liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, { JarvisDeviceSessionAuthenticator(applicationContext).authenticate() }, listener)
             recorder.startRecording()
             track.play()
+            liveReady = false
             liveRunning = true
-            getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
+            getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
                 .putBoolean("enabled", true).putString("status", "live_connecting")
                 .putString("status_message", "Preparing Gemini Live audio and secure connection").apply()
             updateNotification("Gemini Live active · Speak to JARVIS")
@@ -493,7 +326,7 @@ class JarvisWakeWordService : Service() {
                     if (liveRunning && isCurrentLiveSession(sessionEpoch)) {
                         Log.e(TAG, "Gemini audio capture failed", error)
                         reconnectHandler.post {
-                            resumeWakeWordAfterLiveFailure("Gemini microphone capture failed", sessionEpoch)
+                            failLiveService("Gemini microphone capture failed", sessionEpoch)
                         }
                     }
                 } finally {
@@ -504,32 +337,22 @@ class JarvisWakeWordService : Service() {
             broadcastStatus("live_connecting")
         } catch (error: Exception) {
             Log.e(TAG, "Could not start Gemini Live audio", error)
-            resumeWakeWordAfterLiveFailure(error.message ?: "Gemini Live audio could not start", sessionEpoch)
+            failLiveService(error.message ?: "Gemini Live audio could not start", sessionEpoch)
         }
     }
 
     private fun isCurrentLiveSession(sessionEpoch: Long): Boolean =
         sessionEpoch == liveSessionEpoch.get() && !liveClosed.get()
 
-    private fun resumeWakeWordAfterLiveFailure(reason: String, expectedEpoch: Long) {
-        if (explicitStopRequested || !liveRequested || !isCurrentLiveSession(expectedEpoch)) return
-        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE).edit()
-            .putString("last_error", reason.take(180))
-            .putString("status_message", "Gemini Live fallback: ${reason.take(140)}")
-            .apply()
-        sendLiveEvent("fallback", reason.take(180))
+    private fun failLiveService(reason: String, expectedEpoch: Long) {
+        if (explicitStopRequested || !isCurrentLiveSession(expectedEpoch)) return
+        getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", false).putString("last_error", reason.take(180))
+            .putString("status", "error").apply()
+        sendLiveEvent("error", reason.take(180))
         stopLiveSession {
-            try {
-                synchronized(lifecycleLock) {
-                    if (explicitStopRequested || serviceDestroyed.get()) return@synchronized
-                    hasGreetedInLiveSession = false
-                    reconnectAttempts = 0
-                    startDetector()
-                }
-            } catch (error: Exception) {
-                recordServiceError("Could not restore local wake-word listening after Gemini Live failure", error)
-                stopSelf()
-            }
+            broadcastStatus("error")
+            stopSelf()
         }
     }
 
@@ -538,10 +361,8 @@ class JarvisWakeWordService : Service() {
             !reconnectScheduled.compareAndSet(false, true)) return
         if (reconnectAttempts >= MAX_LIVE_RECONNECT_ATTEMPTS) {
             reconnectScheduled.set(false)
-            sendLiveEvent("error", "Gemini Live reconnect limit reached; restoring local wake-word listening")
-            reconnectHandler.post {
-                resumeWakeWordAfterLiveFailure("Gemini Live reconnect limit reached", sessionEpoch)
-            }
+            sendLiveEvent("error", "Gemini Live reconnect limit reached.")
+            reconnectHandler.post { failLiveService("Gemini Live reconnect limit reached", sessionEpoch) }
             return
         }
         val attempt = ++reconnectAttempts
@@ -553,7 +374,7 @@ class JarvisWakeWordService : Service() {
             try {
                 liveClient?.close()
                 val listener = liveListener ?: throw IllegalStateException("Gemini Live listener is unavailable")
-                liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, listener)
+                liveClient = JarvisGeminiLiveClient(LIVE_WORKER_URL, { JarvisDeviceSessionAuthenticator(applicationContext).authenticate() }, listener)
                 liveClient?.start()
             } catch (error: Exception) {
                 Log.e(TAG, "Could not schedule Gemini Live reconnect", error)
@@ -563,7 +384,7 @@ class JarvisWakeWordService : Service() {
     }
 
     private fun setLiveStatus(status: String, message: String) {
-        val preferences = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+        val preferences = getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
         val editor = preferences.edit()
             .putString("status", status)
             .putString("status_message", message.take(180))
@@ -606,11 +427,16 @@ class JarvisWakeWordService : Service() {
         val lock: PowerManager.WakeLock?
         synchronized(lifecycleLock) {
             if (liveTeardownInProgress) return
+            if (!liveRunning && liveClient == null && liveRecorder == null && liveTrack == null && wakeLock == null) {
+                onStopped?.invoke()
+                return
+            }
             liveSessionEpoch.incrementAndGet()
             liveClosed.set(true)
             reconnectHandler.removeCallbacksAndMessages(null)
             reconnectScheduled.set(false)
             liveRunning = false
+            liveReady = false
             liveMuted = false
             liveRequested = false
             liveTeardownInProgress = true
@@ -661,11 +487,88 @@ class JarvisWakeWordService : Service() {
         }
     }
 
+    private fun runProactiveChecks() {
+        if (serviceDestroyed.get() || !liveRunning || !liveReady || proactiveCheckInFlight) return
+        val preferences = getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+        if (!preferences.getBoolean("enabled", false)) {
+            stopSelf()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val lastCheck = preferences.getLong("last_important_check_at", 0L)
+        val importantDue = now - lastCheck >= IMPORTANT_CHECK_INTERVAL_MS
+        val hourlyDue = now - lastUserActivityAt >= IDLE_CONVERSATION_INTERVAL_MS &&
+            now - lastProactiveAt >= IDLE_CONVERSATION_INTERVAL_MS
+        if (!importantDue && !hourlyDue) return
+        proactiveCheckInFlight = true
+        if (importantDue) {
+            preferences.edit().putLong("last_important_check_at", now).apply()
+            thread(name = "JarvisImportantUpdateCheck", isDaemon = true) {
+                try {
+                    val activityAtStart = lastUserActivityAt
+                    val previous = preferences.getString("last_update_summary", "").orEmpty()
+                    val prompt = "Check for genuinely important current time-sensitive updates using only live news/status search sources available to the JARVIS service. Prioritize safety, major service outages, severe weather and major events relevant to the user in India. " +
+                        (if (previous.isBlank()) "No prior update reported." else "Previously reported update; do not repeat unless materially changed: " + previous) +
+                        " If live search is unavailable, or no verified materially new important update exists, reply exactly NO_IMPORTANT_UPDATE. Do not speculate, repeat old items or invent sources. For a verified update, state its source and publication time."
+                    val reply = fetchFriendReply(prompt)
+                    if (!serviceDestroyed.get() && preferences.getBoolean("enabled", false) &&
+                        lastUserActivityAt == activityAtStart && reply.isNotBlank() && !reply.matches(Regex("(?i)NO[_ ]IMPORTANT[_ ]UPDATE[.!\\s]*"))) {
+                        val summary = reply.take(700)
+                        val completedAt = System.currentTimeMillis()
+                        preferences.edit().putString("last_update_summary", summary)
+                            .putLong("last_proactive_at", completedAt).apply()
+                        lastProactiveAt = completedAt
+                        liveClient?.sendText("A verified important update was found. Tell the user this clearly and briefly, including its source and publication time. Update: " + reply.take(2200))
+                    }
+                } catch (error: Exception) {
+                    Log.w(TAG, "Important update check failed: \${error.message?.take(120)}")
+                } finally {
+                    proactiveCheckInFlight = false
+                }
+            }
+        } else if (hourlyDue) {
+            lastProactiveAt = now
+            preferences.edit().putLong("last_proactive_at", now).apply()
+            liveClient?.sendText("The user has been quiet for about one hour and enabled Proactive Friend Mode. Start a short, natural, non-repetitive Kannada/English-friendly conversation using current session context. Do not claim feelings or pretend to be human. Ask at most one light relevant question. Do not mention monitoring or silence.")
+            proactiveCheckInFlight = false
+        }
+    }
+
+    private fun fetchFriendReply(message: String): String {
+        val url = URL(LIVE_WORKER_URL.trimEnd('/') + "/friend-chat")
+        require(url.protocol == "https" && url.userInfo == null && url.query == null && url.ref == null) {
+            "The JARVIS Brain URL must be a clean HTTPS URL."
+        }
+        val connection = url.openConnection() as java.net.HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 12_000
+        connection.readTimeout = 30_000
+        connection.doOutput = true
+        connection.useCaches = false
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val body = org.json.JSONObject().put("message", message)
+                .put("history", org.json.JSONArray()).toString()
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+            val response = try { org.json.JSONObject(raw) } catch (_: Exception) {
+                throw IllegalStateException("JARVIS Brain returned invalid JSON (HTTP $status).")
+            }
+            if (status !in 200..299) throw IllegalStateException("JARVIS Brain update check failed (HTTP $status).")
+            return response.optString("reply").trim().take(2500)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun broadcastStatus(status: String) {
-        getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+        getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
             .edit().putString("status", status).apply()
         sendBroadcast(
-            Intent(ACTION_WAKE).setPackage(packageName).putExtra(EXTRA_STATUS, status)
+            Intent(ACTION_STATUS).setPackage(packageName).putExtra(EXTRA_STATUS, status)
         )
     }
 
@@ -677,7 +580,7 @@ class JarvisWakeWordService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
-        val stopIntent = Intent(this, JarvisWakeWordService::class.java).apply {
+        val stopIntent = Intent(this, JarvisProactiveFriendService::class.java).apply {
             action = ACTION_STOP
         }
         val stopPendingIntent = PendingIntent.getService(
@@ -686,7 +589,7 @@ class JarvisWakeWordService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle("JARVIS Always Listening")
+            .setContentTitle("JARVIS Proactive Friend Mode")
             .setContentText(message)
             .setContentIntent(contentPendingIntent)
             .setOngoing(true)
@@ -703,9 +606,9 @@ class JarvisWakeWordService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "JARVIS Always Listening", NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "JARVIS Proactive Friend", NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Visible notification while the on-device wake-word detector uses the microphone."
+                description = "Visible notification while JARVIS Proactive Friend Mode uses the microphone."
                 setShowBadge(false)
             }
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
@@ -716,29 +619,16 @@ class JarvisWakeWordService : Service() {
     override fun onDestroy() {
         serviceDestroyed.set(true)
         synchronized(lifecycleLock) { explicitStopRequested = true }
+        proactiveHandler.removeCallbacksAndMessages(null)
         if (liveRunning || liveClient != null) sendLiveEvent("closed", "service_stopped")
         stopLiveSession()
-        running = false
-        try { audioRecord?.stop() } catch (_: Exception) {}
-        worker?.interrupt()
-        if (worker !== Thread.currentThread()) {
-            try { worker?.join(2000) } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
-        }
-        if (worker?.isAlive != true) {
-            synchronized(lifecycleLock) { releaseDetectorResources() }
-        } else {
-            Log.e(TAG, "KWS worker did not stop; retaining native objects to avoid use-after-free")
-        }
-        worker = null
-        val preferences = getSharedPreferences("jarvis_always_on", Context.MODE_PRIVATE)
+        val preferences = getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
         val savedStatus = preferences.getString("status", "")
-        // A destroyed service is no longer listening. Clear the persisted switch even
-        // when shutdown follows an audio permission/device error, so the UI cannot show
-        // a stale enabled state after Android tears down the service.
         preferences.edit().putBoolean("enabled", false).apply()
-        if (savedStatus != "wake_detected" && savedStatus != "error") broadcastStatus("stopped")
+        if (savedStatus != "error") {
+            preferences.edit().putString("status", "stopped").apply()
+            broadcastStatus("stopped")
+        }
         super.onDestroy()
     }
 

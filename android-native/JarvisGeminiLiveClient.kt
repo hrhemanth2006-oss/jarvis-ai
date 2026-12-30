@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class JarvisGeminiLiveClient(
     private val workerBaseUrl: String,
+    private val deviceSessionTokenProvider: () -> String,
     private val listener: Listener
 ) {
     interface Listener {
@@ -83,6 +84,10 @@ internal class JarvisGeminiLiveClient(
     }
 
     private fun createEphemeralToken(): String {
+        val deviceSessionToken = deviceSessionTokenProvider()
+        require(deviceSessionToken.length in 20..4096) {
+            "A valid authenticated Gateway device session is required."
+        }
         val base = URL(workerBaseUrl.trimEnd('/') + "/token")
         require(base.protocol == "https") { "The Gemini token endpoint must use HTTPS." }
         require(base.userInfo == null && base.query == null && base.ref == null) {
@@ -95,6 +100,7 @@ internal class JarvisGeminiLiveClient(
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer $deviceSessionToken")
             useCaches = false
         }
         try {
@@ -144,7 +150,7 @@ internal class JarvisGeminiLiveClient(
                         "text",
                         "You are JARVIS in FRIEND MODE. Speak naturally in Kannada or English, " +
                             "matching the user's language. Be warm, concise and respectful. " +
-                            "Do not pretend to be human. Never claim phone actions succeeded " +
+                            "Do not initiate greetings or unsolicited speech; only answer user speech or an explicit proactive prompt. Do not pretend to be human. Never claim phone actions succeeded " +
                             "unless the Android app confirms them. Ask for approval before " +
                             "sensitive actions. Do not claim to remember information unless " +
                             "it is supplied in the current session."

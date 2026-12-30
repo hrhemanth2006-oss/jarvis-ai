@@ -36,6 +36,32 @@ async function readGeminiResponse(response) {
   try{return JSON.parse(raw);}catch{return {error:{message:raw||"Invalid Gemini response"}};}
 }
 
+async function validateGatewaySession(env, token) {
+  if(typeof token!=="string"||token.length<20||token.length>4096)return {ok:false,status:401};
+  if(typeof env.JARVIS_GATEWAY_URL!=="string"||!env.JARVIS_GATEWAY_URL.trim())return {ok:false,status:503};
+  let endpoint;
+  try {
+    const base=new URL(env.JARVIS_GATEWAY_URL);
+    if(base.protocol!=="https:"||base.username||base.password||base.search||base.hash)return {ok:false,status:503};
+    endpoint=new URL("/v1/auth/session",base);
+  } catch { return {ok:false,status:503}; }
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  try {
+    const response=await fetch(endpoint.toString(),{
+      method:"GET",
+      headers:{Authorization:"Bearer "+token,Accept:"application/json"},
+      signal:controller.signal
+    });
+    if(response.status===401||response.status===403)return {ok:false,status:401};
+    if(!response.ok)return {ok:false,status:503};
+    const data=await response.json().catch(()=>null);
+    if(data?.authenticated!==true||typeof data.deviceId!=="string"||!data.deviceId)return {ok:false,status:401};
+    return {ok:true,deviceId:data.deviceId};
+  } catch {
+    return {ok:false,status:503};
+  } finally { clearTimeout(timer); }
+}
+
 const BACKUP_TEXT_MODEL = "gemini-3.1-flash-lite";
 function classifyGeminiFailure(status,data,error) {
  const message=String(data?.error?.message||data?.message||error?.message||"").toLowerCase();
@@ -154,7 +180,7 @@ export default {
   if(request.method==="OPTIONS") return new Response(null,{status:204,headers:corsHeaders(origin)});
   const path=new URL(request.url).pathname;
   if(request.method==="GET") {
-   if(path==="/"||path==="/health") return json({status:"online",assistant:"JARVIS",version:"9.2",newsSearch:true,groqConfigured:!!env.GROQ_API_KEY},200,origin);
+   if(path==="/"||path==="/health") return json({status:"online",assistant:"JARVIS",version:"9.2",newsSearch:true,groqConfigured:!!env.GROQ_API_KEY,textModel:TEXT_MODEL,liveModel:LIVE_MODEL},200,origin);
    return json({error:"Not found"},404,origin);
   }
   if(request.method!=="POST") return json({error:"Method not allowed"},405,origin);
@@ -403,8 +429,12 @@ export default {
     return json({error:"Call-intent analysis failed",details:error?.name==="AbortError"?"Groq call-intent request timed out after 12 seconds":(error?.message||String(error))},error?.name==="AbortError"?504:502,origin);
    }
   }
-  if(!env.GEMINI_API_KEY) return json({error:"GEMINI_API_KEY is missing"},500,origin);
   if(path==="/token") {
+   const authorization=request.headers.get("Authorization")||"";
+   if(!authorization.startsWith("Bearer "))return json({error:"Device authentication required"},401,origin);
+   const session=await validateGatewaySession(env,authorization.slice(7));
+   if(!session.ok)return json({error:session.status===401?"Device session is invalid or expired":"Device authentication service unavailable"},session.status,origin);
+   if(!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY is missing"},503,origin);
    try {
     const now=Date.now();
     const payload={uses:1,expireTime:new Date(now+30*60*1000).toISOString(),newSessionExpireTime:new Date(now+60*1000).toISOString()};

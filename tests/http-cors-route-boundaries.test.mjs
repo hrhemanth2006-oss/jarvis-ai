@@ -28,7 +28,9 @@ test("GET /health returns the JARVIS health payload without requiring secrets", 
     assistant: "JARVIS",
     version: "9.2",
     newsSearch: true,
-    groqConfigured: false
+    groqConfigured: false,
+    textModel: "gemini-3.5-flash-lite",
+    liveModel: "models/gemini-3.8-live"
   });
   assert.equal(response.headers.get("Cache-Control"), "no-store");
 });
