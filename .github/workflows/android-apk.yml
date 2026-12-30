@@ -140,19 +140,54 @@ jobs:
                   return store;
               }
 
-              private void ensureKeyPair() throws Exception {
+              private void requireExistingIdentity() throws Exception {
                   KeyStore store = keyStore();
-                  if (store.containsAlias(KEY_ALIAS)) return;
-                  KeyPairGenerator generator = KeyPairGenerator.getInstance(
-                      KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
-                  KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
-                      KEY_ALIAS, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
-                      .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
-                      .setDigests(KeyProperties.DIGEST_SHA256)
-                      .setUserAuthenticationRequired(false)
-                      .build();
-                  generator.initialize(spec);
-                  generator.generateKeyPair();
+                  if (!store.containsAlias(KEY_ALIAS)) {
+                      throw new IllegalStateException(
+                          "The enrolled Android Keystore private key is missing. Refusing to generate a replacement."
+                      );
+                  }
+                  SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                  String deviceId = prefs.getString("device_id", null);
+                  if (deviceId == null || deviceId.trim().isEmpty()) {
+                      throw new IllegalStateException(
+                          "The saved JARVIS device ID is missing. Refusing to create a replacement identity."
+                      );
+                  }
+              }
+
+              private void createIdentityIfAbsent() throws Exception {
+                  SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                  String deviceId = prefs.getString("device_id", null);
+                  KeyStore store = keyStore();
+                  boolean hasKey = store.containsAlias(KEY_ALIAS);
+
+                  if (deviceId != null && !hasKey) {
+                      throw new IllegalStateException(
+                          "The saved JARVIS device ID exists but its enrolled private key is missing. " +
+                          "No replacement key was generated."
+                      );
+                  }
+
+                  if (!hasKey) {
+                      KeyPairGenerator generator = KeyPairGenerator.getInstance(
+                          KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+                      KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                          KEY_ALIAS, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                          .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                          .setDigests(KeyProperties.DIGEST_SHA256)
+                          .setUserAuthenticationRequired(false)
+                          .build();
+                      generator.initialize(spec);
+                      generator.generateKeyPair();
+                  }
+
+                  if (deviceId == null) {
+                      deviceId = "jarvis-" + UUID.randomUUID().toString().replace("-", "");
+                      if (!prefs.edit().putString("device_id", deviceId).commit()) {
+                          throw new IllegalStateException("Could not persist device identity");
+                      }
+                  }
               }
 
               private static byte[] fixed32(BigInteger value) {
@@ -211,30 +246,37 @@ jobs:
                   return raw;
               }
 
+              private JSObject readIdentity() throws Exception {
+                  requireExistingIdentity();
+                  KeyStore store = keyStore();
+                  ECPublicKey publicKey = (ECPublicKey) store.getCertificate(KEY_ALIAS).getPublicKey();
+                  byte[] raw = new byte[65];
+                  raw[0] = 4;
+                  System.arraycopy(fixed32(publicKey.getW().getAffineX()), 0, raw, 1, 32);
+                  System.arraycopy(fixed32(publicKey.getW().getAffineY()), 0, raw, 33, 32);
+                  SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                  JSObject result = new JSObject();
+                  result.put("deviceId", prefs.getString("device_id", ""));
+                  result.put("publicKey", b64url(raw));
+                  return result;
+              }
+
               @PluginMethod
               public void getIdentity(PluginCall call) {
                   try {
-                      ensureKeyPair();
-                      KeyStore store = keyStore();
-                      ECPublicKey publicKey = (ECPublicKey) store.getCertificate(KEY_ALIAS).getPublicKey();
-                      byte[] raw = new byte[65];
-                      raw[0] = 4;
-                      System.arraycopy(fixed32(publicKey.getW().getAffineX()), 0, raw, 1, 32);
-                      System.arraycopy(fixed32(publicKey.getW().getAffineY()), 0, raw, 33, 32);
-                      SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                      String deviceId = prefs.getString("device_id", null);
-                      if (deviceId == null) {
-                          deviceId = "jarvis-" + UUID.randomUUID().toString().replace("-", "");
-                          if (!prefs.edit().putString("device_id", deviceId).commit()) {
-                              throw new IllegalStateException("Could not persist device identity");
-                          }
-                      }
-                      JSObject result = new JSObject();
-                      result.put("deviceId", deviceId);
-                      result.put("publicKey", b64url(raw));
-                      call.resolve(result);
+                      call.resolve(readIdentity());
                   } catch (Exception error) {
-                      call.reject("Android Keystore identity error: " + error.getMessage());
+                      call.reject("Existing Android Keystore identity unavailable: " + error.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void createIdentity(PluginCall call) {
+                  try {
+                      createIdentityIfAbsent();
+                      call.resolve(readIdentity());
+                  } catch (Exception error) {
+                      call.reject("JARVIS identity was not changed: " + error.getMessage());
                   }
               }
 
@@ -246,7 +288,7 @@ jobs:
                           call.reject("Invalid signing message");
                           return;
                       }
-                      ensureKeyPair();
+                      requireExistingIdentity();
                       KeyStore store = keyStore();
                       Key key = store.getKey(KEY_ALIAS, null);
                       if (key == null) throw new IllegalStateException("Device private key is unavailable");

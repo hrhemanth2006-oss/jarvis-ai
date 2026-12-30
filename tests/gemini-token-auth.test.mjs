@@ -144,8 +144,26 @@ test("manual Gemini Live obtains the Android device session before requesting an
   assert.notEqual(start, -1);
   const end = html.indexOf("async function stopLive", start);
   const liveStart = html.slice(start, end < 0 ? start + 12000 : end);
-  assert.match(liveStart, /if\(!agentDeviceIdentity\)\s*await agentCreateIdentity\(\)/);
+  assert.match(liveStart, /if\(!agentDeviceIdentity\)\s*await agentLoadIdentity\(\)/);
   assert.match(liveStart, /const deviceSessionToken=await agentAuthenticate\(\)/);
   assert.match(liveStart, /"Authorization":"Bearer "\+deviceSessionToken/);
   assert.doesNotMatch(liveStart, /headers:\{"Content-Type":"application\/json"\},\s*body:"\{\}"/);
+});
+
+test("Android Keystore reads and signs only the existing identity; creation is explicit", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/android-apk.yml", import.meta.url), "utf8");
+  assert.match(workflow, /private void requireExistingIdentity\(\)/);
+  assert.match(workflow, /private void createIdentityIfAbsent\(\)/);
+  assert.match(workflow, /public void createIdentity\(PluginCall call\)/);
+  assert.doesNotMatch(workflow, /public void getIdentity\(PluginCall call\)[\s\S]{0,500}ensureKeyPair\(\)/);
+  assert.doesNotMatch(workflow, /public void sign\(PluginCall call\)[\s\S]{0,500}ensureKeyPair\(\)/);
+  assert.match(workflow, /saved JARVIS device ID exists but its enrolled private key is missing/);
+});
+
+test("Brain health reports configured text and live model names without generating a token", async () => {
+  const response = await worker.fetch(new Request("https://jarvis-test.example/health"), makeEnv());
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(data.textModel, "gemini-3.5-flash-lite");
+  assert.equal(data.liveModel, "models/gemini-3.8-live");
 });

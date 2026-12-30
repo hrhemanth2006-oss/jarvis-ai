@@ -210,6 +210,21 @@ class JarvisProactiveFriendService : Service() {
                     getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE).edit()
                         .remove("last_error").apply()
                     setLiveStatus("live_ready", "JARVIS Live · Speak naturally")
+                    if (!hasGreetedInLiveSession) {
+                        hasGreetedInLiveSession = true
+                        reconnectHandler.postDelayed({
+                            if (isCurrentLiveSession(sessionEpoch) && liveReady &&
+                                getSharedPreferences("jarvis_proactive_friend", Context.MODE_PRIVATE)
+                                    .getBoolean("enabled", false) && !liveMuted) {
+                                liveClient?.sendText(
+                                    "The user has just enabled JARVIS Proactive Friend Mode. " +
+                                    "Give one brief, natural welcome in Kannada or English matching the user's language, " +
+                                    "and invite the user to speak. Then wait for the user's reply. " +
+                                    "Do not mention background monitoring or system internals."
+                                )
+                            }
+                        }, 350L)
+                    }
                 }
                 override fun onInputTranscript(text: String) {
                     if (!isCurrentLiveSession(sessionEpoch)) return

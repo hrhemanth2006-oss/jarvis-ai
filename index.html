@@ -619,12 +619,21 @@ function agentHex(bytes) {
   return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
-async function agentCreateIdentity() {
-  const identity = await agentNativePlugin().getIdentity();
+async function agentReadIdentity(createIfAbsent) {
+  const plugin = agentNativePlugin();
+  let identity;
+  if (createIfAbsent) {
+    if (typeof plugin.createIdentity !== "function") {
+      throw new Error("The installed JARVIS APK cannot safely create an identity. Update the app first.");
+    }
+    identity = await plugin.createIdentity();
+  } else {
+    identity = await plugin.getIdentity();
+  }
   if (!identity || typeof identity.deviceId !== "string" ||
       !/^jarvis-[a-f0-9-]{16,64}$/i.test(identity.deviceId) ||
       typeof identity.publicKey !== "string") {
-    throw new Error("Android Keystore returned an invalid device identity.");
+    throw new Error("Android Keystore returned an invalid saved device identity.");
   }
   const publicBytes = agentDecodeBase64Url(identity.publicKey);
   if (publicBytes.length !== 65 || publicBytes[0] !== 4) {
@@ -648,8 +657,18 @@ async function agentCreateIdentity() {
   identityDetails.classList.remove("approval-hidden");
   identityActions.classList.remove("approval-hidden");
   authenticateButton.disabled = false;
-  agentSetStatus("Identity created. Enroll this Device ID and public key in Test Admin. Do not share the private key.");
+  agentSetStatus(createIfAbsent
+    ? "Existing identity loaded or a first-time identity was explicitly created. The existing private key was never replaced."
+    : "Existing Android Keystore identity loaded. No key was created or changed.");
   return agentDeviceIdentity;
+}
+
+async function agentCreateIdentity() {
+  return agentReadIdentity(true);
+}
+
+async function agentLoadIdentity() {
+  return agentReadIdentity(false);
 }
 
 async function agentAuthenticate() {
@@ -1223,14 +1242,20 @@ function setStatus(text){
  statusEl.textContent=text;
 }
 
-let lastTextModelMetadata=null;
+const CONFIGURED_TEXT_MODEL = "gemini-3.5-flash-lite";
+let lastTextModelMetadata = { model: CONFIGURED_TEXT_MODEL, configured: true };
 function updateModelIndicator(data){
- if(data!==undefined)lastTextModelMetadata=data;
+ if(data && typeof data.model === "string" && data.model.trim()){
+  lastTextModelMetadata = data;
+ }
  const indicator=document.getElementById("modelIndicator");
  if(!indicator)return;
- const metadata=lastTextModelMetadata;
- const model=metadata&&typeof metadata.model==="string"&&metadata.model.trim()?metadata.model:"Model unknown";
- const textState=model==="Model unknown"?"TEXT MODEL · MODEL UNKNOWN":"TEXT MODEL · "+model+(metadata.fallback_used?" · BACKUP USED · "+String(metadata.fallback_reason||"fallback"):" · PRIMARY");
+ const metadata=lastTextModelMetadata || {model:CONFIGURED_TEXT_MODEL,configured:true};
+ const model=typeof metadata.model==="string"&&metadata.model.trim()?metadata.model:CONFIGURED_TEXT_MODEL;
+ const state=metadata.fallback_used
+  ? " · BACKUP USED · "+String(metadata.fallback_reason||"fallback")
+  : metadata.configured ? " · CONFIGURED" : " · PRIMARY";
+ const textState="TEXT MODEL · "+model+state;
  indicator.textContent=liveActive?textState+" · LIVE VOICE · models/gemini-3.8-live":textState;
 }
 
@@ -1404,7 +1429,7 @@ updateButtons();
  setStatus("CONNECTING TO GEMINI LIVE...");
 
  try{
-  if(!agentDeviceIdentity) await agentCreateIdentity();
+  if(!agentDeviceIdentity) await agentLoadIdentity();
   if(!liveActive||attemptEpoch!==liveStartEpoch)return;
   const deviceSessionToken=await agentAuthenticate();
   if(!liveActive||attemptEpoch!==liveStartEpoch)return;
@@ -2025,7 +2050,11 @@ if(window.JarvisProactiveFriend && typeof window.JarvisProactiveFriend.addListen
    proactiveConversationButton.classList.add("stop");
    proactiveConversationButton.setAttribute("aria-pressed","false");
    updateButtons();
-   setStatus("PROACTIVE FRIEND ERROR · CHECK SERVICE STATUS");
+   setStatus("PROACTIVE FRIEND ERROR · CHECKING DETAILS");
+   window.JarvisProactiveFriend.getStatus().then(details=>{
+    const reason=String(details?.lastError||details?.errorMessage||"").trim();
+    if(reason)setStatus("PROACTIVE FRIEND ERROR · "+reason.slice(0,170));
+   }).catch(error=>console.warn("Could not read Proactive Friend error details:",error));
   }
   else if(nativeStatus==="stopped"){
    nativeServiceStopping=false;
@@ -2043,11 +2072,15 @@ if(window.JarvisProactiveFriend && typeof window.JarvisProactiveFriend.addListen
   const type=String(event?.type||""),value=String(event?.value||"");
   if(type==="input_transcript"&&value){transcript.textContent="YOU: "+value;recordUserActivity();}
   else if(type==="output_transcript"&&value){answer.textContent=value;}
-  else if(type==="error"||type==="fallback"){setStatus("NATIVE LIVE · "+value.slice(0,120));}
+  else if(type==="reconnecting"){setStatus("NATIVE LIVE RECONNECTING · "+value.slice(0,150));}
+  else if(type==="error"||type==="fallback"){setStatus("NATIVE LIVE · "+value.slice(0,150));}
   else if(type==="closed"){setStatus("NATIVE LIVE · CONNECTION CLOSED");}
  });
  window.JarvisProactiveFriend.getStatus().then(status=>{
   if(status?.enabled){proactiveEnabled=true;proactiveConversationButton.textContent="PROACTIVE FRIEND: ON";proactiveConversationButton.classList.add("primary");proactiveConversationButton.classList.remove("stop");proactiveConversationButton.setAttribute("aria-pressed","true");updateButtons();}
+  else if(status?.lastError||status?.errorMessage){
+   setStatus("PROACTIVE FRIEND ERROR · "+String(status.lastError||status.errorMessage).slice(0,170));
+  }
  }).catch(error=>console.warn("Native Proactive Friend status unavailable:",error));
 }
 async function runProactiveChecks(){

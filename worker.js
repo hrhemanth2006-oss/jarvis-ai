@@ -180,7 +180,7 @@ export default {
   if(request.method==="OPTIONS") return new Response(null,{status:204,headers:corsHeaders(origin)});
   const path=new URL(request.url).pathname;
   if(request.method==="GET") {
-   if(path==="/"||path==="/health") return json({status:"online",assistant:"JARVIS",version:"9.2",newsSearch:true,groqConfigured:!!env.GROQ_API_KEY},200,origin);
+   if(path==="/"||path==="/health") return json({status:"online",assistant:"JARVIS",version:"9.2",newsSearch:true,groqConfigured:!!env.GROQ_API_KEY,textModel:TEXT_MODEL,liveModel:LIVE_MODEL},200,origin);
    return json({error:"Not found"},404,origin);
   }
   if(request.method!=="POST") return json({error:"Method not allowed"},405,origin);

@@ -85,3 +85,15 @@ test("the Capacitor bridge exposes Memory Vault and the wake-word-free Proactive
   assert.match(bridge, /registerPlugin\("JarvisProactiveFriend"\)/);
   assert.doesNotMatch(bridge, /JarvisAlwaysOn|liveEvent/);
 });
+
+test("text model indicator keeps the configured model while a request is pending", () => {
+  assert.match(html, /CONFIGURED_TEXT_MODEL = "gemini-3\.5-flash-lite"/);
+  assert.match(html, /if\(data && typeof data\.model === "string" && data\.model\.trim\(\)\)/);
+  assert.doesNotMatch(html, /TEXT MODEL · MODEL UNKNOWN/);
+});
+
+test("native reconnect diagnostics are visible instead of being discarded", () => {
+  assert.match(html, /NATIVE LIVE RECONNECTING/);
+  assert.match(html, /getStatus\(\)\.then\(details/);
+  assert.match(html, /PROACTIVE FRIEND ERROR · /);
+});

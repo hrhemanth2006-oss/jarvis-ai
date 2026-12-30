@@ -58,3 +58,11 @@ test("Android build packages and declares the microphone foreground service", ()
   assert.match(workflow, /kotlin-gradle-plugin/);
   assert.match(workflow, /com\.squareup\.okhttp3:okhttp/);
 });
+
+test("native Friend Mode sends one welcome only after Gemini Live is ready", () => {
+  const service = read("android-native/JarvisProactiveFriendService.kt");
+  assert.match(service, /if \(!hasGreetedInLiveSession\)/);
+  assert.match(service, /setLiveStatus\("live_ready"/);
+  assert.match(service, /liveClient\?\.sendText\(/);
+  assert.match(service, /invite the user to speak/);
+});
