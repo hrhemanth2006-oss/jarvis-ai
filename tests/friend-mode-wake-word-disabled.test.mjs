@@ -29,3 +29,12 @@ test("Friend Mode OFF does not silently start Live Voice", () => {
   const offBranch = handler.slice(offIndex);
   assert.doesNotMatch(offBranch, /startLive\(\)/);
 });
+
+test("manual Live Voice startup has no deleted wake-word dependency", () => {
+  const start = html.indexOf("async function startLive()");
+  const end = html.indexOf("\nfunction stopLive()", start);
+  assert.ok(start >= 0 && end > start, "Live Voice startup function must exist");
+  const startup = html.slice(start, end);
+  assert.doesNotMatch(startup, /stopWakeRecognition|startWakeWord|toggleWakeWord/);
+  assert.doesNotMatch(html, /stopWakeRecognition/);
+});
