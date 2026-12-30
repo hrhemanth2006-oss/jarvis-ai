@@ -16,10 +16,10 @@ test("02 refreshes model metadata from the no-inference health endpoint", () => 
 });
 
 test("03 Live token failures retain HTTP status and provider details", () => {
-  assert.match(html, /Brain Worker \/token failed \\(HTTP /);
-  assert.match(html, /response\\.status/);
-  assert.match(html, /data\.details\|\|data\.error/);
-  assert.match(html, /Brain Worker \/token timed out after 15 seconds/);
+  assert.ok(html.includes("Brain Worker /token failed (HTTP "));
+  assert.ok(html.includes("response.status"));
+  assert.ok(html.includes("data.details||data.error"));
+  assert.ok(html.includes("Brain Worker /token timed out after 15 seconds"));
 });
 
 test("04 Live setup has a finite timeout and microphone failures are visible", () => {
