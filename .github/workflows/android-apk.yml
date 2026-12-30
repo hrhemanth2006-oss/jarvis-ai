@@ -8,6 +8,7 @@ on:
       - "index.html"
       - "work-ledger.mjs"
       - "tests/work-ledger.test.mjs"
+      - "tests/friend-mode-wake-word-disabled.test.mjs"
       - ".github/workflows/android-apk.yml"
 
 jobs:
@@ -28,6 +29,9 @@ jobs:
 
       - name: Validate daily work report extraction and redaction
         run: node --test tests/work-ledger.test.mjs
+
+      - name: Validate manual Live Voice and wake-word removal
+        run: node --test tests/friend-mode-wake-word-disabled.test.mjs
 
       - name: Setup Java
         uses: actions/setup-java@v4
