@@ -24,13 +24,13 @@ export function redactWorkText(value) {
 
 function parseConversation(record) {
   const content = String(record?.content || "");
-  const user = [];
-  const assistant = [];
-  for (const line of content.split(/\r?\n/)) {
-    if (/^YOU:\s*/i.test(line)) user.push(line.replace(/^YOU:\s*/i, "").trim());
-    else if (/^JARVIS:\s*/i.test(line)) assistant.push(line.replace(/^JARVIS:\s*/i, "").trim());
-  }
-  return { user: user.join(" "), assistant: assistant.join(" "), content };
+  const userMatch = content.match(/(?:^|\n)YOU:\s*([\s\S]*?)(?=\nJARVIS:\s*|$)/i);
+  const assistantMatch = content.match(/(?:^|\n)JARVIS:\s*([\s\S]*)$/i);
+  return {
+    user: userMatch ? userMatch[1].trim() : "",
+    assistant: assistantMatch ? assistantMatch[1].trim() : "",
+    content
+  };
 }
 
 function matchesAny(text, patterns) {
