@@ -660,3 +660,21 @@ test("Gemini model-access diagnostic reports upstream 404 without exposing provi
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("health exposes configured model names and Gemini readiness without provider calls", async () => {
+  const response = await worker.fetch(new Request("https://jarvis-test.example/health", {
+    method: "GET",
+    headers: { Origin: "https://hrhemanth2006-oss.github.io" }
+  }), {
+    GEMINI_API_KEY: "gemini-test-key",
+    GROQ_API_KEY: "groq-test-key"
+  });
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(data.status, "online");
+  assert.equal(data.geminiConfigured, true);
+  assert.equal(data.textModel, "gemini-3.5-flash-lite");
+  assert.equal(data.liveModel, "models/gemini-3.8-live");
+  assert.equal("apiKey" in data, false);
+});

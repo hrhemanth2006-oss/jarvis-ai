@@ -903,6 +903,8 @@ let wakePending = false;
 let lastVoiceCommand = "";
 
 let friendModeEnabled = true;
+let friendGreetingPending = false;
+let liveSetupTimer = null;
 let friendConversation = [];
 const FRIEND_HISTORY_LIMIT = 12;
 let liveTranscriptTurn = { turnId: "", startedAt: "", userText: "", assistantText: "" };
@@ -1217,16 +1219,33 @@ function setStatus(text){
  statusEl.textContent=text;
 }
 
-let lastTextModelMetadata=null;
+const DEFAULT_TEXT_MODEL="gemini-3.5-flash-lite";
+let lastTextModelMetadata={model:DEFAULT_TEXT_MODEL,configured:true};
 function updateModelIndicator(data){
- if(data!==undefined)lastTextModelMetadata=data;
+ if(data&&typeof data.model==="string"&&data.model.trim())lastTextModelMetadata=data;
  const indicator=document.getElementById("modelIndicator");
  if(!indicator)return;
- const metadata=lastTextModelMetadata;
- const model=metadata&&typeof metadata.model==="string"&&metadata.model.trim()?metadata.model:"Model unknown";
- const textState=model==="Model unknown"?"TEXT MODEL · MODEL UNKNOWN":"TEXT MODEL · "+model+(metadata.fallback_used?" · BACKUP USED · "+String(metadata.fallback_reason||"fallback"):" · PRIMARY");
+ const metadata=lastTextModelMetadata||{model:DEFAULT_TEXT_MODEL,configured:true};
+ const model=typeof metadata.model==="string"&&metadata.model.trim()?metadata.model:DEFAULT_TEXT_MODEL;
+ const state=metadata.configured===false?" · GEMINI KEY NOT CONFIGURED":
+  metadata.fallback_used?" · BACKUP USED · "+String(metadata.fallback_reason||"fallback"):" · CONFIGURED";
+ const textState="TEXT MODEL · "+model+state;
  indicator.textContent=liveActive?textState+" · LIVE VOICE · models/gemini-3.8-live":textState;
 }
+async function refreshModelMetadata(){
+ try{
+  const response=await fetch(API_URL+"health",{method:"GET",headers:{Accept:"application/json"},cache:"no-store"});
+  const raw=await response.text();
+  let data={};
+  try{data=JSON.parse(raw);}catch{throw new Error("Brain health returned non-JSON (HTTP "+response.status+").");}
+  if(!response.ok)throw new Error("Brain health HTTP "+response.status+": "+String(data.error||"request failed"));
+  if(typeof data.textModel==="string"&&data.textModel.trim()){
+   lastTextModelMetadata={model:data.textModel,configured:data.geminiConfigured===true};
+   updateModelIndicator(lastTextModelMetadata);
+  }
+ }catch(error){console.warn("JARVIS model metadata unavailable:",error);}
+}
+void refreshModelMetadata();
 
 function say(text){
   answer.textContent = text;
@@ -1390,14 +1409,29 @@ updateButtons();
   audioContext=new(window.AudioContext||window.webkitAudioContext)();
   await audioContext.resume();
 
-  const response=await fetch(API_URL+"token",{
-   method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:"{}"
-  });
-  const data=await response.json();
+  friendGreetingPending=friendModeEnabled;
+  const tokenController=new AbortController();
+  const tokenTimer=window.setTimeout(()=>tokenController.abort(),15000);
+  let response,rawTokenResponse;
+  try{
+   response=await fetch(API_URL+"token",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:"{}",
+    signal:tokenController.signal
+   });
+   rawTokenResponse=await response.text();
+  }catch(networkError){
+   if(networkError?.name==="AbortError")throw new Error("Brain Worker /token timed out after 15 seconds.");
+   throw new Error("Could not reach JARVIS Brain Worker /token: "+String(networkError?.message||networkError).slice(0,180));
+  }finally{window.clearTimeout(tokenTimer);}
+  let data={};
+  try{data=JSON.parse(rawTokenResponse);}catch{
+   throw new Error("Brain Worker /token returned non-JSON (HTTP "+response.status+").");
+  }
   if(!response.ok||!data.token){
-   throw new Error(data.error||"Could not obtain Live Voice token");
+   const detail=String(data.details||data.error||"No ephemeral token returned").slice(0,220);
+   throw new Error("Brain Worker /token failed (HTTP "+response.status+"): "+detail);
   }
 
   const wsURL=
@@ -1411,6 +1445,12 @@ updateButtons();
   socket.onopen=()=>{
    if(!liveActive)return;
    setStatus("CONFIGURING JARVIS...");
+   liveSetupTimer=window.setTimeout(()=>{
+    if(liveActive&&!setupReady){
+     setStatus("GEMINI LIVE SETUP TIMEOUT · No setupComplete received within 20 seconds.");
+     try{socket?.close(4000,"JARVIS setup timeout");}catch(_){}
+    }
+   },20000);
    socket.send(JSON.stringify({
     setup:{
      model:"models/gemini-3.8-live",
@@ -1658,12 +1698,25 @@ if(msg.toolCall?.functionCalls){
 }
 
     if(msg.setupComplete){
+     if(liveSetupTimer){window.clearTimeout(liveSetupTimer);liveSetupTimer=null;}
      setupReady=true;
      updateModelIndicator(lastTextModelMetadata);
-     await startMicrophone();
+     try{
+      await startMicrophone();
+     }catch(microphoneError){
+      const detail=String(microphoneError?.message||microphoneError).slice(0,180);
+      setStatus("MICROPHONE START FAILED · "+detail);
+      stopLive();
+      return;
+     }
      setStatus("JARVIS LIVE · LISTENING");
      transcript.textContent="Live conversation connected. Speak now.";
      app.classList.add("listening");
+     if(friendModeEnabled&&friendGreetingPending&&socket?.readyState===WebSocket.OPEN){
+      socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"Friend Mode has just become active. Give one short, warm welcome in Kannada or English matching the user's language, ask what they would like to talk about, then listen for their reply. Speak naturally using the configured Orus voice. Do not claim you have been monitoring the user."}]}],turnComplete:true}}));
+      friendGreetingPending=false;
+      setStatus("JARVIS FRIEND MODE · WELCOME · LISTENING");
+     }
      return;
     }
 
@@ -1720,19 +1773,20 @@ if(msg.toolCall?.functionCalls){
     }
    }catch(error){
     console.error("Live message error:",error);
-    setStatus("LIVE ERROR: "+ (error?.message ||
-    string(error)). slice(0,140));                        
+    setStatus("LIVE ERROR: "+String(error?.message||error||"Unknown Live error").slice(0,180));                        
    }
   };
 
   socket.onerror=()=>{
-   if(liveActive)setStatus("LIVE CONNECTION ERROR");
+   if(liveActive)setStatus("LIVE WEBSOCKET ERROR · waiting for close details");
   };
 
   socket.onclose=event=>{
+   if(liveSetupTimer){window.clearTimeout(liveSetupTimer);liveSetupTimer=null;}
    if(liveActive){
+    const reason=String(event.reason||"no close reason").slice(0,100);
     stopLive();
-    setStatus("CONNECTION CLOSED · "+event.code);
+    setStatus("LIVE CONNECTION CLOSED · code "+event.code+" · "+reason);
    }
   };
 
@@ -1745,6 +1799,8 @@ if(msg.toolCall?.functionCalls){
 }
 
 function stopLive(){
+ if(liveSetupTimer){window.clearTimeout(liveSetupTimer);liveSetupTimer=null;}
+ friendGreetingPending=false;
  void flushLiveTranscriptTurn().catch(error=>console.warn("Final voice transcript save failed:",error));
  liveActive=false;
  updateModelIndicator(lastTextModelMetadata);
@@ -1884,9 +1940,22 @@ function toggleFriendMode(){
  friendModeButton.textContent=friendModeEnabled?"FRIEND MODE: ON":"FRIEND MODE: OFF";
  friendModeButton.setAttribute("aria-pressed",String(friendModeEnabled));
  friendConversation=[];
- setStatus(friendModeEnabled?"FRIEND MODE · GEMINI BRAIN":"JARVIS MODE · STANDARD");
+ if(friendModeEnabled){
+  friendGreetingPending=true;
+  setStatus("FRIEND MODE · STARTING GEMINI LIVE VOICE...");
+  if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
+   socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"Friend Mode is now active. Give one short, warm welcome in Kannada or English matching the user's language, ask what they would like to talk about, then listen for their reply. Speak naturally using the configured Orus voice. Do not claim you have been monitoring the user."}]}],turnComplete:true}}));
+   friendGreetingPending=false;
+   setStatus("JARVIS FRIEND MODE · WELCOME · LISTENING");
+  }else if(!liveActive){
+   void startLive();
+  }
+  return;
+ }
+ friendGreetingPending=false;
+ setStatus("JARVIS MODE · STANDARD");
  if(liveActive&&setupReady&&socket?.readyState===WebSocket.OPEN){
-  const instruction=friendModeEnabled?"For all following voice turns, use Friend Mode: speak naturally and warmly like a trusted conversational companion, in the user's language, without pretending to be human. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.":"Return to your standard concise JARVIS assistant style. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.";
+  const instruction="Return to your standard concise JARVIS assistant style. Keep all existing safety, memory, tool-use, and phone-action confirmation rules.";
   socket.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:instruction}]}],turnComplete:true}}));
  }
 }
