@@ -143,7 +143,7 @@ test("JARVIS UI displays model identity from response metadata and distinguishes
  assert.match(html,/metadata\.model/);
  assert.match(html,/metadata\.fallback_used/);
  assert.match(html,/LIVE VOICE · models\/gemini-3\.8-live/);
- assert.match(html,/Model unknown/);
+ assert.match(html,/CONFIGURED_TEXT_MODEL = "gemini-3\\.5-flash-lite"/);
 });
 
 test("JARVIS UI no longer exposes collaboration controls or routes",async()=>{
