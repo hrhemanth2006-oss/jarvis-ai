@@ -21,7 +21,7 @@ test("report detects English and Kannada task request phrases", () => {
 
 test("multiline transcript content is preserved in task and response entries", () => {
   const report = buildDailyWorkReport([
-    { source: "voice", started_at: "2026-12-30T12:00:00+05:30", content: "YOU: Please inspect the Android build\\nAlso check the signing workflow\\nJARVIS: I completed the inspection.\\nThe build still needs verification." }
+    { source: "voice", started_at: "2026-12-30T12:00:00+05:30", content: "YOU: Please inspect the Android build\nAlso check the signing workflow\nJARVIS: I completed the inspection.\nThe build still needs verification." }
   ], "2026-12-30");
   assert.match(report.taskRequests[0].text, /signing workflow/);
   assert.match(report.completionClaims[0].text, /needs verification/);
