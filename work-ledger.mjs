@@ -37,8 +37,19 @@ function matchesAny(text, patterns) {
   return patterns.some(pattern => pattern.test(text));
 }
 
+function normalizeTimestamp(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return new Date(value > 0 && value < 100000000000 ? value * 1000 : value);
+  }
+  if (typeof value === "string" && /^\\d+(?:\\.\\d+)?$/.test(value.trim())) {
+    const numeric = Number(value);
+    return new Date(numeric > 0 && numeric < 100000000000 ? numeric * 1000 : numeric);
+  }
+  return new Date(value);
+}
+
 function dateKey(value) {
-  const date = new Date(value);
+  const date = normalizeTimestamp(value);
   if (Number.isNaN(date.getTime())) return "";
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -61,7 +72,7 @@ export function buildDailyWorkReport(records = [], requestedDate = dateKey(new D
     const item = {
       id: String(record?.memory_id || ""),
       source: String(record?.source || "conversation"),
-      timestamp: new Date(timestamp).toISOString(),
+      timestamp: normalizeTimestamp(timestamp).toISOString(),
       userText: redactWorkText(parsed.user).slice(0, 3000),
       assistantText: redactWorkText(parsed.assistant).slice(0, 3000)
     };
