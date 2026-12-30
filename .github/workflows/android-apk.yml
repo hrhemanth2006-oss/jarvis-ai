@@ -6,6 +6,8 @@ on:
     paths:
       - "contacts.js"
       - "index.html"
+      - "work-ledger.mjs"
+      - "tests/work-ledger.test.mjs"
       - ".github/workflows/android-apk.yml"
 
 jobs:
@@ -23,6 +25,9 @@ jobs:
 
       - name: Validate agent approval UI and device-auth boundaries
         run: node --test tests/agent-execution-approval-ui.test.mjs
+
+      - name: Validate daily work report extraction and redaction
+        run: node --test tests/work-ledger.test.mjs
 
       - name: Setup Java
         uses: actions/setup-java@v4
