@@ -1220,7 +1220,6 @@ function setStatus(text){
 }
 
 const DEFAULT_TEXT_MODEL="gemini-3.5-flash-lite";
-const DEFAULT_LIVE_MODEL="models/gemini-3.8-live";
 let lastTextModelMetadata={model:DEFAULT_TEXT_MODEL,configured:true};
 function updateModelIndicator(data){
  if(data&&typeof data.model==="string"&&data.model.trim())lastTextModelMetadata=data;
@@ -1231,7 +1230,7 @@ function updateModelIndicator(data){
  const state=metadata.configured===false?" · GEMINI KEY NOT CONFIGURED":
   metadata.fallback_used?" · BACKUP USED · "+String(metadata.fallback_reason||"fallback"):" · CONFIGURED";
  const textState="TEXT MODEL · "+model+state;
- indicator.textContent=liveActive?textState+" · LIVE VOICE · "+DEFAULT_LIVE_MODEL:textState;
+ indicator.textContent=liveActive?textState+" · LIVE VOICE · models/gemini-3.8-live":textState;
 }
 async function refreshModelMetadata(){
  try{
