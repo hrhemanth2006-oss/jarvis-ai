@@ -2,10 +2,21 @@ name: Build JARVIS Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "contacts.js"
+      - "index.html"
+      - "work-ledger.mjs"
+      - "tests/work-ledger.test.mjs"
+      - "tests/friend-mode-wake-word-disabled.test.mjs"
+      - ".github/workflows/android-apk.yml"
   push:
     paths:
       - "contacts.js"
       - "index.html"
+      - "work-ledger.mjs"
+      - "tests/work-ledger.test.mjs"
+      - "tests/friend-mode-wake-word-disabled.test.mjs"
       - ".github/workflows/android-apk.yml"
 
 jobs:
@@ -23,6 +34,12 @@ jobs:
 
       - name: Validate agent approval UI and device-auth boundaries
         run: node --test tests/agent-execution-approval-ui.test.mjs
+
+      - name: Validate daily work report extraction and redaction
+        run: node --test tests/work-ledger.test.mjs
+
+      - name: Validate manual Live Voice and wake-word removal
+        run: node --test tests/friend-mode-wake-word-disabled.test.mjs
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -42,7 +59,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html www/
-          cp memory-intelligence.mjs conversation-memory.mjs www/
+          cp memory-intelligence.mjs conversation-memory.mjs work-ledger.mjs www/
           test -s www/memory-intelligence.mjs
           test -s www/conversation-memory.mjs
           sed -i 's|</body>|<script src="contacts.bundle.js"></script><script src="agent-device-key.bundle.js"></script></body>|' www/index.html

@@ -440,7 +440,6 @@ input::placeholder{color:#6389a2}
 
 <div class="controls">
  <button id="mute" disabled>🎤 MUTE MIC</button>
- <button id="wake">👂 ENABLE HEY JARVIS</button>
 </div>
 
 <div class="panel corner">
@@ -541,6 +540,21 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <label for="autoSaveConversations"><input id="autoSaveConversations" type="checkbox" checked> AUTO-SAVE CHAT + LIVE VOICE TRANSCRIPTS</label>
    <p>Stores conversation text only. Original microphone audio is never saved. Transcript content is encrypted on this device before upload. Auto-save works only while the Memory Vault is unlocked. Obvious credentials and payment details are redacted.</p>
    <small id="conversationMemoryStatus" role="status">Auto-save is ON. Unlock Memory Power to begin encrypted transcript storage.</small>
+  </div>
+  <div class="panel corner" id="dailyWorkReport">
+   <div class="panel-title">DAILY WORK REPORT · PRIVATE</div>
+   <p>Built from encrypted conversation transcripts already saved in this Memory Vault. Requests and JARVIS response claims are listed separately; response claims are not treated as proof of completed external actions.</p>
+   <label for="dailyWorkReportDate">REPORT DATE</label>
+   <input id="dailyWorkReportDate" type="date">
+   <button type="button" id="generateDailyWorkReport">GENERATE DAILY REPORT</button>
+   <small id="dailyWorkReportStatus" role="status">Unlock Memory Power to generate a report.</small>
+   <div id="dailyWorkReportSummary"></div>
+   <div class="panel-title">TASK REQUESTS FROM YOU</div>
+   <div id="dailyWorkReportTasks"></div>
+   <div class="panel-title">COMPLETION STATEMENTS FROM JARVIS · UNVERIFIED</div>
+   <div id="dailyWorkReportCompleted"></div>
+   <div class="panel-title">FAILURE STATEMENTS FROM JARVIS</div>
+   <div id="dailyWorkReportFailed"></div>
   </div>
   <div id="memorySuggestion" class="memory-hidden" aria-live="polite">
    <strong>MEMORY SUGGESTION · REVIEW REQUIRED</strong>
@@ -896,9 +910,6 @@ let micMuted = false;
 let setupReady = false;
 let nextPlayTime = 0;
 let playbackSources = [];
-let wakeRecognition = null;
-let wakeEnabled = false;
-let wakePending = false;
 
 let lastVoiceCommand = "";
 
@@ -1388,7 +1399,6 @@ async function startMicrophone(){
 
 async function startLive(){
  if(liveActive)return;
- stopWakeRecognition();
  if(!navigator.mediaDevices?.getUserMedia){
   say("Microphone access is unavailable. Open JARVIS using HTTPS in Chrome.");
   return;
@@ -1837,91 +1847,6 @@ function stopLive(){
  app.classList.remove("listening","talking");
  muteBtn.textContent="🎤 MUTE MIC";
  updateButtons();
- if(wakeEnabled)window.setTimeout(startWakeWord,1000);
-}
-function stopWakeRecognition(){
- if(wakeRecognition){
-  const old=wakeRecognition;
-  wakeRecognition=null;
-  old.onend=null;
-  try{old.stop();}catch(e){}
- }
-}
-
-function startWakeWord(){
- if(!wakeEnabled||liveActive||wakeRecognition)return;
-
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- const btn=document.getElementById("wake");
-
- if(!SR){
-  wakeEnabled=false;
-  btn.textContent="👂 ENABLE HEY JARVIS";
-  setStatus("WAKE WORD NOT SUPPORTED · TRY CHROME");
-  return;
- }
-
- const recognition=new SR();
- wakeRecognition=recognition;
- recognition.lang="en-IN";
- recognition.continuous=true;
- recognition.interimResults=true;
-
- recognition.onresult=event=>{
-  let heard="";
-  for(let i=event.resultIndex;i<event.results.length;i++){
-   heard+=event.results[i][0].transcript+" ";
-  }
-  setStatus("HEARD: "+heard);
-  if(/hey\s+jarvis|a\s+jarvis|hey\s+travis/i.test(heard)){
-   wakePending=true;
-   setStatus("HEY JARVIS DETECTED");
-   recognition.stop();
-  }
- };
-
- recognition.onerror=event=>{
-  console.log("Wake error:",event.error);
-  if(event.error==="not-allowed"){
-   wakeEnabled=false;
-   btn.textContent="👂 ENABLE HEY JARVIS";
-   setStatus("MICROPHONE PERMISSION DENIED");
-  }
- };
-
- recognition.onend=()=>{
-  if(wakeRecognition===recognition)wakeRecognition=null;
-  if(wakePending){
-   wakePending=false;
-   startLive();
-  }else if(wakeEnabled&&!liveActive){
-   window.setTimeout(startWakeWord,1000);
-  }
- };
-
- try{
-  recognition.start();
-  setStatus("LISTENING FOR HEY JARVIS");
- }catch(e){
-  wakeRecognition=null;
-  setStatus("WAKE WORD START FAILED");
- }
-}
-
-function toggleWakeWord(){
- const btn=document.getElementById("wake");
-
- if(wakeEnabled){
-  wakeEnabled=false;
-  wakePending=false;
-  stopWakeRecognition();
-  btn.textContent="👂 ENABLE HEY JARVIS";
-  setStatus("WAKE WORD OFF");
- }else{
-  wakeEnabled=true;
-  btn.textContent="🔕 DISABLE WAKE WORD";
-  startWakeWord();
- }
 }
 function toggleMute(){
  if(!liveActive)return;
@@ -2057,7 +1982,6 @@ async function handleMessage(raw){
 startBtn.addEventListener("click",startLive);
 stopBtn.addEventListener("click",stopLive);
 muteBtn.addEventListener("click",toggleMute);
-document.getElementById("wake").addEventListener("click",toggleWakeWord);
 
 document.getElementById("send").onclick=()=>{
  handleMessage(command.value);
@@ -2341,6 +2265,70 @@ document.getElementById("clear").onclick=()=>{
    if(/session|locked|expired/i.test(error.message||""))lockVault();
   }finally{memoryListLoading=false;}
  };
+ const reportDateInput=$("dailyWorkReportDate");
+ const reportButton=$("generateDailyWorkReport");
+ const reportStatus=$("dailyWorkReportStatus");
+ const localDateKey=()=>{
+  const now=new Date();
+  return now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
+ };
+ if(reportDateInput&&!reportDateInput.value)reportDateInput.value=localDateKey();
+ const renderReportItems=(node,items,emptyText)=>{
+  node.replaceChildren();
+  if(!items.length){const p=document.createElement("p");p.textContent=emptyText;node.append(p);return;}
+  for(const item of items){
+   const p=document.createElement("p");
+   p.textContent=new Date(item.timestamp).toLocaleTimeString()+" · "+item.text;
+   node.append(p);
+  }
+ };
+ const generateDailyWorkReport=async()=>{
+  if(!activeDek||!sessionToken)throw new Error("Unlock Memory Power before generating a daily report.");
+  const reportEpoch=memoryVaultEpoch,reportToken=sessionToken,reportDek=new Uint8Array(activeDek);
+  const targetDate=reportDateInput?.value||localDateKey();
+  const records=[];
+  let cursor=null,pagesRead=0,unreadableRecords=0;
+  do{
+   if(memoryVaultEpoch!==reportEpoch||sessionToken!==reportToken)throw new Error("Memory Vault was locked or changed. Report generation stopped.");
+   const payload={page_size:100};if(cursor)payload.cursor=cursor;
+   const page=await request("items/list",payload,reportToken);
+   const items=Array.isArray(page.items)?page.items:[];
+   const reportKey=await aesKey(reportDek);
+   for(const item of items){
+    try{
+     const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},reportKey,unb64u(item.encrypted_payload));
+     const record=JSON.parse(dec.decode(plain));
+     if(record?.record_type==="conversation")records.push({...record,memory_id:String(item.memory_id||""),created_at:Number(item.created_at)||0,updated_at:Number(item.updated_at)||0});
+    }catch(error){
+     unreadableRecords++;
+     console.warn("Skipping unreadable transcript during daily report:",error);
+    }
+   }
+   cursor=page.next_cursor||null;
+   pagesRead++;
+  }while(cursor&&pagesRead<50);
+  if(cursor)throw new Error("Report scan reached the 5,000-record safety limit. No partial report was presented as complete.");
+  if(memoryVaultEpoch!==reportEpoch||sessionToken!==reportToken)throw new Error("Memory Vault changed before the report could be displayed.");
+  const ledger=window.jarvisWorkLedger||await import("./work-ledger.mjs");
+  const report=ledger.buildDailyWorkReport(records,targetDate);
+  const summary=$("dailyWorkReportSummary");
+  summary.replaceChildren();
+  const stats=document.createElement("p");
+  stats.textContent="CONVERSATIONS "+report.conversationCount+" · TASK REQUESTS "+report.taskRequests.length+" · COMPLETION CLAIMS "+report.completionClaims.length+" · FAILURE CLAIMS "+report.failureClaims.length;
+  summary.append(stats);
+  renderReportItems($("dailyWorkReportTasks"),report.taskRequests,"No task requests were detected in the saved conversations for this date.");
+  renderReportItems($("dailyWorkReportCompleted"),report.completionClaims,"No completion statements were detected.");
+  renderReportItems($("dailyWorkReportFailed"),report.failureClaims,"No failure statements were detected.");
+  const note=document.createElement("p");note.textContent=report.evidenceNote;summary.append(note);
+  reportStatus.textContent="Report generated from "+pagesRead+" encrypted-memory page(s). "+report.conversationCount+" conversation(s) for "+targetDate+"."+(unreadableRecords?" "+unreadableRecords+" unreadable record(s) were skipped; review Memory Vault integrity.":"");
+ };
+ if(reportButton)reportButton.addEventListener("click",async()=>{
+  reportButton.disabled=true;
+  if(reportStatus)reportStatus.textContent="Reading and decrypting saved conversation records on this device…";
+  try{await generateDailyWorkReport();}
+  catch(error){if(reportStatus)reportStatus.textContent="Daily report unavailable: "+String(error.message||error).slice(0,220);}
+  finally{reportButton.disabled=false;}
+ });
  const MEMORY_CATEGORIES=["working","episodic","semantic","procedural"];
  const normalizeMemoryCategory=value=>MEMORY_CATEGORIES.includes(String(value||"").toLowerCase())?String(value).toLowerCase():"semantic";
  const inferMemoryCategory=(title,content)=>{
