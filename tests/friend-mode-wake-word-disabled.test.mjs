@@ -23,6 +23,9 @@ test("Friend Mode OFF does not silently start Live Voice", () => {
   const end = html.indexOf("friendModeButton.addEventListener", start);
   assert.ok(start >= 0 && end > start, "Friend Mode handler must exist");
   const handler = html.slice(start, end);
-  const offBranch = handler.slice(handler.indexOf("friendGreetingPending=false;"));
+  const offMarker = 'friendGreetingPending=false;\n setStatus("JARVIS MODE · STANDARD");';
+  const offIndex = handler.indexOf(offMarker);
+  assert.ok(offIndex >= 0, "Friend Mode OFF branch must be identifiable");
+  const offBranch = handler.slice(offIndex);
   assert.doesNotMatch(offBranch, /startLive\(\)/);
 });
