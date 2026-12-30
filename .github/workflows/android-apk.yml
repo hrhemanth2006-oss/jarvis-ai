@@ -2,6 +2,14 @@ name: Build JARVIS Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "contacts.js"
+      - "index.html"
+      - "work-ledger.mjs"
+      - "tests/work-ledger.test.mjs"
+      - "tests/friend-mode-wake-word-disabled.test.mjs"
+      - ".github/workflows/android-apk.yml"
   push:
     paths:
       - "contacts.js"
