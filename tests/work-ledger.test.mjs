@@ -65,3 +65,13 @@ test("records without a valid timestamp are ignored", () => {
   ], "2026-12-30");
   assert.equal(report.conversationCount, 0);
 });
+
+
+test("numeric Unix-second timestamps are normalized instead of interpreted as milliseconds", () => {
+  const report = buildDailyWorkReport([
+    { source: "voice", created_at: 1798605000, content: "YOU: Please review today's build" }
+  ], "2026-12-30");
+  assert.equal(report.conversationCount, 1);
+  assert.equal(report.taskRequests.length, 1);
+  assert.equal(report.conversations[0].timestamp, new Date(1798605000 * 1000).toISOString());
+});
