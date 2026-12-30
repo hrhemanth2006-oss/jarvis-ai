@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html www/
-          cp memory-intelligence.mjs conversation-memory.mjs www/
+          cp memory-intelligence.mjs conversation-memory.mjs work-ledger.mjs www/
           test -s www/memory-intelligence.mjs
           test -s www/conversation-memory.mjs
           sed -i 's|</body>|<script src="contacts.bundle.js"></script><script src="agent-device-key.bundle.js"></script></body>|' www/index.html
