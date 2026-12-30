@@ -19,6 +19,8 @@ on:
       - "tests/conversation-memory.test.mjs"
       - "memory-intelligence.mjs"
       - "tests/memory-intelligence.test.mjs"
+      - "work-ledger.mjs"
+      - "tests/work-ledger.test.mjs"
       - ".github/workflows/brain-route-tests.yml"
   push:
     branches:
