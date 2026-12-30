@@ -542,6 +542,21 @@ Good evening. JARVIS systems are ready. How may I assist you?
    <p>Stores conversation text only. Original microphone audio is never saved. Transcript content is encrypted on this device before upload. Auto-save works only while the Memory Vault is unlocked. Obvious credentials and payment details are redacted.</p>
    <small id="conversationMemoryStatus" role="status">Auto-save is ON. Unlock Memory Power to begin encrypted transcript storage.</small>
   </div>
+  <div class="panel corner" id="dailyWorkReport">
+   <div class="panel-title">DAILY WORK REPORT · PRIVATE</div>
+   <p>Built from encrypted conversation transcripts already saved in this Memory Vault. Requests and JARVIS response claims are listed separately; response claims are not treated as proof of completed external actions.</p>
+   <label for="dailyWorkReportDate">REPORT DATE</label>
+   <input id="dailyWorkReportDate" type="date">
+   <button type="button" id="generateDailyWorkReport">GENERATE DAILY REPORT</button>
+   <small id="dailyWorkReportStatus" role="status">Unlock Memory Power to generate a report.</small>
+   <div id="dailyWorkReportSummary"></div>
+   <div class="panel-title">TASK REQUESTS FROM YOU</div>
+   <div id="dailyWorkReportTasks"></div>
+   <div class="panel-title">COMPLETION STATEMENTS FROM JARVIS · UNVERIFIED</div>
+   <div id="dailyWorkReportCompleted"></div>
+   <div class="panel-title">FAILURE STATEMENTS FROM JARVIS</div>
+   <div id="dailyWorkReportFailed"></div>
+  </div>
   <div id="memorySuggestion" class="memory-hidden" aria-live="polite">
    <strong>MEMORY SUGGESTION · REVIEW REQUIRED</strong>
    <p>JARVIS detected a possible long-term preference or project decision. Nothing is saved until you approve it.</p>
@@ -2341,6 +2356,69 @@ document.getElementById("clear").onclick=()=>{
    if(/session|locked|expired/i.test(error.message||""))lockVault();
   }finally{memoryListLoading=false;}
  };
+ const reportDateInput=$("dailyWorkReportDate");
+ const reportButton=$("generateDailyWorkReport");
+ const reportStatus=$("dailyWorkReportStatus");
+ const localDateKey=()=>{
+  const now=new Date();
+  return now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
+ };
+ if(reportDateInput&&!reportDateInput.value)reportDateInput.value=localDateKey();
+ const renderReportItems=(node,items,emptyText)=>{
+  node.replaceChildren();
+  if(!items.length){const p=document.createElement("p");p.textContent=emptyText;node.append(p);return;}
+  for(const item of items){
+   const p=document.createElement("p");
+   p.textContent=new Date(item.timestamp).toLocaleTimeString()+" · "+item.text;
+   node.append(p);
+  }
+ };
+ const generateDailyWorkReport=async()=>{
+  if(!activeDek||!sessionToken)throw new Error("Unlock Memory Power before generating a daily report.");
+  const reportEpoch=memoryVaultEpoch,reportToken=sessionToken,reportDek=new Uint8Array(activeDek);
+  const targetDate=reportDateInput?.value||localDateKey();
+  const records=[];
+  let cursor=null,pagesRead=0;
+  do{
+   if(memoryVaultEpoch!==reportEpoch||sessionToken!==reportToken)throw new Error("Memory Vault was locked or changed. Report generation stopped.");
+   const payload={page_size:100};if(cursor)payload.cursor=cursor;
+   const page=await request("items/list",payload,reportToken);
+   const items=Array.isArray(page.items)?page.items:[];
+   const reportKey=await aesKey(reportDek);
+   for(const item of items){
+    try{
+     const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64u(item.iv)},reportKey,unb64u(item.encrypted_payload));
+     const record=JSON.parse(dec.decode(plain));
+     if(record?.record_type==="conversation")records.push({...record,memory_id:String(item.memory_id||""),created_at:Number(item.created_at)||0,updated_at:Number(item.updated_at)||0});
+    }catch(error){
+     console.warn("Skipping unreadable transcript during daily report:",error);
+    }
+   }
+   cursor=page.next_cursor||null;
+   pagesRead++;
+  }while(cursor&&pagesRead<50);
+  if(cursor)throw new Error("Report scan reached the 5,000-record safety limit. No partial report was presented as complete.");
+  if(memoryVaultEpoch!==reportEpoch||sessionToken!==reportToken)throw new Error("Memory Vault changed before the report could be displayed.");
+  const ledger=window.jarvisWorkLedger||await import("./work-ledger.mjs");
+  const report=ledger.buildDailyWorkReport(records,targetDate);
+  const summary=$("dailyWorkReportSummary");
+  summary.replaceChildren();
+  const stats=document.createElement("p");
+  stats.textContent="CONVERSATIONS "+report.conversationCount+" · TASK REQUESTS "+report.taskRequests.length+" · COMPLETION CLAIMS "+report.completionClaims.length+" · FAILURE CLAIMS "+report.failureClaims.length;
+  summary.append(stats);
+  renderReportItems($("dailyWorkReportTasks"),report.taskRequests,"No task requests were detected in the saved conversations for this date.");
+  renderReportItems($("dailyWorkReportCompleted"),report.completionClaims,"No completion statements were detected.");
+  renderReportItems($("dailyWorkReportFailed"),report.failureClaims,"No failure statements were detected.");
+  const note=document.createElement("p");note.textContent=report.evidenceNote;summary.append(note);
+  reportStatus.textContent="Report generated from "+pagesRead+" encrypted-memory page(s). "+report.conversationCount+" conversation(s) for "+targetDate+".";
+ };
+ if(reportButton)reportButton.addEventListener("click",async()=>{
+  reportButton.disabled=true;
+  if(reportStatus)reportStatus.textContent="Reading and decrypting saved conversation records on this device…";
+  try{await generateDailyWorkReport();}
+  catch(error){if(reportStatus)reportStatus.textContent="Daily report unavailable: "+String(error.message||error).slice(0,220);}
+  finally{reportButton.disabled=false;}
+ });
  const MEMORY_CATEGORIES=["working","episodic","semantic","procedural"];
  const normalizeMemoryCategory=value=>MEMORY_CATEGORIES.includes(String(value||"").toLowerCase())?String(value).toLowerCase():"semantic";
  const inferMemoryCategory=(title,content)=>{
