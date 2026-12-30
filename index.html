@@ -2378,7 +2378,7 @@ document.getElementById("clear").onclick=()=>{
   const reportEpoch=memoryVaultEpoch,reportToken=sessionToken,reportDek=new Uint8Array(activeDek);
   const targetDate=reportDateInput?.value||localDateKey();
   const records=[];
-  let cursor=null,pagesRead=0;
+  let cursor=null,pagesRead=0,unreadableRecords=0;
   do{
    if(memoryVaultEpoch!==reportEpoch||sessionToken!==reportToken)throw new Error("Memory Vault was locked or changed. Report generation stopped.");
    const payload={page_size:100};if(cursor)payload.cursor=cursor;
@@ -2391,6 +2391,7 @@ document.getElementById("clear").onclick=()=>{
      const record=JSON.parse(dec.decode(plain));
      if(record?.record_type==="conversation")records.push({...record,memory_id:String(item.memory_id||""),created_at:Number(item.created_at)||0,updated_at:Number(item.updated_at)||0});
     }catch(error){
+     unreadableRecords++;
      console.warn("Skipping unreadable transcript during daily report:",error);
     }
    }
@@ -2410,7 +2411,7 @@ document.getElementById("clear").onclick=()=>{
   renderReportItems($("dailyWorkReportCompleted"),report.completionClaims,"No completion statements were detected.");
   renderReportItems($("dailyWorkReportFailed"),report.failureClaims,"No failure statements were detected.");
   const note=document.createElement("p");note.textContent=report.evidenceNote;summary.append(note);
-  reportStatus.textContent="Report generated from "+pagesRead+" encrypted-memory page(s). "+report.conversationCount+" conversation(s) for "+targetDate+".";
+  reportStatus.textContent="Report generated from "+pagesRead+" encrypted-memory page(s). "+report.conversationCount+" conversation(s) for "+targetDate+"."+(unreadableRecords?" "+unreadableRecords+" unreadable record(s) were skipped; review Memory Vault integrity.":"");
  };
  if(reportButton)reportButton.addEventListener("click",async()=>{
   reportButton.disabled=true;
