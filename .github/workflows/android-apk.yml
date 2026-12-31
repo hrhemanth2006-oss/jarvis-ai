@@ -39,7 +39,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html www/
-          sed -i 's|</body>|<script src="contacts.bundle.js"></script></body>|' www/index.html
+          sed -i 's|</body>|<script src="contacts.bundle.js"></script><script src="qr-tools.bundle.js"></script></body>|' www/index.html
 
           cp manifest.json www/ || true
           cp sw.js www/ || true
@@ -49,10 +49,13 @@ jobs:
           npm init -y
           npm install @capacitor/core @capacitor/android
           npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech@8.0.2
+          npm install @capacitor/barcode-scanner@3.1.5 qrcode
           npm install -D @capacitor/cli esbuild
 
           cp contacts.js www/
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
+          cp android-native/qr-tools.js www/qr-tools.js
+          npx esbuild www/qr-tools.js --bundle --format=iife --outfile=www/qr-tools.bundle.js
 
           npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
           npx cap add android
