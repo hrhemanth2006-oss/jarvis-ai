@@ -155,7 +155,7 @@ jobs:
           import re
           variables_text, min_sdk_changes = re.subn(
               r"(\bminSdkVersion\s*=\s*)\d+",
-              r"\\g<1>26",
+              r"\g<1>26",
               variables_text,
               count=1
           )
