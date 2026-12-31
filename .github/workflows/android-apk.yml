@@ -146,19 +146,24 @@ jobs:
           gradle = Path("android/app/build.gradle")
           gradle_text = gradle.read_text()
 
-          # The QR scanner's Android library requires API 26. Galaxy A05 runs
-          # Android 15, so this does not exclude the target device.
+          # Capacitor keeps the shared Android SDK versions in variables.gradle.
+          # The QR scanner requires API 26; Galaxy A05 / Android 15 is compatible.
+          variables = Path("android/variables.gradle")
+          if not variables.is_file():
+              raise SystemExit("Capacitor android/variables.gradle is missing.")
+          variables_text = variables.read_text()
           import re
-          gradle_text, min_sdk_changes = re.subn(
-              r"(minSdkVersion\\s+|minSdk\\s*=\\s*)24\\b",
+          variables_text, min_sdk_changes = re.subn(
+              r"(\\bminSdkVersion\\s*=\\s*)\\d+",
               r"\\g<1>26",
-              gradle_text,
+              variables_text,
               count=1
           )
           if min_sdk_changes != 1:
-              raise SystemExit("Could not safely raise generated Android minSdk from 24 to 26 for QR scanner.")
-          gradle.write_text(gradle_text)
-
+              raise SystemExit("Could not safely set Capacitor minSdkVersion to 26 in android/variables.gradle.")
+          variables.write_text(variables_text)
+          print("Capacitor minSdkVersion set to Android API 26.")
+          
           signing_config = """    signingConfigs {
                   release {
                       storeFile file(System.getenv("JARVIS_KEYSTORE_FILE"))
