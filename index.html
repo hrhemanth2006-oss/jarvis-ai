@@ -474,16 +474,13 @@ Good evening. JARVIS systems are ready. How may I assist you?
 <section class="panel corner" id="deviceEnrollment">
   <div class="panel-title">TEST DEVICE ENROLLMENT</div>
   <p>Test Gateway only. The private key stays inside Android Keystore. Enrollment requires a one-time grant generated for this device.</p>
-  <button type="button" id="loadDeviceIdentity">GENERATE / SHOW DEVICE IDENTITY</button>
+  <button type="button" id="loadDeviceIdentity">GENERATE DEVICE QR</button>
   <div id="deviceIdentityDetails" class="memory-hidden">
    <p><strong>Device ID</strong></p>
    <code id="enrollmentDeviceId"></code>
-   <p><strong>Public key · Base64URL</strong></p>
-   <textarea id="enrollmentPublicKey" rows="3" readonly></textarea>
-   <button type="button" id="copyDeviceIdentity">COPY DEVICE ID + PUBLIC KEY</button>
-   <label for="enrollmentGrant">One-time Test Enrollment Grant</label>
-   <input id="enrollmentGrant" type="password" autocomplete="off" maxlength="43" placeholder="Paste grant privately in JARVIS">
-   <button type="button" id="submitDeviceEnrollment">ENROLL THIS DEVICE</button>
+   <p>Show this QR to the Test Enrollment Admin. It contains only the public device identity.</p>
+   <img id="deviceIdentityQr" alt="JARVIS device enrollment QR code" style="display:block;width:min(100%,280px);background:white;padding:10px;border-radius:10px">
+   <button type="button" id="scanGrantQr">SCAN ADMIN GRANT QR AND ENROLL</button>
    <button type="button" id="authenticateDevice">RECONNECT / AUTHENTICATE</button>
    <button type="button" id="checkProtectedAgents" disabled>CHECK PROTECTED AGENTS (READ-ONLY)</button>
    <div id="protectedAgentsResult" role="status" aria-live="polite">Authenticate first to check protected access.</div>
@@ -1976,82 +1973,99 @@ updateButtons();
       return data;
     }
 
+    async function loadIdentityAndQr() {
+      identity = await (await plugin()).getIdentity();
+      if (!identity.deviceId || !/^[A-Za-z0-9._:-]{1,128}$/.test(identity.deviceId) ||
+          !identity.publicKey || !/^[A-Za-z0-9_-]{87}$/.test(identity.publicKey)) {
+        throw new Error("Android returned an invalid device identity.");
+      }
+      const payload = ["JARVIS-DEVICE", "1", identity.deviceId, identity.publicKey].join("|");
+      const qr = await window.JarvisQRTools.createDataUrl(payload);
+      $e("enrollmentDeviceId").textContent = identity.deviceId;
+      $e("deviceIdentityQr").src = qr;
+      $e("deviceIdentityDetails").classList.remove("memory-hidden");
+      status.textContent = "Device QR ready. Let Test Enrollment Admin scan it.";
+    }
+
+    async function authenticate() {
+      if (!identity) identity = await (await plugin()).getIdentity();
+      const challenge = await api("/v1/auth/challenge", { deviceId: identity.deviceId });
+      if (typeof challenge.signingMessage !== "string" || typeof challenge.nonce !== "string") {
+        throw new Error("Gateway challenge response is incomplete.");
+      }
+      const signed = await (await plugin()).sign({ message: challenge.signingMessage });
+      const verified = await api("/v1/auth/verify", {
+        deviceId: identity.deviceId,
+        nonce: challenge.nonce,
+        signature: signed.signature
+      });
+      if (!verified.accessToken || verified.tokenType !== "Bearer") {
+        throw new Error("Gateway did not issue a valid bearer token response.");
+      }
+      accessToken = verified.accessToken;
+      $e("checkProtectedAgents").disabled = false;
+      $e("protectedAgentsResult").textContent = "Authenticated. Protected read-only check is ready.";
+      status.textContent = "Test device authenticated. Session is held in memory only.";
+    }
+
     $e("loadDeviceIdentity").addEventListener("click", async () => {
       status.textContent = "Creating or loading Android Keystore identity…";
-      try {
-        identity = await (await plugin()).getIdentity();
-        if (!identity.deviceId || !identity.publicKey) throw new Error("Android returned an incomplete device identity.");
-        $e("enrollmentDeviceId").textContent = identity.deviceId;
-        $e("enrollmentPublicKey").value = identity.publicKey;
-        $e("deviceIdentityDetails").classList.remove("memory-hidden");
-        status.textContent = "Device identity ready. Share the Device ID and public key with Test Enrollment Admin to generate a matching one-time grant.";
-      } catch (error) {
-        status.textContent = "Identity error: " + error.message;
-      }
+      try { await loadIdentityAndQr(); }
+      catch (error) { status.textContent = "Identity / QR error: " + error.message; }
     });
 
-    $e("copyDeviceIdentity").addEventListener("click", async () => {
-      if (!identity) return;
-      const value = "Device ID: " + identity.deviceId + "\nPublic key: " + identity.publicKey;
+    $e("scanGrantQr").addEventListener("click", async () => {
+      const button = $e("scanGrantQr");
+      button.disabled = true;
+      status.textContent = "Opening QR scanner…";
       try {
-        await navigator.clipboard.writeText(value);
-        status.textContent = "Public device identity copied. It contains no private key.";
-      } catch (_) {
-        status.textContent = "Copy unavailable. Select the Device ID and public key manually.";
-      }
-    });
-
-    $e("submitDeviceEnrollment").addEventListener("click", async () => {
-      const grant = $e("enrollmentGrant").value.trim();
-      if (!identity) { status.textContent = "Load the device identity first."; return; }
-      if (!/^[A-Za-z0-9_-]{43}$/.test(grant)) { status.textContent = "Grant must be exactly 43 Base64URL characters."; return; }
-      $e("submitDeviceEnrollment").disabled = true;
-      status.textContent = "Redeeming one-time grant on the Test Gateway…";
-      try {
-        const result = await api("/v1/auth/enroll", {
+        if (!identity) await loadIdentityAndQr();
+        const raw = await window.JarvisQRTools.scanQr();
+        const fields = raw.split("|");
+        if (fields.length !== 6 || fields[0] !== "JARVIS-GRANT" || fields[1] !== "1") {
+          throw new Error("This is not a supported JARVIS grant QR.");
+        }
+        const [, , deviceId, grantId, grant, expiresText] = fields;
+        const expiresAt = Number(expiresText);
+        const now = Math.floor(Date.now() / 1000);
+        if (deviceId !== identity.deviceId) throw new Error("Grant QR belongs to a different device.");
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(grantId)) {
+          throw new Error("Grant QR has an invalid grant ID.");
+        }
+        if (!/^[A-Za-z0-9_-]{43}$/.test(grant)) throw new Error("Grant QR has an invalid token.");
+        if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 330) {
+          throw new Error("Grant QR is expired or has an invalid expiry.");
+        }
+        status.textContent = "Redeeming one-time grant on Test Gateway…";
+        const enrolled = await api("/v1/auth/enroll", {
           deviceId: identity.deviceId,
           publicKey: identity.publicKey,
           grant
         });
-        $e("enrollmentGrant").value = "";
-        status.textContent = "Test enrollment " + result.status + ". Device ID: " + result.deviceId + ". Now authenticate.";
+        if (enrolled.status !== "enrolled" || enrolled.deviceId !== identity.deviceId) {
+          throw new Error("Gateway returned an unexpected enrollment result.");
+        }
+        status.textContent = "Grant redeemed. Authenticating device…";
+        await authenticate();
       } catch (error) {
-        $e("enrollmentGrant").value = "";
-        status.textContent = "Enrollment failed: " + error.message + ". Grant field cleared; inspect the origin/network diagnostic before issuing another grant.";
+        accessToken = null;
+        $e("checkProtectedAgents").disabled = true;
+        status.textContent = "QR enrollment failed: " + error.message;
       } finally {
-        $e("submitDeviceEnrollment").disabled = false;
+        button.disabled = false;
       }
     });
 
     $e("authenticateDevice").addEventListener("click", async () => {
-      if (!identity) {
-        try { identity = await (await plugin()).getIdentity(); }
-        catch (error) { status.textContent = "Identity error: " + error.message; return; }
-      }
-      $e("authenticateDevice").disabled = true;
-      status.textContent = "Requesting Test Gateway challenge…";
-      try {
-        const challenge = await api("/v1/auth/challenge", { deviceId: identity.deviceId });
-        if (typeof challenge.signingMessage !== "string" || typeof challenge.nonce !== "string") {
-          throw new Error("Gateway challenge response is incomplete.");
-        }
-        const signed = await (await plugin()).sign({ message: challenge.signingMessage });
-        const verified = await api("/v1/auth/verify", {
-          deviceId: identity.deviceId,
-          nonce: challenge.nonce,
-          signature: signed.signature
-        });
-        if (!verified.accessToken || verified.tokenType !== "Bearer") throw new Error("Gateway did not issue a valid bearer token response.");
-        accessToken = verified.accessToken;
-        $e("checkProtectedAgents").disabled = false;
-        $e("protectedAgentsResult").textContent = "Authenticated. Protected read-only check is ready.";
-        status.textContent = "Test device authenticated. Session is held in memory only and will need reconnect after app restart.";
-      } catch (error) {
+      const button = $e("authenticateDevice");
+      button.disabled = true;
+      status.textContent = "Authenticating with Test Gateway…";
+      try { await authenticate(); }
+      catch (error) {
         accessToken = null;
+        $e("checkProtectedAgents").disabled = true;
         status.textContent = "Authentication failed: " + error.message;
-      } finally {
-        $e("authenticateDevice").disabled = false;
-      }
+      } finally { button.disabled = false; }
     });
 
     $e("checkProtectedAgents").addEventListener("click", async () => {
