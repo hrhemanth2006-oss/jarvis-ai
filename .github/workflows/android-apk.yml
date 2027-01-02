@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "contacts.js"
+      - "agent-enrollment.js"
       - "index.html"
       - ".github/workflows/android-apk.yml"
 
@@ -45,7 +46,7 @@ jobs:
           cp memory-intelligence.mjs conversation-memory.mjs www/
           test -s www/memory-intelligence.mjs
           test -s www/conversation-memory.mjs
-          sed -i 's|</body>|<script src="contacts.bundle.js"></script><script src="agent-device-key.bundle.js"></script></body>|' www/index.html
+          sed -i 's|</body>|<script src="contacts.bundle.js"></script><script src="agent-device-key.bundle.js"></script><script src="agent-enrollment.bundle.js"></script></body>|' www/index.html
 
           cp manifest.json www/ || true
           cp sw.js www/ || true
@@ -53,7 +54,7 @@ jobs:
           cp jarvis-512.png www/ || true
 
           npm init -y
-          npm install @capacitor/core @capacitor/android
+          npm install @capacitor/core @capacitor/android @capacitor/camera jsqr qrcode-generator
           npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech@8.0.2
           npm install -D @capacitor/cli esbuild
 
@@ -61,6 +62,8 @@ jobs:
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
           cp agent-device-key.js www/
           npx esbuild www/agent-device-key.js --bundle --format=iife --outfile=www/agent-device-key.bundle.js
+          cp agent-enrollment.js www/
+          npx esbuild www/agent-enrollment.js --bundle --format=iife --outfile=www/agent-enrollment.bundle.js
 
           npx cap init JARVIS com.hemanth.jarvis.next --web-dir www
           npx cap add android
