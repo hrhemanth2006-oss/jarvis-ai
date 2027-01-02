@@ -475,8 +475,13 @@ Good evening. JARVIS systems are ready. How may I assist you?
   <button type="button" id="loadAgentApprovals" disabled>LOAD PENDING</button>
  </div>
  <div id="gatewayIdentityDetails" class="approval-meta approval-hidden" aria-live="polite"></div>
+ <div id="gatewayDeviceQrWrap" class="approval-hidden" style="margin-top:12px">
+  <p>Scan this QR in Test Admin to create the one-time grant. It contains only the public device identity.</p>
+  <img id="gatewayDeviceQr" alt="JARVIS device enrollment QR" style="display:block;width:min(100%,300px);background:#fff;padding:10px;border-radius:10px">
+ </div>
  <div class="approval-actions approval-hidden" id="gatewayIdentityActions">
-  <button type="button" id="copyGatewayEnrollment">COPY ENROLLMENT DETAILS</button>
+  <button type="button" id="copyGatewayEnrollment">COPY PUBLIC DETAILS</button>
+  <button type="button" id="scanGatewayGrant">SCAN ADMIN GRANT QR</button>
   <button type="button" id="openGatewayAdmin">OPEN TEST ADMIN</button>
  </div>
  <div id="approvalStatus" role="status">Device identity not created. Create one to begin secure enrollment.</div>
@@ -616,8 +621,10 @@ function agentDecodeBase64Url(value) {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
-function agentHex(bytes) {
-  return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("").toUpperCase();
+function agentBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 async function agentCreateIdentity() {
@@ -631,8 +638,9 @@ async function agentCreateIdentity() {
   if (publicBytes.length !== 65 || publicBytes[0] !== 4) {
     throw new Error("Android Keystore returned an invalid P-256 public key.");
   }
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", publicBytes));
-  const fingerprint = agentHex(digest);
+  // Admin and Gateway bind the grant to SHA-256(UTF-8(Base64URL publicKey)).
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity.publicKey)));
+  const fingerprint = agentBase64Url(digest);
   agentDeviceIdentity = {
     deviceId: identity.deviceId,
     publicKey: identity.publicKey,
@@ -642,14 +650,23 @@ async function agentCreateIdentity() {
     "JARVIS TEST GATEWAY DEVICE ENROLLMENT",
     "Device ID: " + identity.deviceId,
     "Public Key (Base64URL): " + identity.publicKey,
-    "Public-key SHA-256 fingerprint: " + fingerprint,
+    "Public-key SHA-256 fingerprint (Base64URL): " + fingerprint,
     "Private key: Android Keystore non-extractable; never copy or share."
   ].join("\n");
   identityDetails.textContent = agentEnrollmentDetails;
+  const deviceQr = document.getElementById("gatewayDeviceQr");
+  const qrWrap = document.getElementById("gatewayDeviceQrWrap");
+  if (!window.JarvisEnrollmentQR || typeof window.JarvisEnrollmentQR.renderDeviceQr !== "function") {
+    throw new Error("Secure QR module unavailable. Install the updated JARVIS APK before enrolling.");
+  }
+  deviceQr.src = window.JarvisEnrollmentQR.renderDeviceQr(
+    ["JARVIS-DEVICE", "1", identity.deviceId, identity.publicKey].join("|")
+  );
+  qrWrap.classList.remove("approval-hidden");
   identityDetails.classList.remove("approval-hidden");
   identityActions.classList.remove("approval-hidden");
   authenticateButton.disabled = false;
-  agentSetStatus("Identity created. Enroll this Device ID and public key in Test Admin. Do not share the private key.");
+  agentSetStatus("Device QR ready. Scan it in Test Admin, then scan the returned one-time grant here.");
   return agentDeviceIdentity;
 }
 
@@ -833,6 +850,62 @@ document.getElementById("copyGatewayEnrollment").addEventListener("click", async
     agentSetStatus("Public enrollment details copied. Never share the private key.");
   } catch (_) {
     agentSetStatus("Copy unavailable. Select the displayed public details and copy them manually.");
+  }
+});
+document.getElementById("scanGatewayGrant").addEventListener("click", async () => {
+  const button = document.getElementById("scanGatewayGrant");
+  button.disabled = true;
+  agentSetStatus("Opening camera. Photograph the one-time grant QR shown by Test Admin.");
+  try {
+    if (!agentDeviceIdentity) throw new Error("Create the secure device identity first.");
+    if (!window.JarvisEnrollmentQR || typeof window.JarvisEnrollmentQR.scanGrantQr !== "function") {
+      throw new Error("Secure QR scanner is unavailable. Install the updated JARVIS APK.");
+    }
+    const raw = await window.JarvisEnrollmentQR.scanGrantQr();
+    const fields = raw.split("|");
+    if (fields.length !== 6 || fields[0] !== "JARVIS-GRANT" || fields[1] !== "1") {
+      throw new Error("This is not a supported JARVIS enrollment grant QR.");
+    }
+    const [, , deviceId, grantId, grantToken, expiryText] = fields;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (deviceId !== agentDeviceIdentity.deviceId || !uuidPattern.test(grantId) ||
+        !/^[A-Za-z0-9_-]{43}$/.test(grantToken) ||
+        !/^(0|[1-9][0-9]*)$/.test(expiryText)) {
+      throw new Error("Grant QR does not match this device or has an invalid format.");
+    }
+    const tokenBytes = agentDecodeBase64Url(grantToken);
+    if (tokenBytes.length !== 32) throw new Error("Grant token has an invalid length.");
+    const expiresAt = Number(expiryText);
+    const now = Math.floor(Date.now() / 1000);
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 300) {
+      throw new Error("Grant has expired or contains an invalid expiry time. Create a new grant.");
+    }
+    agentSetStatus("Redeeming the one-time grant securely…");
+    const enrollResponse = await fetch(AGENT_GATEWAY_URL + "/v1/auth/enroll", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        deviceId: agentDeviceIdentity.deviceId,
+        publicKey: agentDeviceIdentity.publicKey,
+        grant: grantToken
+      })
+    });
+    const enrolled = await enrollResponse.json().catch(() => ({}));
+    if (!enrollResponse.ok || enrolled.status !== "enrolled" ||
+        enrolled.deviceId !== agentDeviceIdentity.deviceId) {
+      throw new Error(enrolled.error || "Gateway rejected the enrollment grant.");
+    }
+    agentAccessToken = "";
+    agentAccessTokenExpiresAt = 0;
+    agentSetStatus("Grant redeemed. Authenticating with the Android Keystore…");
+    await agentAuthenticate();
+    loadPendingButton.disabled = false;
+    agentSetStatus("Device enrolled and authenticated. The one-time grant is consumed.");
+  } catch (error) {
+    agentSetStatus("Enrollment failed: " + error.message);
+  } finally {
+    button.disabled = false;
   }
 });
 document.getElementById("openGatewayAdmin").addEventListener("click", () => {
