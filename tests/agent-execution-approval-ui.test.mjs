@@ -12,10 +12,10 @@ const appScript = scripts.at(-1) || "";
 
 test("compact Agent Execution Approval controls match the requested flow", () => {
   for (const id of ["agentApprovals", "createGatewayIdentity", "authenticateGateway", "loadAgentApprovals",
-    "gatewayIdentityDetails", "gatewayIdentityActions", "copyGatewayEnrollment", "openGatewayAdmin",
+    "gatewayIdentityDetails", "gatewayIdentityActions", "copyGatewayEnrollment", "scanGatewayGrant", "openGatewayAdmin",
     "approvalStatus", "pendingAgentApprovals"]) assert.ok(html.includes('id="' + id + '"'), id);
   for (const label of ["CREATE SECURE DEVICE ID", "AUTHENTICATE", "LOAD PENDING",
-    "COPY ENROLLMENT DETAILS", "OPEN TEST ADMIN"]) assert.ok(html.includes(label), label);
+    "COPY PUBLIC DETAILS", "SCAN ADMIN GRANT QR", "OPEN TEST ADMIN"]) assert.ok(html.includes(label), label);
 });
 
 test("old in-app enrollment secret and registration form are removed", () => {
