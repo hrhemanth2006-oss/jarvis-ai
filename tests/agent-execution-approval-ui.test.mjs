@@ -75,7 +75,13 @@ test("QR module uses native camera permission and local QR decoding without uplo
   assert.ok(enrollmentModule.includes("jsQR("));
   assert.ok(enrollmentModule.includes("renderDeviceQr"));
   assert.ok(!/fetch\s*\(/.test(enrollmentModule));
-  assert.ok(workflow.includes("@capacitor/camera jsqr qrcode-generator"));
+  assert.ok(workflow.includes("@capacitor/camera@8.0.2 jsqr qrcode-generator"));
+  assert.ok(workflow.includes("@capacitor/core@8.7.2"));
+  assert.ok(workflow.includes("@capacitor/android@8.7.2"));
+  assert.ok(workflow.includes("@capacitor-community/contacts@8.0.0"));
+  assert.ok(workflow.includes("@capacitor/app-launcher@8.0.2"));
+  assert.ok(workflow.includes("@capacitor-community/text-to-speech@8.0.2"));
+  assert.ok(workflow.includes("@capacitor/cli@8.7.2"));
   assert.ok(workflow.includes("agent-enrollment.bundle.js"));
 });
 
