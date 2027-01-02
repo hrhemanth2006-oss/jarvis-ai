@@ -874,10 +874,10 @@ document.getElementById("scanGatewayGrant").addEventListener("click", async () =
       throw new Error("Grant QR does not match this device or has an invalid format.");
     }
     const tokenBytes = agentDecodeBase64Url(grantToken);
-    if (tokenBytes.length !== 32) throw new Error("Grant token has an invalid length.");
+    if (tokenBytes.length !== 32 || agentBase64Url(tokenBytes) !== grantToken) throw new Error("Grant token has an invalid encoding.");
     const expiresAt = Number(expiryText);
     const now = Math.floor(Date.now() / 1000);
-    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 300) {
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
       throw new Error("Grant has expired or contains an invalid expiry time. Create a new grant.");
     }
     agentSetStatus("Redeeming the one-time grant securely…");
