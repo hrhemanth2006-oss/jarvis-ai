@@ -54,9 +54,13 @@ jobs:
           cp jarvis-512.png www/ || true
 
           npm init -y
-          npm install @capacitor/core @capacitor/android @capacitor/camera jsqr qrcode-generator
-          npm install @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech@8.0.2
-          npm install -D @capacitor/cli esbuild
+          # Keep every Capacitor runtime/native plugin on the v8 line. The unpinned
+          # install previously selected a Camera plugin whose Gradle script requires
+          # Kotlin DSL support that is not present in this generated AGP 8 project.
+          npm install --save-exact @capacitor/core@8.7.2 @capacitor/android@8.7.2 @capacitor/camera@8.0.2 jsqr qrcode-generator
+          npm install --save-exact @capacitor-community/contacts@8.0.0 @capacitor/app-launcher@8.0.2 @capacitor-community/text-to-speech@8.0.2
+          npm install --save-dev --save-exact @capacitor/cli@8.7.2 esbuild
+          npm ls --depth=0 @capacitor/core @capacitor/android @capacitor/camera @capacitor-community/contacts @capacitor/app-launcher @capacitor-community/text-to-speech @capacitor/cli
 
           cp contacts.js www/
           npx esbuild www/contacts.js --bundle --format=iife --outfile=www/contacts.bundle.js
