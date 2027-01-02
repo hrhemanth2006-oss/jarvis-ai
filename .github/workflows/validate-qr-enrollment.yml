@@ -1,0 +1,38 @@
+name: Validate JARVIS QR Enrollment
+
+on:
+  pull_request:
+    paths:
+      - "agent-enrollment.js"
+      - "index.html"
+      - ".github/workflows/android-apk.yml"
+      - ".github/workflows/validate-qr-enrollment.yml"
+      - "tests/agent-execution-approval-ui.test.mjs"
+  push:
+    branches:
+      - "feature/qr-device-enrollment"
+    paths:
+      - "agent-enrollment.js"
+      - "index.html"
+      - ".github/workflows/android-apk.yml"
+      - ".github/workflows/validate-qr-enrollment.yml"
+      - "tests/agent-execution-approval-ui.test.mjs"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate enrollment contracts and JavaScript syntax
+        run: node --test tests/agent-execution-approval-ui.test.mjs
+      - name: Bundle native camera and QR libraries
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/camera jsqr qrcode-generator esbuild
+          npx esbuild agent-enrollment.js --bundle --format=iife --outfile=/tmp/agent-enrollment.bundle.js
+          test -s /tmp/agent-enrollment.bundle.js
